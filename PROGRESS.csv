@@ -1,6 +1,6 @@
 ID,Milestone,Status,Acceptance evidence,Blocker,Next action
-M0,Foundation,In progress,Private repo and branch write verified (23b1764),Documentation review and sanitized baseline pending,Review PR and inventory legacy
-M1,Technical proof,Not started,,OAuth and free hosting untested,Build isolated dummy POC
+M0,Foundation,In progress,PR1 merged c202d25; Cloudflare authorization; Google project/APIs/OAuth client and 3 test users verified,Infrastructure PR review and sanitized legacy inventory/test scaffold pending,Review PR2 then inventory legacy and prepare engineering
+M1,Technical proof,Not started,OAuth configuration ready; no integration tests,Cloudflare build settings not saved; no app source or live OAuth,Build isolated dummy POC after owner approval
 M2,Design system,Not started,,Accent not approved,Prototype responsive shell and help center
 M3,Core migration,Not started,,Legacy regression audit pending,Map data schema and test cases
 M4,Financial intelligence,Not started,,Formula rules pending,Specify safe-to-spend and income mapping
