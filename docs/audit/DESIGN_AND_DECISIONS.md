@@ -24,3 +24,25 @@ Gambar 880 × 635 memperlihatkan sidebar kiri ringkas, toolbar pencarian, satu a
 | D08 | Putuskan apakah source legacy dan PNG perlu diimpor ke GitHub | Bukti audit saat ini memakai hash dan jalur lampiran. Tinjau sanitasi, hak penggunaan dan rekomendasi lokasi artefak internal sebelum mengizinkan impor. | Sebelum publikasi artefak legacy |
 
 Batas lintas milestone tetap Rp0 biaya infrastruktur berulang, kepemilikan spreadsheet di pengguna, akses Google minimum dan tanpa penyimpanan atau telemetry finansial terpusat. M0 menunggu review dokumen, konfirmasi cakupan baseline dan keputusan yang memengaruhi kerja berikutnya.
+
+## Owner review — 28 November 2026
+
+### D01 — baseline identity (owner-confirmed; runtime verification pending)
+Owner confirms v1.3.2 Patch Hapus Utang is the product baseline. The original master workbook remains unchanged and is not deployed; testing and deployment use duplicates. Read-only inspection of `TEMPLATE_BERSIH_Gajian_Terkendali_v1.1.xlsx` from the v1.3.1 package is recorded in [PR #3 review evidence](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/3#issuecomment-7241076543). Static schema and empty data are corroborated. Actual deployment fingerprint, manifest, locale/timezone, runtime-created sheets and real Google Sheets formula behavior remain unverified. Do not touch existing master or duplicates.
+
+### D02 — approved financial principles
+Owner accepts the seven financial rules presented in review and explicitly requires internal account mutations not to be treated as expenses, actual negative balances to remain negative, and user corrections to reflect real data. This is approval of principles, not a feature freeze or permission to implement M1.
+
+- Use one canonical Finance Engine and shared transaction validation across balance, budget, reports and insights; period definitions may differ explicitly, but contradictory treatment of the same eligible event is unacceptable.
+- A transfer between accounts owned by the same user, including funding or withdrawing savings pockets, is neither external income nor spending. The transfer principal nets to zero in consolidated cash. Only actual transfer fees/losses explicitly recorded as charges are expenses; preserve existing combined fee semantics where historical components cannot be recovered.
+- Transaction IDs must be stable; retrying the same ID and payload must not create a second transaction. Same ID with different payload must be treated as a conflict, never silent success.
+- Unknown accounts or invalid rows must be flagged and handled consistently; do not silently discard history or include an invalid record in one aggregate while ignoring it in another.
+- Count one financial transaction once; an attached fee is not a second transaction in transaction-count metrics.
+- Corrections must preserve traceability. Opening balance corrections must be controlled and reconciled; cancellation must not silently erase history or allow an unaudited reset.
+- Keep signed negative account balances and aggregate balances; do not clamp cash to zero. Users may enter missing actual events or correct erroneous records to match reality. No fabricated income, automatic balance padding or hidden changes.
+
+### Proposed follow-up design (not yet owner-approved in detail)
+A dedicated Rekonsiliasi Saldo / balance-adjustment workflow can record the observed actual balance, delta, date, account, reason and audit trail; distinguish reconciliation adjustments from ordinary income/expenses unless supported by actual transaction evidence. If adjustments are implemented, extend the cash reconciliation equation explicitly to include them and disclose their effect in reports. Use an adjustment only when the underlying transaction is unknown or after a deliberate reconciliation, not as a substitute for known income, expenses or transfers. Define rounding, historical timing and safeguards before implementation.
+
+### Remaining decision gates
+The approved D02 principles do not resolve all detailed legacy semantics: historical debt payments before baseline, overpayment, handling of conflicting historical records, exact adjustment schema/report presentation, and historical account classification remain to be specified before locking the relevant engine/migration contract. D03–D08 remain open. A narrow dummy-only M1 can be proposed separately without settling every future feature. No M1 coding, billing or deployment is authorized by this review.
