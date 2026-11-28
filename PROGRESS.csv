@@ -1,6 +1,6 @@
 ID,Milestone,Status,Acceptance evidence,Blocker,Next action
-M0,Foundation,In progress,PR1 merged c202d25; Cloudflare authorization; Google project/APIs/OAuth client and 3 test users verified,Infrastructure PR review and sanitized legacy inventory/test scaffold pending,Review PR2 then inventory legacy and prepare engineering
-M1,Technical proof,Not started,OAuth configuration ready; no integration tests,Cloudflare build settings not saved; no app source or live OAuth,Build isolated dummy POC after owner approval
+M0,Foundation,Dalam review,Merge PR2 14397bf; audit v1.3.2; 12 pemeriksaan lokal (8 baseline dan 4 observasi); baseline dan template dikonfirmasi pemilik; skema XLSX diperiksa statis; prinsip D02 disetujui,Review PR3; bukti runtime dan detail aturan historis belum lengkap; artefak legacy belum diimpor,Tinjau dokumen keputusan dan sisa context gap; persetujuan M0 dan M1 terpisah
+M1,Technical proof,Belum mulai,Konfigurasi OAuth terdokumentasi; belum ada hasil uji integrasi,Persetujuan coding belum diberikan; pengaturan build Cloudflare belum disimpan,Tinjau dan beri persetujuan terpisah untuk POC dummy
 M2,Design system,Not started,,Accent not approved,Prototype responsive shell and help center
 M3,Core migration,Not started,,Legacy regression audit pending,Map data schema and test cases
 M4,Financial intelligence,Not started,,Formula rules pending,Specify safe-to-spend and income mapping
