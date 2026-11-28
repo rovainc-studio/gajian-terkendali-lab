@@ -7,8 +7,8 @@
 - Google Sans jika lisensi distribusi mengizinkan; dark/light; animasi ringan; panduan pengguna in-app wajib.
 - Gunakan akun GitHub/Cloudflare yang sudah ada; tidak perlu akun Google baru.
 ## Status
-Organization rovainc-studio dan private repository gajian-terkendali-lab tersedia. Akses baca README dan tulis branch docs/gt2-foundation terverifikasi; commit awal dokumentasi 23b1764826291b0100414d5c8a4ecf7b93185593. Main belum diubah. Belum ada implementasi, deploy, OAuth live, pengujian aplikasi atau migrasi data. Baseline kandidat v1.3.2 patch; arsip asli tetap utuh. Audit fungsi lengkap dan pemindaian rahasia belum dilakukan.
+PR #1 merged into main at c202d25bb9648c575f52248a12a95efb8c89e45c. GitHub read/write verified. Cloudflare GitHub authorization verified; Pages build settings entered but not saved and no deployment. Google project rovainc-gt-lab, MFA, Sheets and Drive API, External/Testing OAuth, drive.file, web client and three test users verified from console screenshots. See docs/INFRASTRUCTURE.md for exact configuration. No live OAuth, app build, finance data access or migration tested. Legacy v1.3.2 patch is candidate baseline; audit and sanitized import pending. Visual reference PNG not yet in repo.
 ## Next action
-Review PR dokumentasi, inventarisasi source lama dan test fixture anonim, lalu buat proof of concept menggunakan spreadsheet uji baru dan dua akun Google berbeda setelah persetujuan. Jangan menyentuh spreadsheet produksi.
+Review infrastructure documentation PR, then owner authorizes engineering. Start with AGENTS.md and docs/ENGINEERING_START.md. Inventory legacy source, prepare test scaffold and build minimal POC on separate branch. Test using new dummy sheets and separate test accounts, never production spreadsheet. M0 still in progress; M1 not started. No billing or public OAuth release authorized.
 ## Aturan kontinuitas
 Setiap milestone: update PROGRESS.csv, CHANGELOG.md, HANDOVER.md; cantumkan commit, hasil tes aktual, blocker, keputusan baru, rollback dan next action. Jangan mengklaim selesai tanpa bukti. Simpan wishlist lengkap, jangan membuang fitur lama tanpa diskusi.
