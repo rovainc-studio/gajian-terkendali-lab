@@ -1,22 +1,22 @@
 # Handover — 28 November 2026
-## Keputusan pengguna
-- Produk 1.x sudah live, belum ada pembeli menurut pengguna. Pertahankan 1.x; eksperimen 2.0 terpisah.
-- Target Rp0 biaya langganan. Jangan aktifkan billing, membeli domain, atau layanan berbayar tanpa persetujuan.
-- Data finansial tetap di Google Sheets masing-masing pengguna; tidak dikumpulkan developer.
-- Referensi UI Ledger pilihan pengguna: solid surfaces, compact, data-centric, tanpa glassmorphism; mobile dan desktop dirancang sesuai konteks.
-- Google Sans jika lisensi distribusi mengizinkan; dark/light; animasi ringan; panduan pengguna in-app wajib.
-- Gunakan akun GitHub/Cloudflare yang sudah ada; tidak perlu akun Google baru.
-## Status M0
 
-Main terverifikasi pada `14397bf4b45968c6aebf3dae8dc678930dc4a426` (merge PR #2). Bukti infrastruktur tetap tercatat di [INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md). Pengisian formulir Cloudflare sebelumnya belum disimpan. Audit disiapkan dalam branch `docs/m0-legacy-audit` untuk pull request ke main. Commit laporan dan skrip pemeriksaan ialah `fa378b3e2921dfc304ca20e018ed4b8b9dcb4b4b`.
+## Keputusan pemilik
 
-[Audit M0](docs/audit/LEGACY_AUDIT.md) mencakup kandidat patch v1.3.2 dan PNG dari ZIP. Delapan pengujian baseline lokal lulus dan empat observasi penyimpangan dikonfirmasi dengan mock dummy. Tidak ada bukti uji Apps Script/Sheets live, OAuth, build, deployment atau migrasi. Pemilik mengonfirmasi baseline v1.3.2 Patch Hapus Utang dan template asli yang tidak berubah; master belum di-deploy, duplikat digunakan untuk pengujian/deployment. Template bersih dari arsip v1.3.1 telah diperiksa statis; fingerprint deployment, manifest/izin, locale/timezone dan perilaku Google Sheets aktual belum terverifikasi. M0 dalam review dan M1 belum dimulai.
+- GT 1.x tetap live. Baseline yang dikonfirmasi pemilik adalah v1.3.2 Patch Hapus Utang dan template asli. Gunakan data dummy baru untuk M1. Master dan duplikat 1.x berada di luar lingkup.
+- M0 disetujui sebagai dokumentasi audit dan PR #3 sudah di-merge pada `ea072be2a89bd0a96da81a33f9fd48ef804133a9`. Pemilik mengizinkan implementasi POC dummy dalam instruksi M1. Deployment, migrasi produksi serta pengaktifan billing memerlukan persetujuan terpisah. [Review pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/3#issuecomment-7241209111)
+- Target Rp0 dan file Google Sheets milik pengguna. Prinsip D02 meliputi satu engine finansial, mutasi internal netral terhadap arus eksternal, biaya aktual sebagai pengeluaran, saldo negatif apa adanya, konflik ID ditolak, serta koreksi berjejak. Rincian rekonsiliasi saldo, utang historis dan kasus tepi masih terbuka.
+- Arah visual tetap permukaan solid yang ringkas dengan tampilan terang/gelap dan aksesibilitas. Pemilihan aksen dan lisensi Google Sans masih perlu review. Panduan pengguna in-app wajib dan wishlist tetap terbuka.
 
-## Tindakan berikutnya
+## M0 — Sisa audit
 
-Tinjau [keputusan D01–D08](docs/audit/DESIGN_AND_DECISIONS.md) dan [rencana regresi/migrasi](docs/audit/REGRESSION_AND_MIGRATION.md). Prinsip finansial D02 disetujui pemilik: satu engine, mutasi internal bukan pemasukan/pengeluaran (biaya aktual tetap pengeluaran), saldo minus apa adanya, konflik ID ditolak, validasi konsisten, hitungan transaksi tunggal, koreksi berjejak. Rincian rekonsiliasi saldo terpisah masih usulan; utang historis dan kasus tepi tetap terbuka. Lihat catatan owner review pada DESIGN_AND_DECISIONS.md. Tinjau PR #3 dan sisa context gap; jangan menandai M0 selesai tanpa bukti dan persetujuan. Pemilik memberi persetujuan terpisah sebelum implementasi POC dummy, pengujian OAuth atau konfigurasi deployment. Batas kerja tetap Rp0, scope Google minimum, file milik pengguna dan tanpa penyimpanan finansial terpusat.
+Bukti sebelumnya meliputi delapan pemeriksaan baseline dan empat observasi penyimpangan dari fixture Node, inspeksi statis template XLSX arsip dan konfirmasi pemilik. Validasi runtime Google Sheets dan Apps Script, formula hasil konversi, tab runtime, fingerprint deployment, manifest, scopes, trigger, locale, zona waktu, dan konfigurasi sharing masih tertunda. Lampiran ZIP, source legacy, PNG dan `AUDIT_INPUT.md` yang dirujuk tidak tersedia di checkout ini. Audit artefak yang dapat diulang, pemeriksaan sanitasi/hak pakai sebelum impor, dan review serta perluasan scaffold regresi M0 tetap terbuka. Scaffold di `docs/audit/legacy-checks.cjs` memerlukan `Code.gs` dan `Index.html` ber-hash sesuai laporan, sehingga M1 memakai bukti terdokumentasi dan belum menjalankan ulang skrip M0. [Audit](docs/audit/LEGACY_AUDIT.md) · [Regresi dan migrasi](docs/audit/REGRESSION_AND_MIGRATION.md) · [Keputusan D01–D08](docs/audit/DESIGN_AND_DECISIONS.md)
 
-Rollback M0 cukup dengan menutup PR bila paket audit tidak akan diadopsi. Audit hanya menambah catatan dan alat pengujian lokal; produksi dan spreadsheet 1.x berada di luar lingkup perubahan.
+## M1 — Implementasi untuk review
+
+Branch `engineering/m1-technical-poc` berbasis `ea072be`. POC React/TypeScript/Vite dengan lockfile, GIS token model `drive.file`, adapter Drive/Sheets, engine independen dan tiga transaksi dummy ber-ID tetap. Laporan bukti ada di [VERIFIKASI](docs/M1_VERIFIKASI.md). Config Cloudflare sebelumnya terdokumentasi sebagai belum disimpan. Pengujian OAuth dan Sheets aktual, bukti isolasi dua akun, deployment pertama/kedua dan pengecekan billing/kuota di dashboard masih terbuka. Pemilik meninjau PR dan, ketika uji integrasi disetujui, menjalankan checklist dengan akun uji terdaftar. [Infrastruktur](docs/INFRASTRUCTURE.md) · [Panduan M1 dan rollback](docs/M1_POC.md)
+
+Risiko utama ada pada persetujuan dan origin Google, kebijakan akses serta kuota akun aktual, dan batas uji retry ketika file diedit di luar aplikasi. Batch dengan named range mencegah penulisan ganda untuk fixture tetap jika keunikan berlaku. Retry pembuatan dapat memerlukan waktu untuk indeks Drive. Jika percobaan dihentikan sebelum merge, tutup PR. Bila kelak diadopsi, gunakan PR revert atau rollback deployment lab yang terverifikasi sesuai tahapnya. File dummy tetap di Drive pemilik.
 
 ## Aturan kontinuitas
-Setiap milestone: update PROGRESS.csv, CHANGELOG.md, HANDOVER.md; cantumkan commit, hasil tes aktual, blocker, keputusan baru, rollback dan next action. Jangan mengklaim selesai tanpa bukti. Simpan wishlist lengkap, jangan membuang fitur lama tanpa diskusi.
+
+Perbarui PROGRESS.csv, CHANGELOG.md dan HANDOVER.md setiap milestone dengan commit, bukti, blocker, keputusan, rollback dan tindakan berikutnya. Pertahankan wishlist dan fitur legacy yang masih berlaku.

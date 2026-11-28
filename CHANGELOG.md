@@ -12,3 +12,7 @@ Mengaudit kandidat v1.3.2 dan PNG terhadap main pada `14397bf4b45968c6aebf3dae8d
 ## 2026-11-28 — Owner review baseline dan prinsip finansial
 
 Pemilik mengonfirmasi v1.3.2 Patch Hapus Utang dan template asli; master tidak di-deploy dan pengujian menggunakan duplikat. Pemeriksaan statis template arsip tercatat di komentar PR #3. Prinsip D02 disetujui: satu Finance Engine, transfer internal bukan income/expense, biaya transfer aktual tetap expense, saldo minus apa adanya, konflik ID ditolak, validasi dan count konsisten, koreksi dan baseline berjejak. Workflow rekonsiliasi saldo terpisah masih usulan detail. Tidak ada pengujian baru, coding aplikasi, perubahan spreadsheet, merge atau deployment. M0 masih review; M1 belum diotorisasi.
+
+## 2026-11-28 — POC teknis M1
+
+Mulai M1 dari merge PR #3 `ea072be` atas persetujuan implementasi dummy oleh pemilik. Tambahkan React, TypeScript, Vite, lockfile, layar diagnostik dan panduan di aplikasi, GIS `drive.file`, adapter Drive/Sheets dan engine finansial dummy. Tambahkan uji unit dan integrasi dengan mock serta checklist uji live dua akun. Catat hasil lokal, sisa pekerjaan M0, instruksi Cloudflare Pages untuk pemilik dan rollback. Deployment, OAuth/Sheets live, migrasi dan billing tetap di luar hasil verifikasi ini. [Panduan M1](docs/M1_POC.md) · [Bukti](docs/M1_VERIFIKASI.md)

@@ -1,6 +1,6 @@
 ID,Milestone,Status,Acceptance evidence,Blocker,Next action
-M0,Foundation,Dalam review,Merge PR2 14397bf; audit v1.3.2; 12 pemeriksaan lokal (8 baseline dan 4 observasi); baseline dan template dikonfirmasi pemilik; skema XLSX diperiksa statis; prinsip D02 disetujui,Review PR3; bukti runtime dan detail aturan historis belum lengkap; artefak legacy belum diimpor,Tinjau dokumen keputusan dan sisa context gap; persetujuan M0 dan M1 terpisah
-M1,Technical proof,Belum mulai,Konfigurasi OAuth terdokumentasi; belum ada hasil uji integrasi,Persetujuan coding belum diberikan; pengaturan build Cloudflare belum disimpan,Tinjau dan beri persetujuan terpisah untuk POC dummy
+M0,Foundation,Dokumen disetujui; validasi terbuka,PR3 merged ea072be; 8 baseline dan 4 observasi lokal sebelumnya; identitas template dikonfirmasi; skema XLSX statis; prinsip D02 disetujui,Runtime Google belum diuji; artefak sumber absen; review scaffold dan detail aturan historis terbuka,Validasi runtime dengan workbook dummy dan tinjau artefak serta scaffold regresi
+M1,Technical proof,POC siap review; gate live terbuka,Implementasi dummy di engineering/m1-technical-poc; install dan clean install lulus; typecheck dan build lulus; 15 tes lulus,OAuth dan Sheets live; isolasi dua akun; deployment awal/kedua; billing dan kuota aktual belum diverifikasi,Review PR; uji dua akun dengan pemilik; deployment hanya setelah persetujuan terpisah
 M2,Design system,Not started,,Accent not approved,Prototype responsive shell and help center
 M3,Core migration,Not started,,Legacy regression audit pending,Map data schema and test cases
 M4,Financial intelligence,Not started,,Formula rules pending,Specify safe-to-spend and income mapping
