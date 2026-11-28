@@ -1,0 +1,9 @@
+ID,Milestone,Status,Acceptance evidence,Blocker,Next action
+M0,Foundation,In progress,Private repo and branch write verified (23b1764),Documentation review and sanitized baseline pending,Review PR and inventory legacy
+M1,Technical proof,Not started,,OAuth and free hosting untested,Build isolated dummy POC
+M2,Design system,Not started,,Accent not approved,Prototype responsive shell and help center
+M3,Core migration,Not started,,Legacy regression audit pending,Map data schema and test cases
+M4,Financial intelligence,Not started,,Formula rules pending,Specify safe-to-spend and income mapping
+M5,Planning and advanced,Not started,,Dependencies on core,Refine backlog
+M6,Reliability and commercial,Not started,,Licensing and sync unresolved,Design recovery and onboarding
+M7,Release,Not started,,Prior gates incomplete,QC and release approval
