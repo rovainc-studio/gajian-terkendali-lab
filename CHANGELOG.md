@@ -8,3 +8,7 @@ PR #1 merged (c202d25). Google MFA/project/APIs/OAuth client/minimal scope/three
 ## 2026-11-28 — Audit legacy M0
 
 Mengaudit kandidat v1.3.2 dan PNG terhadap main pada `14397bf4b45968c6aebf3dae8dc678930dc4a426` dalam branch `docs/m0-legacy-audit`. Menambahkan inventaris fitur dan kaitan wishlist, skema/formula, risiko, kajian UI, daftar keputusan, rencana regresi dan migrasi, serta skrip pemeriksaan dengan fixture dummy. Delapan pemeriksaan baseline lulus dan empat observasi penyimpangan dikonfirmasi. Lihat [audit M0](docs/audit/LEGACY_AUDIT.md) untuk temuan, batas pengujian, dan hasil. Status M0 dalam review.
+
+## 2026-11-28 — Owner review baseline dan prinsip finansial
+
+Pemilik mengonfirmasi v1.3.2 Patch Hapus Utang dan template asli; master tidak di-deploy dan pengujian menggunakan duplikat. Pemeriksaan statis template arsip tercatat di komentar PR #3. Prinsip D02 disetujui: satu Finance Engine, transfer internal bukan income/expense, biaya transfer aktual tetap expense, saldo minus apa adanya, konflik ID ditolak, validasi dan count konsisten, koreksi dan baseline berjejak. Workflow rekonsiliasi saldo terpisah masih usulan detail. Tidak ada pengujian baru, coding aplikasi, perubahan spreadsheet, merge atau deployment. M0 masih review; M1 belum diotorisasi.
