@@ -3,7 +3,7 @@
 ## Verified setup (evidence: user console screenshots and GitHub connector)
 - GitHub Free organization: rovainc-studio; private repository: gajian-terkendali-lab; production candidate branch: main.
 - GitHub connector read/write verified through PR #1, merged into main at c202d25bb9648c575f52248a12a95efb8c89e45c.
-- Cloudflare Pages authorization succeeded; organization and repository appeared in the selector. The build form was filled but not saved. No Pages project deployment or working URL is verified yet.
+- Cloudflare Pages authorization and repository selection were verified during setup. The owner later deployed v0.1.0 from `219f826`; the production lab origin and initial build are recorded in the [PR #4 live evidence](M1_VERIFIKASI.md#v010--bukti-live-pemilik-pada-pr-4).
 - Google Account 2-step verification enabled; Google Cloud console accessible.
 - Google Cloud project: Gajian Terkendali Lab (rovainc-gt-lab).
 - Google Sheets API (sheets.googleapis.com) and Google Drive API (drive.googleapis.com): Enabled.
@@ -11,7 +11,7 @@
 - Data Access saved with only https://www.googleapis.com/auth/drive.file (non-sensitive); sensitive and restricted scope lists empty at setup.
 - OAuth client: GT Lab Web Client, type Web application, created on 28 November 2026.
 
-## Cloudflare build configuration (entered in form; NOT saved)
+## Cloudflare build configuration (initial setup reference)
 | Field | Value |
 | --- | --- |
 | Project name | gajian-terkendali-lab |
@@ -23,7 +23,7 @@
 | Environment variables | blank at setup |
 | Intended URL | https://gajian-terkendali-lab.pages.dev |
 
-Do not click Save and Deploy until a reviewed POC with package.json and reproducible build is merged. Publish only generated dist, never the repository root or internal documentation. Verify actual URL and adjust OAuth origins if needed. Pages was offered as a legacy workflow; reassess current provider guidance and static hosting terms before production release. Do not switch architecture silently.
+The initial deployment is documented above. A second deployment requires separate owner approval. See the [persistence checklist](M1_POC.md#checklist-deployment-kedua-dan-persistence). Publish only generated dist, never the repository root or internal documentation. Verify actual URL and adjust OAuth origins if needed. Pages was offered as a legacy workflow; reassess current provider guidance and static hosting terms before production release. Do not switch architecture silently.
 
 ## OAuth client configuration
 Authorized JavaScript origins:
@@ -42,10 +42,9 @@ Client ID is public configuration, not a secret. Keep client secrets, downloaded
 
 ## Remaining checks
 - Confirm no paid plan or billing is required by the POC; no paid service or billing was authorized in this setup. Actual billing status and usage must be verified separately, and free-tier availability is not guaranteed indefinitely.
-- Test a clean install/build and static deployment.
-- Run OAuth against real authorized origin using at least two test accounts in separate browser profiles. Verify denied consent, expired access token, revoke/disconnect and reauthorization.
-- Test create/open/read/write using new user-owned dummy spreadsheets only. Verify file ownership, isolation and inability to access unauthorized files; no edits to 1.x master spreadsheet.
-- Test second deployment without losing data; record commit, deployment URL and outcome. No live OAuth or data access has been tested yet.
+- Verify denied consent, natural token expiry and remote revocation. Reauthorization and reopening File A after disconnect/reload were observed on v0.1.0.
+- Confirm Owner/Restricted and File B totals. Cross-account denials and the File A create/read/write flow were observed on v0.1.0.
+- Test second deployment without losing data; record commit, deployment URL and outcome. Confirm preview branch configuration.
 - External production release, branding and authorized-domain/ownership verification (including whether a provider subdomain satisfies applicable requirements), OAuth policy, quotas, consent disclosures and licensing remain unresolved. Do not promise public release or universal free usage until verified.
 
 ## Recovery

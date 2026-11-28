@@ -16,3 +16,9 @@ Pemilik mengonfirmasi v1.3.2 Patch Hapus Utang dan template asli; master tidak d
 ## 2026-11-28 — POC teknis M1
 
 Mulai M1 dari merge PR #3 `ea072be` atas persetujuan implementasi dummy oleh pemilik. Tambahkan React, TypeScript, Vite, lockfile, layar diagnostik dan panduan di aplikasi, GIS `drive.file`, adapter Drive/Sheets dan engine finansial dummy. Tambahkan uji unit dan integrasi dengan mock serta checklist uji live dua akun. Catat hasil lokal, sisa pekerjaan M0, instruksi Cloudflare Pages untuk pemilik dan rollback. Deployment, OAuth/Sheets live, migrasi dan billing tetap di luar hasil verifikasi ini. [Panduan M1](docs/M1_POC.md) · [Bukti](docs/M1_VERIFIKASI.md)
+
+## 2026-11-28 — M1 v0.1.0 live dan patch v0.1.1
+
+Pemilik melaporkan deployment awal dari merge PR #4 `219f826`, OAuth dengan consent per-file, simpan-baca dan retry tiga transaksi File A, penolakan akses silang A/B, dan pemulihan File A setelah disconnect, reload dan reotorisasi. Isi File B masih perlu dicocokkan. [Uji live](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/4#issuecomment-7242251914) · [Reconnect](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/4#issuecomment-7242276286)
+
+Patch v0.1.1 menerima ID atau URL Google Sheets yang tervalidasi dan menampilkan versi aplikasi. Jalur data tetap memakai ID, penanda file dan pemeriksaan pemilik yang sama. Typecheck, build dan 53 tes lulus, termasuk pembacaan fixture lama via ID dan URL serta retry tanpa menambah transaksi. Deployment kedua dan persistence File A/B menunggu persetujuan serta uji pemilik. [Checklist](docs/M1_POC.md#checklist-deployment-kedua-dan-persistence) · [Bukti](docs/M1_VERIFIKASI.md)
