@@ -2,6 +2,7 @@ import { dummyTransactions } from '../finance/dummy';
 import { parseTransaction, summarize, transactionCells } from '../finance/ledger';
 import type { Transaction } from '../finance/ledger';
 import type { GoogleSession } from './oauth';
+import { isSpreadsheetId, parseSpreadsheetReference } from './spreadsheetReference';
 
 const drive = 'https://www.googleapis.com/drive/v3/files';
 const sheets = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -10,7 +11,6 @@ const marker = 'gt2-m1-dummy-v1';
 const tab = 'Transaksi Dummy M1';
 const tabId = 20261128;
 const header = ['ID', 'Jenis', 'Nominal Rp', 'Rekening', 'Tujuan', 'Biaya Rp'] as const;
-const idPattern = /^[A-Za-z0-9_-]{10,150}$/;
 
 export class LabError extends Error {
   constructor(readonly code: 'expired' | 'access' | 'retry' | 'invalid' | 'conflict' | 'api', message: string) {
@@ -113,15 +113,16 @@ export class LabSheets {
   }
 
   private verifyFile(file: DriveFile): TestFile {
-    if (!file.id || !idPattern.test(file.id) || typeof file.name !== 'string' || !file.ownedByMe ||
+    if (!file.id || !isSpreadsheetId(file.id) || typeof file.name !== 'string' || !file.ownedByMe ||
         file.trashed || file.mimeType !== mimeType || file.appProperties?.gtLab !== marker) {
       throw new LabError('access', 'File harus berupa spreadsheet dummy M1 milik akun Google ini.');
     }
     return { id: file.id, name: file.name };
   }
 
-  async open(id: string): Promise<TestFile> {
-    if (!idPattern.test(id)) throw new LabError('invalid', 'Masukkan ID spreadsheet dummy yang valid.');
+  async open(reference: string): Promise<TestFile> {
+    const id = parseSpreadsheetReference(reference);
+    if (!id) throw new LabError('invalid', 'Masukkan ID atau URL Google Sheets yang valid.');
     const file = this.verifyFile(await this.call<DriveFile>(drive + '/' + id + '?fields=' + fileFields));
     await this.ensureTab(file.id);
     return file;

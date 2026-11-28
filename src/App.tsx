@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { version } from '../package.json';
 import { summarize } from './finance/ledger';
 import type { Transaction } from './finance/ledger';
 import { authorize, loadIdentity, revokeIdentity } from './google/oauth';
@@ -80,7 +81,7 @@ export function App() {
         session,
         sheets: new LabSheets(session, controller.signal),
         timer: window.setTimeout(() => {
-          expire('Izin kedaluwarsa. Hubungkan Google kembali, lalu buka file dummy dengan ID-nya.');
+          expire('Izin kedaluwarsa. Hubungkan Google kembali, lalu buka file dummy dengan ID atau URL-nya.');
         }, session.expiresAt - Date.now()),
       };
       setConnected(true);
@@ -161,9 +162,8 @@ export function App() {
   function openFile(event: FormEvent) {
     event.preventDefault();
     setFile(undefined);
-    const id = fileInput.trim();
     void run('Memeriksa spreadsheet…', async sheets => {
-      const opened = await sheets.open(id);
+      const opened = await sheets.open(fileInput);
       return { file: opened, rows: await sheets.read(opened), message: 'Spreadsheet dummy berhasil dibuka.' };
     });
   }
@@ -191,7 +191,7 @@ export function App() {
     <>
       <header className="top">
         <div className="wrap top-inner">
-          <span className="brand">Gajian Terkendali <span>Lab</span></span>
+          <span className="brand">Gajian Terkendali <span>Lab · v{version}</span></span>
           <a href="#panduan">Panduan uji</a>
         </div>
       </header>
@@ -221,14 +221,14 @@ export function App() {
               Buat spreadsheet dummy
             </button>
             <form onSubmit={openFile}>
-              <label htmlFor="file-id">ID spreadsheet dummy</label>
+              <label htmlFor="file-id">ID atau URL spreadsheet dummy</label>
               <div className="form-controls">
                 <input id="file-id" value={fileInput} onChange={event => setFileInput(event.target.value)}
                   disabled={!connected || Boolean(working)} autoComplete="off" spellCheck={false}
-                  aria-describedby="id-help" maxLength={150} />
+                  aria-describedby="id-help" />
                 <button className="secondary" disabled={!connected || !fileInput.trim() || Boolean(working)}>Buka</button>
               </div>
-              <small id="id-help">Salin bagian di antara <code>/d/</code> dan <code>/edit</code> dari alamat Google Sheets.</small>
+              <small id="id-help">Tempel URL lengkap dari Google Sheets atau salin ID di antara <code>/d/</code> dan <code>/edit</code>.</small>
             </form>
           </section>
         </div>
@@ -277,9 +277,9 @@ export function App() {
           <summary>Panduan uji</summary>
           <ol>
             <li>Hubungkan akun uji dan beri izin akses file. Izinkan pop-up jika diminta.</li>
-            <li>Buat spreadsheet dummy. Simpan ID-nya dari tautan Google Sheets untuk membukanya setelah koneksi terputus.</li>
+            <li>Buat spreadsheet dummy. Simpan ID atau URL Google Sheets untuk membuka file setelah koneksi terputus.</li>
             <li>Tulis data dan baca ulang. Hasil yang diharapkan adalah 3 transaksi, pemasukan Rp100.000, pengeluaran Rp47.500, saldo kas Rp52.500 dan saldo dompet −Rp17.500.</li>
-            <li>Jalankan penulisan lagi. Jumlah transaksi seharusnya tetap 3. Saat koneksi terputus atau izin habis, hubungkan kembali dan buka dengan ID dummy.</li>
+            <li>Jalankan penulisan lagi. Jumlah transaksi seharusnya tetap 3. Saat koneksi terputus atau izin habis, hubungkan kembali dan buka dengan ID atau URL dummy.</li>
           </ol>
           <p>Putuskan koneksi menghapus akses dan tampilan data dari sesi ini serta mencoba mencabut izin aplikasi. Spreadsheet tetap ada di Drive akun uji.</p>
         </details>

@@ -175,3 +175,50 @@ test('fetch bawaan dipanggil tanpa receiver adapter seperti yang diperlukan Chro
     vi.unstubAllGlobals();
   }
 });
+
+test('file dummy v0.1.0 dapat dibuka via ID atau URL tanpa penulisan maupun transaksi tambahan', async () => {
+  const { adapter, request, state, rows } = mockGoogle();
+  state.exists = true;
+  state.tabExists = true;
+  rows.push(
+    header,
+    ['m1_gaji', 'Pemasukan', 100_000, 'Dompet uji', '', 0],
+    ['m1_transfer', 'Transfer', 70_000, 'Dompet uji', 'Tabungan uji', 2_500],
+    ['m1_belanja', 'Pengeluaran', 45_000, 'Dompet uji', '', 0],
+  );
+  const before = structuredClone(rows);
+  const oldFile = await adapter.open(fileId);
+  const expected = await adapter.read(oldFile);
+  const idRequests = request.mock.calls.map(([input]) => String(input));
+  request.mockClear();
+  const url = 'https://docs.google.com/spreadsheets/d/' + fileId + '/edit?usp=sharing#gid=0';
+  const fromLink = await adapter.open(url);
+
+  expect(fromLink).toEqual(oldFile);
+  expect(await adapter.read(fromLink)).toEqual(expected);
+  expect(request.mock.calls.map(([input]) => String(input))).toEqual(idRequests);
+  expect((await adapter.writeDummy(fromLink)).inserted).toBe(0);
+  expect(rows).toEqual(before);
+  expect(state.batches).toBe(0);
+  expect(state.creates).toBe(0);
+  expect(request.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+});
+
+test('tautan yang ditolak tidak memicu permintaan Google', async () => {
+  const { adapter, request } = mockGoogle();
+  const url = 'https://docs.google.com.example.com/spreadsheets/d/' + fileId + '/edit';
+  await expect(adapter.open(url)).rejects.toMatchObject({ code: 'invalid' });
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('URL valid tetap harus lolos pemeriksaan kepemilikan dan penanda file', async () => {
+  const { adapter, request, file } = mockGoogle();
+  const url = 'https://docs.google.com/spreadsheets/d/' + fileId + '/edit';
+  file.ownedByMe = false;
+  await expect(adapter.open(url)).rejects.toMatchObject({ code: 'access' });
+  file.ownedByMe = true;
+  file.appProperties.gtLab = 'other';
+  await expect(adapter.open(url)).rejects.toMatchObject({ code: 'access' });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls.every(([input]) => new URL(String(input)).hostname === 'www.googleapis.com')).toBe(true);
+});

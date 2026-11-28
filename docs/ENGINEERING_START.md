@@ -1,6 +1,6 @@
 # Engineering start — M0 to M1
 
-Status: infrastructure settings recorded; application implementation not started. GitHub is the source of truth. The owner must authorize coding before implementation.
+Dokumen ini menyimpan rencana awal M0–M1. Untuk progres setelah deployment pertama dan patch v0.1.1, gunakan [handover](../HANDOVER.md) dan [bukti M1](M1_VERIFIKASI.md).
 
 ## Step A — foundation checks
 1. Inspect the repository and these docs. Confirm PR #2 merged and use latest main as base.

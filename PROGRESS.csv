@@ -1,6 +1,6 @@
 ID,Milestone,Status,Acceptance evidence,Blocker,Next action
 M0,Foundation,Dokumen disetujui; validasi terbuka,PR3 merged ea072be; 8 baseline dan 4 observasi lokal sebelumnya; identitas template dikonfirmasi; skema XLSX statis; prinsip D02 disetujui,Runtime Google belum diuji; artefak sumber absen; review scaffold dan detail aturan historis terbuka,Validasi runtime dengan workbook dummy dan tinjau artefak serta scaffold regresi
-M1,Technical proof,POC siap review; gate live terbuka,Implementasi dummy di engineering/m1-technical-poc; install dan clean install lulus; typecheck dan build lulus; 15 tes lulus,OAuth dan Sheets live; isolasi dua akun; deployment awal/kedua; billing dan kuota aktual belum diverifikasi,Review PR; uji dua akun dengan pemilik; deployment hanya setelah persetujuan terpisah
+M1,Technical proof,v0.1.0 live; v0.1.1 siap review,PR4 merge 219f826; deploy awal dan consent per-file; File A 3 transaksi dan reconnect; A/B saling ditolak; patch typecheck build dan 53 tes lulus,Deployment kedua dan persistence A/B; isi File B; Owner/Restricted; denied consent; expiry/revoke; dua tab dan konflik live; preview branch dan biaya/kuota aktual; tautan privasi/ketentuan sebelum rilis,Review patch lalu jalankan checklist M1 setelah persetujuan deployment terpisah
 M2,Design system,Not started,,Accent not approved,Prototype responsive shell and help center
 M3,Core migration,Not started,,Legacy regression audit pending,Map data schema and test cases
 M4,Financial intelligence,Not started,,Formula rules pending,Specify safe-to-spend and income mapping
