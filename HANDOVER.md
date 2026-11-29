@@ -90,3 +90,9 @@ Implementasi `617c96b` di cabang `gt2/m3-1-native-sprint-04-adjustment-audit` be
 Lulus 321 tes native pada masing-masing zona UTC dan America/Los_Angeles, 377 tes total, 56 regresi M1/M2 terpisah, oracle independen di kedua zona, Chromium, typecheck dan build. Keempat belas berkas `dist` identik byte demi byte dengan build basis. Bukti hanya mencakup engine sintetis dan regresi aplikasi yang sudah ada. Gate legacy, integrasi, penyimpanan, kapasitas runtime, migrasi, dan rilis tetap berlaku. [Log verifikasi](engineering/m3_1-native/sprint-04-verification.txt) · [Matriks M3.1 Native](docs/audit/M3_1_TEST_MATRIX.md#penerimaan-terkonsolidasi-m31-native)
 
 Sebelum merge, rollback dengan menutup PR. Jika kelak merge disetujui, rollback melalui satu PR revert atas seluruh perubahan Sprint 04. Gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual sesuai aturan Pages. [Aturan Pages](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
+
+## GT2 v0.3.0 — Native Finance Preview
+
+Implementasi `0c75f29` pada cabang `native-finance-preview-v0.3.0` berbasis merge PR #22 `b9d6a55`. Jalankan `npm ci` dan `npm run dev:native`, lalu buka `http://127.0.0.1:5173/native-preview.html`. Setup, saldo terkonfirmasi, transaksi, penyesuaian dan audit memakai Native Finance Engine dengan state sintetis dalam memori. [Otorisasi pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/22#issuecomment-7257296565)
+
+Typecheck, 395 tes Vitest, delapan kombinasi Chromium dan regresi M1/M2 lulus. Keempat belas berkas `dist` identik dengan basis. Safari iPhone fisik dan regresi Google live belum diuji pada tahap ini. Kelengkapan replay audit independen tetap menjadi gate penyimpanan persisten. Review implementasi di PR dan rollback sebelum merge dengan menutupnya. [Checklist, hasil, screenshot, dan batas](docs/NATIVE_PREVIEW_VERIFIKASI.md)
