@@ -43,3 +43,7 @@ Owner approved soft feedback states and launch-first prioritization; no endless 
 ## 2026-11-29 — M2 v0.2.0 live acceptance
 
 PR #9 merged dengan izin pemilik pada `2fc8a18`. Screenshot browser pemilik memperlihatkan v0.2.0; enam pengujian smoke live dilaporkan lulus. Terima fondasi lab M2 dengan sisa QA perangkat dan regresi sebagaimana [checkpoint](docs/M2_VERIFIKASI.md#29-november-2026--live-acceptance-checkpoint). M3 masuk persiapan audit/kontrak; M0 masih memiliki pekerjaan terbuka. Dokumentasi saja, tanpa pengujian ulang independen, kode, skema, deployment atau billing baru. Excel tracker belum diperbarui.
+
+## 2026-11-29 — v0.2.1 refinement brief
+
+Owner approves hierarchy-first Contrast-led Minimalism refinement: 60–30–10 neutral ivory/ink and selective sage; distinct light/dark contrast; transaction readability; amount-first entry; chart clarity; purposeful motion including reduced motion. Record scope and acceptance in docs/DESIGN.md M2.9. M2 lab gate remains accepted; M3/M4 model work deferred to its milestone. Documentation only; no implementation, test rerun, dependency change, deployment or new migration. Tracker Excel not updated.
