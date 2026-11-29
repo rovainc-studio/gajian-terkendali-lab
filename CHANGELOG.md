@@ -1,8 +1,12 @@
 # Changelog
 
+## 2026-11-29 — Lab v0.2.2 · Usability & Safari Fix
+
+Nominal transaksi dan biaya memakai pemisah ribuan otomatis melalui `CurrencyInput`. Validasi tetap menerima nominal rupiah bulat dengan keyboard numerik. Lebar kontrol tanggal native mengikuti kolom Catat, dan sheet menjaga kontrol fokus terlihat saat visual viewport menyusut. Rilis menunggu review pemilik dan verifikasi iPhone fisik. [Bukti dan checklist](docs/V0_2_2_VERIFIKASI.md)
+
 ## 2026-11-29 — Lab v0.2.1 · Contrast-led Minimalism
 
-Tajamkan fokus estimasi harian, pisahkan saldo rekening dari rencana alokasi, kelompokkan transaksi HP berdasarkan tanggal, dan buka Catat langsung pada nominal. Grafik menampilkan skala dan detail yang bisa dipilih. Navigasi, tombol, drawer, grafik, angka, proses, dan sukses memiliki motion yang mengikuti preferensi perangkat. Lulus 56 tes, 53 regresi M1 terpisah, 18 kombinasi viewport dan tema, serta empat skenario motion Chromium. Menunggu review pemilik. [Verifikasi dan rollback](docs/M2_9_VERIFIKASI.md)
+Tajamkan fokus estimasi harian, pisahkan saldo rekening dari rencana alokasi, kelompokkan transaksi HP berdasarkan tanggal, dan buka Catat langsung pada nominal. Grafik menampilkan skala dan detail yang bisa dipilih. Navigasi, tombol, drawer, grafik, angka, proses, dan sukses memiliki motion yang mengikuti preferensi perangkat. Lulus 56 tes, 53 regresi M1 terpisah, 18 kombinasi viewport dan tema, serta empat skenario motion Chromium. Pemilik menerima penyempurnaan lab setelah 8/8 cek live. Tindak lanjut mencakup pemisah ribuan dan overlap tanggal pada Safari. [Verifikasi dan rollback](docs/M2_9_VERIFIKASI.md) · [QC pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/12#issuecomment-7252892006)
 
 ## 2026-11-29 — Lab v0.2.0 · M2
 

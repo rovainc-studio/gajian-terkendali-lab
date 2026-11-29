@@ -5,6 +5,7 @@ Design system 2.0; Google Sans; light/dark; responsive mobile/tablet/desktop; in
 Page transitions; number counter; chart animations; swipe; skeleton; toast; optimistic UI.
 ## Transactions
 Quick entry; edit/correction; recurring; custom categories/icons; search/filter; split; transfers; favorites; bulk entry.
+Filter dropdown dan kategori transaksi lebih granular/kustom masuk M3. Paritas inti anggaran dan utang masuk M3. Perencanaan lanjutan masuk M5.
 ## Intelligence
 Safe-to-spend; payday projection; purchase simulation; spending habits; month comparison; anomaly detection; budget recommendations. Money leak detector berbasis aturan, multi-income rutin/nonrutin, rekomendasi peran rekening, dana cadangan pribadi. Hindari double-counting alokasi. Privasi nominal bukan akses keamanan; cadangan privat sungguhan memerlukan file terpisah jika file bersama.
 ## Planning
