@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — M3.1 Native Sprint 04 · Adjustment & Audit Engine
+
+Tambahkan pratinjau saldo awal dan berjalan, penyesuaian berdelta tetap, koreksi dan pembatalan berjejak, replay audit in-memory, serta revisi alokasi pembayaran tanpa menambah debit kas. Kandidat memakai histori lengkap eksplisit dan diproyeksikan ulang termasuk pada batas arsip historis. Implementasi `617c96b` berbasis merge PR #20 `bcde8ae`. Lulus 321 tes native per zona, 377 tes total, 56 regresi M1/M2, Chromium, oracle independen, typecheck dan build identik dengan basis. Rollback melalui penutupan PR atau PR revert setelah merge yang disetujui. [Draft PR #21](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/21) · [API dan bukti](engineering/m3_1-native/README.md#sprint-04--adjustment--audit-engine)
+
 ## 2026-11-29 — M3.1 Native Sprint 03 · Ledger Projection Engine
 
 Tambahkan proyeksi ledger sintetis dengan posting rekening eksak, rekonsiliasi kas independen, status kas dan klasifikasi terpisah, dan validasi ulang saldo Rp0 di batas arsip historis. Basis `43c1e5a` (merge PR #19). Validasi bukti pembukaan dipakai bersama dan revisi saldo awal memerlukan histori lengkap dengan pengunci yang konsisten. Lulus 298 tes native per zona, 354 tes unit total, regresi Chromium, checker fixture, typecheck dan build identik dengan basis. Rollback melalui penutupan PR atau PR revert sesudah merge yang disetujui. [API dan bukti](engineering/m3_1-native/README.md#sprint-03--ledger-projection-engine)

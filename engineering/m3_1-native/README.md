@@ -198,3 +198,60 @@ Pada verifikasi revisi PR #20, lulus 298 tes native di masing-masing zona UTC da
 Satu fakta kanonis digunakan per ID. Pemeriksaan ini menilai konsistensi snapshot sintetis yang diberikan. Adapter berikutnya perlu membuktikan kelengkapan histori, menjaga pengunci dan data finansial secara atomik, menetapkan ID sumber dan menangani duplikasi yang datang dengan ID berbeda. Model alokasi hanya memproyeksikan fakta efektif terkonfirmasi. Mutasi dan replay audit penyesuaian, retry lintas operasi, pengelolaan kewajiban, integrasi aplikasi dan penyimpanan tetap menjadi tahap lanjutan. Sisa gate legacy, dummy Sheets/Apps Script, kapasitas runtime, migrasi, Safari iPhone fisik dan rilis masih terbuka.
 
 Sebelum merge, **Close pull request** membatalkan usulan. Jika perubahan ini kelak sudah di-merge, buat PR revert atas seluruh perubahan Sprint 03 dan gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual setelah persetujuan pemilik. [Aturan Pages](../../docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
+
+## Sprint 04 — Adjustment & Audit Engine
+
+API publik berada di `adjustment-engine.ts`. `AdjustmentSnapshot` menerima registry, baseline, peristiwa sumber, `today`, versi snapshot, cakupan histori, dan array audit. Awali audit Sprint 04 dengan `[]` untuk snapshot yang belum memiliki operasi Sprint 04. Revisi awal dan fakta efektif dari Sprint 01–03 tetap dapat dibaca. Berikan `historyCoverage: 'complete'` untuk mengizinkan mutasi. Cakupan yang hilang atau parsial menahan perubahan. Klasifikasi parsial tetap dapat ditinjau jika seluruh fakta kas tersedia.
+
+| Fungsi | Input dan hasil |
+| --- | --- |
+| `previewBalanceAdjustment` | Terima rekening, konteks `opening` atau `running`, tanggal efektif, dan saldo aktual yang diisi. Kembalikan saldo tercatat, saldo aktual, delta, versi yang dibaca, serta total rekening, operasional, tabungan, kas dan arus penyesuaian sebelum dan sesudah pada tanggal efektif dan hari ini. Untuk revisi awal, sertakan total saldo pembukaan secara terpisah. Nilai yang belum dapat ditetapkan tetap `null`. |
+| `reviewAdjustmentRecord` | Terima ID penyesuaian aktif. Kembalikan versi dan fakta target, termasuk ID asal, ID revisi aktif, rekening, tanggal, dan delta. Pakai target tersebut untuk `correct_adjustment` atau `cancel_adjustment`. Koreksi menerima delta pengganti bertanda yang bukan nol. Pembatalan mengakhiri rantai efek. |
+| `reviewDebtPayment` | Terima ID pembayaran aktual dan ID utang. Kembalikan versi, rekening, tanggal pembayaran, debit asli, pembagian aktif bila tersedia, dan ID operasi alokasi terakhir. Pakai referensi ini dan empat komponen eksplisit untuk `confirm_allocation`. Pembayaran lama dengan alokasi yang sudah tertanam tetap menyimpan pembagian sumber dan memakai `replaces: null` sampai revisi Sprint 04 pertama. |
+| `applyFinanceOperation` | Terima ID operasi stabil, aktor, instan UTC, alasan, versi yang ditinjau, dan payload. Kembalikan kandidat dan receipt (`applied`), receipt asli dan snapshot terkini (`replayed`), atau snapshot yang sama untuk `already_matches`. Kegagalan menyertakan kode, field, dan rincian ledger bila tersedia. |
+| `validateOperationAudit` | Periksa ID, versi logis, tanggal efektif, fakta pembuka, referensi, dan efek receipt. Kembalikan daftar audit dalam urutan versi. |
+| `projectAdjustmentLedger` | Replay audit pada peristiwa sumber, lalu proyeksikan tampilan efektif dengan Ledger Projection Engine untuk `asOf` (default `today`). Audit invalid mengembalikan kegagalan dan status kas ledger tetap tersedia untuk audit yang valid. |
+
+```ts
+const preview = previewBalanceAdjustment(snapshot, {
+  context: 'running',
+  accountId: 'acct-bank',
+  effectiveOn: '2024-03-02',
+  observed: '10500',
+});
+
+if ('confirmation' in preview) {
+  const result = applyFinanceOperation(snapshot, {
+    operationId: 'reconcile-01',
+    actorId: 'owner',
+    recordedAt: '2024-03-05T09:00:00Z',
+    reason: 'Saldo aktual sudah diperiksa',
+    expectedVersion: preview.expectedVersion,
+    payload: preview.confirmation,
+  });
+  // Untuk perhitungan berikutnya, panggil projectAdjustmentLedger dengan kandidat yang dikembalikan.
+}
+```
+
+### Aturan konfirmasi dan replay
+
+- Konteks pembukaan memakai tanggal baseline dan hanya berlaku untuk rekening yang sudah ada pada baseline sebelum histori dikomit. Bila konteks berubah, minta peninjauan. Tanggal berjalan sesudah baseline dapat menjadi histori pertama dan memasang pengunci. Impor dan transaksi batal tetap mengunci pembukaan. Penyesuaian Rp0 tidak menambah versi, peristiwa, atau receipt.
+- Review bertanggal memakai saldo penutupan tanggal tersebut. Receipt menyimpan saldo sebelum, saldo teramati dan selisih tetap. Posting mundur selanjutnya dapat mengubah saldo yang kini diproyeksikan pada tanggal observasi. Untuk memeriksanya, bandingkan proyeksi tanggal itu dengan observasi asli pada receipt. Untuk perubahan saldo awal, revisi efektif mengganti pembukaan rekening dengan jejak versi baseline.
+- Penyesuaian bertanggal dan koreksi menghasilkan ID peristiwa `adjustment.<operationId>`. ID peristiwa yang sudah dipakai menghalangi kandidat. Koreksi hanya mengganti revisi yang masih efektif, mempertahankan akun dan tanggal, dan menautkan ID revisi serta ID asal. Pembatalan menyisakan rekaman tanpa efek kas. Referensi ke revisi sendiri, ke depan, atau ke rekaman nonaktif gagal.
+- Setiap receipt menyimpan aktor, instan UTC kanonis, alasan, tanggal efektif, ID operasi, versi sebelum dan sesudah, payload kanonis, referensi hasil dan perubahan finansial. Cocokkan retry dengan permintaan kanonis yang sama, termasuk metadata dan versi semula. Urutan fisik array serta urutan tanggal efektif dan instan UTC dapat berbeda dari urutan operasi. Tiap operasi menaikkan versi snapshot satu angka. Celah di antara receipt diperbolehkan untuk perubahan fakta dari luar engine. Pemasok snapshot wajib menaikkan versi setiap kali fakta berubah. Versi baseline tetap dikelola terpisah oleh Baseline Engine.
+- Manifestasi koreksi dan alokasi hanya berlaku pada tampilan proyeksi. Simpan peristiwa sumber dan receipt bersama kandidat logis saat meneruskan perhitungan in-memory. Penyesuaian memiliki arus dan count tersendiri. Alokasi mengubah pokok, biaya pembiayaan, dan debit belum terklasifikasi dengan jumlah yang tepat, sementara kas dan count transaksi tetap.
+- Kandidat diperiksa pada tanggal efektif dan hari ini. Ledger memeriksa saldo penutupan harian, arus kumulatif sejak tanggal efektif, seluruh batas arsip historis dalam cakupan, dan kesamaan total dua jalur kas. Pemeriksaan memakai `BigInt` sebelum batas agregat. Batas arsip di luar baseline tetap bertanda belum terverifikasi.
+
+### Panduan untuk pemanggil
+
+| Hasil atau peringatan | Bahasa yang bisa ditampilkan |
+| --- | --- |
+| `already_matches` | Saldo sudah cocok. |
+| `review_context` | Tinjau kembali jenis saldo dan tanggal penyesuaian. |
+| `missing`, `missing_history`, `partial_history`, `partial_cash` | Lengkapi fakta saldo atau riwayat yang tersedia sebelum menyimpan. |
+| `stale_version`, `stale_preview` | Catatan saldo berubah. Periksa kembali sebelum menyimpan. |
+| `archive_boundary_conflict` | Perubahan ini memengaruhi saldo pada tanggal pengarsipan. Tinjau kembali riwayat rekening. |
+| `allocation_mismatch` | Jumlah pokok dan biaya harus sama dengan debit pembayaran yang tercatat. |
+| `backdated`, `classification_partial` | Lihat saldo terbaru bila tanggalnya lebih awal dan tandai pembagian yang masih perlu dilengkapi. |
+
+Kandidat berlaku untuk snapshot sintetis yang diberikan. Penyimpanan, autentikasi aktor, edit manual, baca balik sesudah timeout, dan tulis paralel membutuhkan verifikasi adapter terpisah. Cakupan utang berhenti pada klasifikasi pembayaran. Status historis transaksi umum dan nilai sisa pokok berada di luar sprint. [Hasil verifikasi](sprint-04-verification.txt) · [Matriks penerimaan](../../docs/audit/M3_1_TEST_MATRIX.md#penerimaan-terkonsolidasi-m31-native)
