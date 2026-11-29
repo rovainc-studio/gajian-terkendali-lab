@@ -6,6 +6,7 @@ import type { Account, AccountAtDate, AccountInput, AccountType } from './accoun
 import type { FinanceIssue, FinanceResult } from './finance-validation';
 
 export type OpeningBalance = Readonly<{ accountId: string; amount?: unknown }>;
+type ConfirmedOpening = Readonly<{ accountId: string; amount: string }>;
 type AuditInput = Readonly<{ operationId: string; actorId: string; recordedAt: string | number }>;
 type AuditStamp = Readonly<{ operationId: string; actorId: string; recordedAt: string }>;
 export type OpeningRevision = AuditStamp & Readonly<{
@@ -31,7 +32,13 @@ export type ConfirmedBaseline = Readonly<{
   status: 'confirmed';
   date: string;
   version: number;
-  confirmation: AuditStamp & Readonly<{ date: string; version: number; expectedVersion: number }>;
+  confirmation: AuditStamp & Readonly<{
+    date: string;
+    today: string;
+    balances: readonly ConfirmedOpening[];
+    version: number;
+    expectedVersion: number;
+  }>;
   initialBalances: readonly OpeningBalance[];
   laterOpenings: readonly OpeningBalance[];
   revisions: readonly OpeningRevision[];
@@ -40,6 +47,10 @@ export type ConfirmedBaseline = Readonly<{
 
 export type Baseline = DraftBaseline | ConfirmedBaseline;
 type VersionedInput = Readonly<{ expectedVersion: number }>;
+export type ConfirmBaselineInput = AuditInput & VersionedInput & Readonly<{
+  today: string;
+  payload: Pick<DraftBaseline, 'date' | 'balances'>;
+}>;
 
 export type OpeningPosition = Readonly<{
   accountId: string;
@@ -111,7 +122,7 @@ export function updateBaselineDraft(
 
 /** Validate all supplied financial facts, then report missing facts for accounts in scope. */
 function readOpenings(
-  rows: readonly AccountAtDate[], baselineDate: string, asOf: string,
+  rows: readonly AccountAtDate[], baselineDate: string, asOf: string | undefined,
   initial: readonly OpeningBalance[], later?: readonly OpeningBalance[],
 ): FinanceResult<Readonly<{ positions: readonly OpeningPosition[]; missingIds: readonly string[] }>> {
   const byId = new Map(rows.map(({ account }) => [account.id, account]));
@@ -154,7 +165,7 @@ function readOpenings(
   const positions: OpeningPosition[] = [];
   const missingIds: string[] = [];
   for (const account of [...byId.values()].sort((a, b) => compareText(a.id, b.id))) {
-    if (account.openedOn > asOf) continue;
+    if (asOf !== undefined && account.openedOn > asOf) continue;
     const amount = known.get(account.id);
     if (amount === undefined) missingIds.push(account.id);
     else positions.push({
@@ -187,21 +198,68 @@ function checkOpeningTotals(
   return totalOpenings(positions);
 }
 
+/** Match the complete set of canonical opening facts without relying on row order. */
+function sameOpenings(
+  expected: readonly ConfirmedOpening[], supplied: readonly OpeningBalance[] | undefined,
+): boolean {
+  if (!Array.isArray(supplied) || supplied.length !== expected.length) return false;
+  const pending = new Map(expected.map(row => [row.accountId, row.amount]));
+  for (const row of supplied) {
+    if (!row || pending.get(row.accountId) !== row.amount || !pending.delete(row.accountId)) return false;
+  }
+  return pending.size === 0;
+}
+
+function replayConfirmation(
+  accounts: readonly Account[], baseline: ConfirmedBaseline, input: ConfirmBaselineInput, stamp: AuditStamp,
+): FinanceResult<ConfirmedBaseline> {
+  const prior = baseline.confirmation;
+  if (!prior) return financeFailure('invalid_audit', 'confirmation');
+  if (!Array.isArray(baseline.revisions)) return financeFailure('invalid_baseline', 'baseline');
+  if (prior.operationId !== input.operationId) {
+    return baseline.revisions.some(row => row?.operationId === input.operationId)
+      ? financeFailure('operation_conflict', 'operationId')
+      : financeFailure('baseline_locked', 'date');
+  }
+  if (!Array.isArray(prior.balances) || prior.balances.some(row => !row || !isOpaqueId(row.accountId))) {
+    return financeFailure('invalid_audit', 'confirmation');
+  }
+  if (!sameStamp(prior, stamp) || prior.expectedVersion !== input.expectedVersion ||
+    prior.today !== input.today || prior.date !== input.payload?.date ||
+    !sameOpenings(prior.balances, input.payload?.balances)) {
+    return financeFailure('operation_conflict', 'operationId');
+  }
+
+  const window = classifyDateCoverage(prior.date, baseline.date, prior.today);
+  if (!window.ok || window.value !== 'covered' || !validVersion(baseline.version)) {
+    return financeFailure('invalid_audit', 'confirmation');
+  }
+  const registry = readAccountRegistry(accounts, prior.today);
+  if (!registry.ok) return registry;
+  const rows = registry.value.accounts;
+  // Validate the whole current snapshot: accounts can have opened since confirmation.
+  const openings = checkOpeningTotals(readConfirmedOpenings(rows, baseline, undefined));
+  if (!openings.ok) return openings;
+
+  const originalIds = new Set(prior.balances.map(row => row.accountId));
+  const original = checkOpeningTotals(readOpenings(
+    rows.filter(({ account }) => originalIds.has(account.id)), baseline.date, undefined,
+    baseline.initialBalances, baseline.laterOpenings.filter(row => originalIds.has(row.accountId)),
+  ));
+  if (!original.ok || !sameOpenings(prior.balances, original.value.positions) ||
+    original.value.positions.some(row => row.effectiveOn > prior.today)) {
+    return financeFailure('invalid_audit', 'confirmation');
+  }
+  return { ok: true, value: baseline };
+}
+
 export function confirmBaseline(
   accounts: readonly Account[], baseline: Baseline,
-  input: AuditInput & VersionedInput & Readonly<{ today: string }>,
+  input: ConfirmBaselineInput,
 ): FinanceResult<ConfirmedBaseline> {
   const audit = auditStamp(input);
   if (!audit.ok) return audit;
-  if (baseline.status === 'confirmed') {
-    const prior = baseline.confirmation;
-    if (prior.operationId === input.operationId) {
-      return sameStamp(prior, audit.value) && prior.expectedVersion === input.expectedVersion
-        ? { ok: true, value: baseline }
-        : financeFailure('operation_conflict', 'operationId');
-    }
-    return financeFailure('baseline_locked', 'date');
-  }
+  if (baseline.status === 'confirmed') return replayConfirmation(accounts, baseline, input, audit.value);
 
   const version = versionAfter(baseline.version, input.expectedVersion);
   if (!version.ok) return version;
@@ -219,11 +277,17 @@ export function confirmBaseline(
   const totals = checkOpeningTotals(readOpenings(registry.value.accounts, baseline.date, input.today, baseline.balances));
   if (!totals.ok) return totals;
   const balances = totals.value.positions.map(({ accountId, amount }) => ({ accountId, amount }));
+  if (baseline.date !== input.payload?.date || !sameOpenings(balances, input.payload?.balances)) {
+    return financeFailure('operation_conflict', 'payload');
+  }
   const initialIds = new Set(totals.value.positions.filter(row => row.effectiveOn === baseline.date)
     .map(row => row.accountId));
   return { ok: true, value: {
     status: 'confirmed', date: baseline.date, version: version.value,
-    confirmation: { ...audit.value, date: baseline.date, version: version.value, expectedVersion: input.expectedVersion },
+    confirmation: {
+      ...audit.value, date: baseline.date, today: input.today, balances: balances.map(row => ({ ...row })),
+      version: version.value, expectedVersion: input.expectedVersion,
+    },
     initialBalances: balances.filter(row => initialIds.has(row.accountId)),
     laterOpenings: balances.filter(row => !initialIds.has(row.accountId)),
     revisions: [], firstCommittedHistory: null,
@@ -248,6 +312,9 @@ function effectiveBalances(baseline: ConfirmedBaseline): FinanceResult<readonly 
   const byId = new Map(baseline.initialBalances.map(row => [row.accountId, row]));
   const operations = new Set([confirmation.operationId]);
   const versions = new Set([confirmation.version]);
+  if (baseline.revisions.some(revision => !revision || typeof revision !== 'object')) {
+    return financeFailure('invalid_audit', 'revisions');
+  }
   const revisions = [...baseline.revisions].sort((a, b) => a.version - b.version ||
     compareText(a.operationId, b.operationId));
   for (const revision of revisions) {
@@ -269,6 +336,24 @@ function effectiveBalances(baseline: ConfirmedBaseline): FinanceResult<readonly 
   return { ok: true, value: baseline.initialBalances.map(row => byId.get(row.accountId)!) };
 }
 
+function readConfirmedOpenings(
+  rows: readonly AccountAtDate[], baseline: ConfirmedBaseline, asOf: string | undefined,
+): ReturnType<typeof readOpenings> {
+  if (!Array.isArray(baseline.initialBalances) || !Array.isArray(baseline.laterOpenings) ||
+    !Array.isArray(baseline.revisions)) {
+    return financeFailure('invalid_baseline', 'baseline');
+  }
+  if (!rows.some(({ account }) => account.openedOn <= baseline.date)) {
+    return financeFailure('missing_accounts', 'accounts');
+  }
+  const original = readOpenings(rows, baseline.date, asOf, baseline.initialBalances, baseline.laterOpenings);
+  if (!original.ok) return original;
+  const effective = effectiveBalances(baseline);
+  if (!effective.ok) return effective;
+  return baseline.revisions.length === 0 ? original :
+    readOpenings(rows, baseline.date, asOf, effective.value, baseline.laterOpenings);
+}
+
 export function projectOpenings(
   accounts: readonly Account[], baseline: Baseline, asOf: string, today: string,
 ): OpeningProjection {
@@ -281,23 +366,9 @@ export function projectOpenings(
   const registry = readAccountRegistry(accounts, asOf);
   if (!registry.ok) return invalid(registry.error);
 
-  let openings: ReturnType<typeof readOpenings>;
-  if (baseline.status === 'draft') {
-    openings = readOpenings(registry.value.accounts, baseline.date, asOf, baseline.balances);
-  } else {
-    if (!registry.value.accounts.some(({ account }) => account.openedOn <= baseline.date)) {
-      return invalid({ code: 'missing_accounts', field: 'accounts' });
-    }
-    const original = readOpenings(
-      registry.value.accounts, baseline.date, asOf, baseline.initialBalances, baseline.laterOpenings,
-    );
-    if (!original.ok) return invalid(original.error);
-    const effective = effectiveBalances(baseline);
-    if (!effective.ok) return invalid(effective.error);
-    openings = baseline.revisions.length === 0 ? original : readOpenings(
-      registry.value.accounts, baseline.date, asOf, effective.value, baseline.laterOpenings,
-    );
-  }
+  const openings = baseline.status === 'draft'
+    ? readOpenings(registry.value.accounts, baseline.date, asOf, baseline.balances)
+    : readConfirmedOpenings(registry.value.accounts, baseline, asOf);
   if (!openings.ok) return invalid(openings.error);
   if (window.value !== 'covered') return { status: window.value };
   if (baseline.status === 'draft') {

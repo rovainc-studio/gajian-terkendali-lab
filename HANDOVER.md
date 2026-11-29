@@ -69,4 +69,6 @@ Implementasi `78151d0` di cabang `m3-1-native-sprint-02` berbasis `main` `768244
 
 Lulus 210 tes native pada masing-masing zona UTC dan America/Los_Angeles, 266 tes unit total, 56 regresi M1/M2, regresi Chromium, checker fixture kedua zona, typecheck dan build. Direktori `dist` identik byte demi byte dengan build basis. Dataset 0, 50 dan 1.000 arsip adalah bukti sintetis. Kapasitas arsip runtime dan seluruh gate kompatibilitas legacy, integrasi, penyimpanan, migrasi dan rilis masih terbuka.
 
+Sprint 03 wajib memproyeksikan saldo ledger secara independen pada akhir hari sebelum setiap arsip historis dan memeriksanya terhadap bukti Rp0, termasuk setelah koreksi mundur dan untuk rekening yang kemudian dipulihkan. [Persyaratan Sprint 03](engineering/m3_1-native/README.md#persyaratan-sprint-03-untuk-batas-arsip)
+
 Tinjau Sprint 02 sebelum tahap Ledger. Sebelum merge, rollback dengan menutup PR. Sesudah merge yang disetujui, rollback melalui PR yang me-revert seluruh perubahan Sprint 02. Gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual. [Aturan Pages](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)

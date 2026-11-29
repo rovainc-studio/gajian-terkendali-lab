@@ -35,7 +35,7 @@ function fixtureOpening(id: string, checkpointId: string) {
 
 function activate(records: readonly Account[], balances: readonly OpeningBalance[], date = baselineDate) {
   return value(confirmBaseline(records, value(createBaselineDraft(date, balances)), {
-    ...confirm, expectedVersion: 0, today,
+    ...confirm, expectedVersion: 0, today, payload: { date, balances },
   }));
 }
 
@@ -58,7 +58,7 @@ describe('T31-03 / T31-04 / T31-08 · baseline dan posisi pembukaan', () => {
 
   test('draf kosong, nol eksplisit dan konfirmasi ulang dengan ID operasi sama', () => {
     const draft = value(createBaselineDraft(baselineDate, [{ accountId: bankId, amount: '' }]));
-    const input = { ...confirm, expectedVersion: draft.version, today };
+    const input = { ...confirm, expectedVersion: draft.version, today, payload: draft };
     expect(projectOpenings([bank], draft, today, today)).toEqual({
       status: 'missing', reason: 'draft', accountIds: [bankId],
     });
@@ -71,7 +71,7 @@ describe('T31-03 / T31-04 / T31-08 · baseline dan posisi pembukaan', () => {
     expect(projectOpenings([bank], filled, today, today))
       .toEqual({ status: 'missing', reason: 'draft', accountIds: [] });
     expect(confirmBaseline([bank], filled, input)).toMatchObject({ ok: false, error: { code: 'stale_version' } });
-    const request = { ...input, expectedVersion: filled.version };
+    const request = { ...input, expectedVersion: filled.version, payload: filled };
     const active = value(confirmBaseline([bank], filled, request));
     const retry = confirmBaseline([bank], active, { ...request, recordedAt: Date.parse(request.recordedAt) });
     expect(value(retry)).toBe(active);
@@ -89,9 +89,9 @@ describe('T31-03 / T31-04 / T31-08 · baseline dan posisi pembukaan', () => {
       .toMatchObject({ status: 'confirmed', tracked: expected.cash });
     expect(projectOpenings(records, active, '2024-03-05', today)).toEqual({ status: 'future' });
     expect(confirmBaseline(records, value(createBaselineDraft('2024-03-05', balances)), {
-      ...confirm, expectedVersion: 0, today,
+      ...confirm, expectedVersion: 0, today, payload: { date: '2024-03-05', balances },
     })).toMatchObject({ ok: false, error: { code: 'invalid_date_range' } });
-    expect(confirmBaseline([], value(createBaselineDraft(date)), { ...confirm, expectedVersion: 0, today }))
+    expect(confirmBaseline([], value(createBaselineDraft(date)), { ...confirm, expectedVersion: 0, today, payload: { date, balances: [] } }))
       .toMatchObject({ ok: false, error: { code: 'missing_accounts' } });
   });
 
@@ -140,12 +140,78 @@ describe('T31-03 / T31-04 / T31-08 · baseline dan posisi pembukaan', () => {
     const input = { ...confirm, today, expectedVersion: 0 };
     const initial = { accountId: bankId, amount: '10' };
     const run = (balances: readonly OpeningBalance[]) =>
-      confirmBaseline([bank, later], value(createBaselineDraft(baselineDate, balances)), input);
+      confirmBaseline([bank, later], value(createBaselineDraft(baselineDate, balances)), { ...input, payload: { date: baselineDate, balances } });
     expect(run([initial])).toMatchObject({ ok: false, error: { code: 'missing', accountId: later.id } });
     expect(run([initial, { accountId: later.id, amount: '1' }]))
       .toMatchObject({ ok: false, error: { code: 'opening_requires_zero', accountId: later.id } });
     expect(value(run([initial, { accountId: later.id, amount: '0' }])).laterOpenings)
       .toEqual([{ accountId: later.id, amount: '0' }]);
+  });
+});
+
+describe('T31-03 · payload konfirmasi dan retry', () => {
+  const { records, balances, date } = fixtureOpening('CASH-JOURNEY', 'opening');
+  const draft = value(createBaselineDraft(date, balances));
+  const request = { ...confirm, expectedVersion: draft.version, today, payload: { date, balances } };
+  const active = value(confirmBaseline(records, draft, request));
+
+  test('retry kanonis memakai payload asli setelah revisi dan pembukaan baru', () => {
+    const revised = value(reviseOpeningBalance(records, active, {
+      ...edit, expectedVersion: active.version, accountId: bankId, amount: '130000', reason: 'Bukti baru',
+    }));
+    const later = value(openAccountAfterBaseline(records, revised, {
+      expectedVersion: revised.version, today: '2024-03-05', id: 'new', label: 'Baru',
+      type: 'savings', openedOn: '2024-03-05',
+    }));
+    expect(value(confirmBaseline([...later.accounts].reverse(), later.baseline, {
+      ...request, actorId: ' owner ', recordedAt: Date.parse(request.recordedAt),
+      payload: { date, balances: [...balances].reverse() },
+    }))).toBe(later.baseline);
+    expect(confirmBaseline(later.accounts, later.baseline, {
+      ...request, payload: { date, balances: balances.map(row => row.accountId === bankId
+        ? { ...row, amount: '130000' } : row) },
+    })).toMatchObject({ ok: false, error: { code: 'operation_conflict' } });
+    expect(confirmBaseline(later.accounts, { ...later.baseline, laterOpenings: [] }, request))
+      .toMatchObject({ ok: false, error: { code: 'missing', accountId: 'new' } });
+  });
+
+  test.each([
+    { date: '2024-03-01', balances },
+    { date, balances: balances.map((row, index) => index === 0 ? { ...row, amount: '1' } : row) },
+    { date, balances: balances.map((row, index) => index === 0 ? { ...row, accountId: 'other' } : row) },
+    { date, balances: balances.slice(1) },
+    { date, balances: [balances[0], balances[0], balances[1]] },
+    { date, balances: [...balances, { accountId: 'new', amount: '0' }] },
+  ])('payload berubah dengan ID sama menghasilkan konflik', payload => {
+    expect(confirmBaseline(records, active, { ...request, payload }))
+      .toEqual({ ok: false, error: { code: 'operation_conflict', field: 'operationId' } });
+  });
+
+  test('versi usang ditolak dan payload dengan versi yang cocok tetap harus sama dengan draf', () => {
+    const updated = value(updateBaselineDraft(draft, {
+      date, expectedVersion: draft.version, balances: balances.map(row => ({ ...row, amount: '1' })),
+    }));
+    expect(confirmBaseline(records, updated, request))
+      .toEqual({ ok: false, error: { code: 'stale_version', field: 'expectedVersion' } });
+    expect(confirmBaseline(records, updated, { ...request, expectedVersion: updated.version }))
+      .toEqual({ ok: false, error: { code: 'operation_conflict', field: 'payload' } });
+    expect(confirmBaseline(records, active, { ...request, expectedVersion: active.version }))
+      .toEqual({ ok: false, error: { code: 'operation_conflict', field: 'operationId' } });
+  });
+
+  test('retry identik memvalidasi ulang registry, saldo, dan audit snapshot terkonfirmasi', () => {
+    expect(confirmBaseline([...records, records[0]], active, request))
+      .toMatchObject({ ok: false, error: { code: 'duplicate_id' } });
+    expect(confirmBaseline(records, { ...active, initialBalances: active.initialBalances.slice(1) }, request))
+      .toMatchObject({ ok: false, error: { code: 'missing' } });
+    expect(confirmBaseline(records, { ...active, initialBalances: [...active.initialBalances, balances[0]] }, request))
+      .toMatchObject({ ok: false, error: { code: 'duplicate_opening' } });
+    expect(confirmBaseline(records, {
+      ...active, initialBalances: active.initialBalances.map(row => ({ ...row, amount: '1' })),
+    }, request)).toMatchObject({ ok: false, error: { code: 'invalid_audit' } });
+    expect(confirmBaseline(records, {
+      ...active, confirmation: { ...active.confirmation, version: active.version + 1 },
+    }, request)).toMatchObject({ ok: false, error: { code: 'invalid_audit' } });
   });
 });
 
@@ -241,7 +307,7 @@ describe('T31-12 · fakta hilang, anomali dan agregasi eksak', () => {
     } else {
       expect(first).toMatchObject({ status, error: { code } });
       const draft = value(createBaselineDraft(baselineDate, rows));
-      expect(confirmBaseline([bank], draft, { ...confirm, today, expectedVersion: 0 }))
+      expect(confirmBaseline([bank], draft, { ...confirm, today, expectedVersion: 0, payload: draft }))
         .toMatchObject({ ok: false, error: { code } });
     }
   });
@@ -256,7 +322,7 @@ describe('T31-12 · fakta hilang, anomali dan agregasi eksak', () => {
     const accounts = terms.map((_, order): Account => ({ ...bank, id: `acct-${order}`, label: `Rekening ${order}`, order }));
     const rows = terms.map((amount, i) => ({ accountId: accounts[i].id, amount }));
     const draft = value(createBaselineDraft(baselineDate, rows));
-    const result = confirmBaseline(accounts, draft, { ...confirm, today, expectedVersion: 0 });
+    const result = confirmBaseline(accounts, draft, { ...confirm, today, expectedVersion: 0, payload: draft });
     if (expected === 'overflow') {
       expect(result).toEqual({ ok: false, error: { code: 'overflow', field: 'operational' } });
       expect(projectOpenings(accounts, { ...active, initialBalances: rows }, today, today))
