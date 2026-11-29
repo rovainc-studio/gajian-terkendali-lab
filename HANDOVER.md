@@ -17,12 +17,16 @@ Deployment awal PR #4 `219f826`, lalu update otomatis dari PR #5 `57e25cb` berha
 
 Gate M1 diterima untuk lingkup dummy melalui merge PR #6 e659007 oleh pemilik; lihat komentar transisi M2 pada PR tersebut. Tetap catat regresi silang URL dua arah dan pembandingan raw row, detail log tes manual, serta kapasitas dan kebijakan produksi. Tidak ada persetujuan migrasi, perubahan skema, billing atau rilis publik. M0 tetap memiliki sisa audit. Rollback aplikasi melalui deployment lab v0.1.0 pada `219f826` bila masih tersedia atau PR revert yang disetujui; file dummy tetap di Drive pemilik.
 
-## M2 — Lab v0.2.0 siap review
+## M2 — Lab v0.2.0 live; gate design foundation diterima
 
 Branch `engineering/m2-responsive-shell` berbasis `main` `34dc2a7` (PR #7 dan #8). Shell Ledger, token Sage & Ink, tema terang/gelap/sistem, dashboard, pencarian, quick entry dummy, panduan, dan lisensi tersedia. Pengeluaran dan biaya aktual dihitung oleh Finance Engine M1. Catatan demo disimpan per tab dan keberhasilan baru ditampilkan setelah baca balik. Diagnostik M1 tersedia melalui menu dan `?diagnostik=m1`.
 
-Instalasi, typecheck, build, 56 tes otomatis, 53 regresi M1, dan 18 kombinasi viewport-tema lulus. Enam screenshot dan hasil interaksi Chromium disertakan. Uji perangkat fisik, pengujian ulang Google live, dan sisa audit M0 tetap tercatat. Prioritas berikutnya adalah review pemilik dan pemeriksaan HP/tablet fisik. Merge atau deployment memerlukan persetujuan pemilik. Sebelum merge, rollback dengan menutup PR. Setelah merge, gunakan PR revert dan persetujuan terpisah untuk deployment rollback. [Bukti, batas uji, dan rollback](docs/M2_VERIFIKASI.md)
+Instalasi, typecheck, build, 56 tes otomatis, 53 regresi M1, dan 18 kombinasi viewport-tema lulus. Enam screenshot dan hasil interaksi Chromium disertakan. Uji perangkat fisik, pengujian ulang Google live, dan sisa audit M0 tetap tercatat. PR #9 merged dengan persetujuan pemilik pada `2fc8a18`; screenshot pemilik mengonfirmasi v0.2.0 tayang. Pemilik melaporkan enam uji live lulus (desktop, HP tanpa overflow, tema, tiga jenis transaksi demo, proses/sukses/gagal, buka ulang file dummy M1). Gate M2 diterima untuk fondasi lab. Tablet fisik, Safari/iOS, detail keyboard/safe-area, aksesibilitas perangkat, pending/conflict live dan regresi M1 menyeluruh belum terverifikasi. Pengujian Codex tidak dijalankan ulang secara independen. Merge/deployment berikutnya tetap memerlukan persetujuan pemilik. Sebelum merge, rollback dengan menutup PR. Setelah merge, gunakan PR revert dan persetujuan terpisah untuk deployment rollback. [Bukti, batas uji, dan rollback](docs/M2_VERIFIKASI.md)
 
 ## Aturan kontinuitas
 
 Perbarui PROGRESS.csv, CHANGELOG.md dan HANDOVER.md setiap milestone dengan commit, bukti, blocker, keputusan, rollback dan tindakan berikutnya. Pertahankan wishlist dan fitur legacy yang masih berlaku.
+
+## M3 — Persiapan core migration
+
+Mulai dari validasi artefak dan sisa audit M0; baca docs/audit/LEGACY_AUDIT.md, SCHEMA_AND_RULES.md, DESIGN_AND_DECISIONS.md, REGRESSION_AND_MIGRATION.md serta docs/WISHLIST.md. Pastikan source/template legacy yang disanitasi tersedia dan terverifikasi, kontrak data dan aturan finansial disepakati serta fixture regresi siap. Belum ada izin implementasi perubahan skema atau migrasi/write data nyata. Prioritas parity legacy dan integritas finansial; jaga GT 1.x dan data pengguna, OAuth minimal, target Rp0. Jangan mengulang eksplorasi UI tanpa bug fungsional.
