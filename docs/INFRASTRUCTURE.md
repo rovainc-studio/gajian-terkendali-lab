@@ -23,7 +23,7 @@
 | Environment variables | blank at setup |
 | Intended URL | https://gajian-terkendali-lab.pages.dev |
 
-The initial deployment is documented above. A second deployment requires separate owner approval. See the [persistence checklist](M1_POC.md#checklist-deployment-kedua-dan-persistence). Publish only generated dist, never the repository root or internal documentation. Verify actual URL and adjust OAuth origins if needed. Pages was offered as a legacy workflow; reassess current provider guidance and static hosting terms before production release. Do not switch architecture silently.
+The first and second deployments were completed under owner control; v0.1.1 is active at the lab origin after merge PR #5 `57e25cb`. Any new deployment requires owner approval. See the [persistence checklist](M1_POC.md#checklist-deployment-kedua-dan-persistence). Publish only generated dist, never the repository root or internal documentation. Verify actual URL and adjust OAuth origins if needed. Pages was offered as a legacy workflow; reassess current provider guidance and static hosting terms before production release. Do not switch architecture silently.
 
 ## OAuth client configuration
 Authorized JavaScript origins:
@@ -40,12 +40,16 @@ Public OAuth client identifier supplied by owner:
 ```
 Client ID is public configuration, not a secret. Keep client secrets, downloaded OAuth credential JSON, access tokens, backup codes, user emails, live sheet IDs and financial data out of GitHub, frontend and logs. Configure the public ID locally and in Cloudflare build variables when the POC is ready. Never place a secret in a VITE_ variable.
 
+## Cost, quota and build checkpoint — 29 November 2026
+
+Owner dashboard evidence: no Google Cloud billing account linked; Workers Free active, no payment method, visible Spectrum billable-usage panel No data. This is not an invoice audit. No paid infrastructure needed for the current tested lab. Sheets project quota read/write 300 each per minute and user quota 60 each; Drive project 1,000,000 quota units/min and user 325,000 units/min; both quota views have no rows above 90% current or 7-day peak. Units are not requests. Free-tier terms and capacity are not guaranteed indefinitely.
+
+Pages Free has 500 builds/month and one concurrent build per account as documented in [Pages limits](https://developers.cloudflare.com/pages/platform/limits/). Two successful lab production builds observed; account-wide remaining allowance not independently checked. A build packages source into dist on Cloudflare. Visitors, transactions, local Codex builds and skipped previews do not consume Pages build allowance. Treat failed/retried remote builds as budget risk. Preview branch None shown; automatic production deployment enabled. For docs-only changes prefix the actual merge commit message with `[CF-Pages-Skip]` or use approved build-watch path exclusions; don't assume branch commit prefixes propagate to the merge commit. [Git integration](https://developers.cloudflare.com/pages/configuration/git-integration/github-integration/) · [Build watch paths](https://developers.cloudflare.com/pages/configuration/build-watch-paths/). Keep approval-controlled releases and consider excluding docs-only paths after owner review.
+
 ## Remaining checks
-- Confirm no paid plan or billing is required by the POC; no paid service or billing was authorized in this setup. Actual billing status and usage must be verified separately, and free-tier availability is not guaranteed indefinitely.
-- Verify denied consent, natural token expiry and remote revocation. Reauthorization and reopening File A after disconnect/reload were observed on v0.1.0.
-- Confirm Owner/Restricted and File B totals. Cross-account denials and the File A create/read/write flow were observed on v0.1.0.
-- Test second deployment without losing data; record commit, deployment URL and outcome. Confirm preview branch configuration.
-- External production release, branding and authorized-domain/ownership verification (including whether a provider subdomain satisfies applicable requirements), OAuth policy, quotas, consent disclosures and licensing remain unresolved. Do not promise public release or universal free usage until verified.
+
+- See [live acceptance checkpoint](M1_VERIFIKASI.md#29-november-2026--live-acceptance-checkpoint-v011) for evidence and open regression detail. Recheck quota, pricing, billing and build consumption before scaling; do not enable billing or paid tiers without permission.
+- External production release, branding, privacy/terms and authorized-domain/ownership verification (including whether a provider subdomain satisfies requirements), OAuth policy, licensing, migration and load/security validation remain unresolved. Do not promise universal free usage or public readiness.
 
 ## Recovery
 Keep documentation and source backed up independently. Do not rotate/delete existing OAuth clients, projects, app integrations or legacy assets without owner approval. A failed POC may be rolled back to the last verified commit/deployment; test spreadsheets remain user-owned. No destructive migration.
