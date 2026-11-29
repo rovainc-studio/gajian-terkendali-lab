@@ -26,3 +26,11 @@ Patch v0.1.1 menerima ID atau URL Google Sheets yang tervalidasi dan menampilkan
 ## 2026-11-29 — Checkpoint penerimaan M1
 
 PR #5 sudah merged pada `57e25cb`. Cloudflare auto-deploy v0.1.1 berhasil. Kedua file lama terbaca dengan agregat konsisten; pemilik melaporkan URL lengkap, Owner/Restricted, dua tab, konflik ID dan uji izin/expiry/revoke lulus. Screenshot billing dan kuota aktual mengonfirmasi konfigurasi tanpa billing wajib pada lab. Gate POC direkomendasikan diterima setelah review pemilik; regresi dan sisa M0 tetap terbuka. [Bukti dan keterbatasan](docs/M1_VERIFIKASI.md#29-november-2026--live-acceptance-checkpoint-v011). Dokumentasi saja, tidak ada kode aplikasi, pengujian ulang, deployment atau perubahan billing. M2 siap diskusi, belum diotorisasi implementasi.
+
+## 2026-11-29 — M2 visual direction
+
+PR #6 merged pada `e659007`; M1 diterima untuk lingkup POC dengan sisa regresi dan M0 tetap terbuka. Pemilik menyetujui Sage & Ink / Calm Financial Confidence sebagai arah visual dan emosional. Ledger tetap acuan layout. Catat palet kandidat, prinsip komunikasi berdasarkan data dan usulan information architecture di [DESIGN.md](docs/DESIGN.md). IA dan token final belum disetujui; tidak ada coding aplikasi, deployment, atau perubahan kontrak data/OAuth. Tracker Excel belum diperbarui.
+
+## 2026-11-29 — M2 working specification / launch-first
+
+Owner approved soft feedback states and launch-first prioritization; no endless UI polishing. DESIGN.md records the working IA/dashboard, Solar license requirements, status triggers/recovery, responsive/theme/motion foundations and M2 acceptance criteria. Token refinements remain backlog unless usability/accessibility blockers. Documentation only; no installed assets, test rerun, code, deployment or release. Existing M1 and legacy preserved. Next: owner authorizes one M2 Codex task; review evidence before any app merge. Excel tracker not updated.
