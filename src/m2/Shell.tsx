@@ -44,7 +44,7 @@ function NavLink({ page, current, onNavigate }: { page: Page; current: Page; onN
 
 const articles = [
   { title: 'Mulai dari ringkasan', text: 'Ringkasan memakai data contoh. Total saldo rekening mencakup tabungan. Saldo bebas adalah total saldo rekening dikurangi rencana alokasi. Estimasi aman dibelanjakan memakai asumsi 20 hari sampai pemasukan berikutnya. Pemasukan dan pengeluaran mencakup seluruh transaksi di sesi demo.' },
-  { title: 'Catat pemasukan, pengeluaran, atau transfer', text: 'Pilih Catat, isi nominal, lalu pilih jenis transaksi, rekening, dan tanggal. Transfer perlu rekening tujuan yang berbeda. Pokok transfer tetap di dalam kas, sedangkan biaya aktual dihitung sebagai pengeluaran.' },
+  { title: 'Catat pemasukan, pengeluaran, atau transfer', text: 'Pilih Catat, isi nominal, lalu pilih jenis transaksi, rekening, dan tanggal. Nominal dan biaya memakai pemisah ribuan otomatis, misalnya 58.000. Transfer perlu rekening tujuan yang berbeda. Pokok transfer tetap di dalam kas, sedangkan biaya aktual dihitung sebagai pengeluaran.' },
   { title: 'Penyimpanan dan draf', text: 'Transaksi demo tersimpan di sesi tab ini dan tersedia setelah muat ulang. Menutup tab mengakhiri sesi. Draf tetap tersedia saat menutup formulir, selama halaman tetap terbuka. Skenario tertunda, gagal, dan konflik tersedia di formulir untuk latihan.' },
   { title: 'Tampilan dan privasi nominal', text: 'Pilih tema di Pengaturan. Tombol mata menyembunyikan angka di tampilan demo. Data latihan tetap berada di penyimpanan sesi browser.' },
   { title: 'Diagnostik Google Sheets M1', text: 'Gunakan jalur Diagnostik M1 dengan akun Google uji dan spreadsheet dummy. Saat izin habis, hubungkan akun uji kembali dan buka file dummy dengan ID atau tautannya.' },

@@ -131,6 +131,125 @@ async function safeArea(page, context) {
   console.log('simulated safe-area top 23, bottom 27, left 19, right 20 px OK');
 }
 
+async function dateGeometry(page) {
+  const dimensions = await dialog(page).locator('input[name="date"]').evaluate(input => {
+    const field = input.closest('.field');
+    const fee = field.nextElementSibling?.querySelector('input[name="fee"]');
+    const date = input.getBoundingClientRect();
+    const column = field.getBoundingClientRect();
+    const adjacent = fee?.getBoundingClientRect();
+    return {
+      native: input.type === 'date',
+      contained: date.left >= column.left - 1 && date.right <= column.right + 1
+        && date.top >= column.top && date.bottom <= column.bottom + 1,
+      distinct: !adjacent || date.right <= adjacent.left || date.bottom <= adjacent.top,
+    };
+  });
+  assert.deepEqual(dimensions, { native: true, contained: true, distinct: true });
+}
+
+async function verifyCurrencyAndViewport(theme) {
+  const { page, context, errors } = await testPage({ width: 320, height: 720 }, {
+    colorScheme: theme, reducedMotion: 'reduce', isMobile: true, hasTouch: true,
+  });
+  try {
+    const nominal = amount(page);
+    const fee = dialog(page).getByLabel('Biaya aktual (opsional)');
+    const date = dialog(page).locator('input[name="date"]');
+    const note = dialog(page).getByLabel('Catatan (opsional)');
+    const select = (input, start, end = start) => input.evaluate((el, range) => {
+      el.focus();
+      el.setSelectionRange(...range);
+    }, [start, end]);
+    const expectEdit = async (input, value, caret) => {
+      assert.equal(await input.inputValue(), value);
+      assert.deepEqual(await input.evaluate(el => [el.selectionStart, el.selectionEnd]), [caret, caret]);
+    };
+    const paste = (input, value) => input.evaluate((el, text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    }, value);
+
+    await entry(page).click();
+    await dialog(page).getByRole('radio', { name: 'Transfer' }).check();
+    for (const input of [nominal, fee]) {
+      assert.equal(await input.getAttribute('inputmode'), 'numeric');
+      await input.pressSequentially('58000');
+      await expectEdit(input, '58.000', 6);
+      await select(input, 1, 2);
+      await input.press('7');
+      await expectEdit(input, '57.000', 2);
+      await select(input, 3);
+      await input.press('Backspace');
+      await expectEdit(input, '5.000', 1);
+      await input.press('Delete');
+      await expectEdit(input, '500', 1);
+      await select(input, 1);
+      await paste(input, 'Rp 1.234');
+      await expectEdit(input, '5.123.400', 7);
+      await select(input, 0, 9);
+      await input.press('Backspace');
+      await expectEdit(input, '', 0);
+    }
+    await submit(page).click();
+    assert.equal(await nominal.getAttribute('aria-invalid'), 'true');
+    await nominal.fill('0');
+    await submit(page).click();
+    assert.equal(await nominal.getAttribute('aria-invalid'), 'true');
+    await nominal.fill('9007199254740992');
+    assert.equal(await nominal.inputValue(), '9.007.199.254.740.992');
+    await submit(page).click();
+    assert.equal(await nominal.getAttribute('aria-invalid'), 'true');
+    await select(nominal, 0, 21);
+    await paste(nominal, 'Rp 58.000');
+    await expectEdit(nominal, '58.000', 6);
+    await select(fee, 0);
+    await paste(fee, '2.500,50');
+    await submit(page).click();
+    assert.equal(await fee.getAttribute('aria-invalid'), 'true');
+    assert.equal(await fee.inputValue(), '2.500,50');
+    await select(fee, 0, 8);
+    await paste(fee, '2500');
+    await expectEdit(fee, '2.500', 5);
+
+    await date.fill('');
+    await submit(page).click();
+    assert.equal(await date.getAttribute('aria-invalid'), 'true');
+    await date.fill('2026-11-27');
+    for (const width of [320, 500, 780, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      await dateGeometry(page);
+    }
+
+    await note.fill('Draf saat keyboard muncul');
+    await page.evaluate(() => {
+      // Simulate an iOS-style visual viewport resize without changing the layout viewport.
+      Object.defineProperties(window.visualViewport, {
+        height: { configurable: true, value: 280 },
+        offsetTop: { configurable: true, value: 88 },
+      });
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    });
+    assert.equal(await note.evaluate(el => document.activeElement === el), true);
+    assert.equal(await note.inputValue(), 'Draf saat keyboard muncul');
+    const noteBounds = await note.boundingBox();
+    const sheetBounds = await dialog(page).boundingBox();
+    assert.ok(noteBounds && sheetBounds && noteBounds.y >= 88
+      && noteBounds.y + noteBounds.height <= sheetBounds.y + sheetBounds.height + 1);
+    assert.ok(sheetBounds.y >= 88 && Math.abs(sheetBounds.y + sheetBounds.height - 368) <= 1);
+    await submit(page).click();
+    await saved(page).waitFor();
+    const savedRow = await page.evaluate(() => JSON.parse(sessionStorage.getItem('gt-lab-m2-demo-v1')).at(-1));
+    assert.deepEqual([savedRow.amount, savedRow.fee, savedRow.date, savedRow.note],
+      [58000, 2500, '2026-11-27', 'Draf saat keyboard muncul']);
+    assert.deepEqual(errors, []);
+    console.log(theme + ' currency amount/fee, caret, paste, deletion, validation, integer storage, date geometry and simulated visual viewport OK');
+  } finally {
+    await context.close();
+  }
+}
+
 async function saveDuringMotion(page, amountValue) {
   return page.evaluate(async value => {
     // Interact with the same controls without waiting for the drawer to stop moving.
@@ -262,6 +381,7 @@ async function verifyMotion(theme, reduced) {
 
 try {
   console.log('Chromium ' + browser.version() + ' · build dist · outbound requests blocked');
+  for (const theme of ['light', 'dark']) await verifyCurrencyAndViewport(theme);
   for (const theme of ['light', 'dark']) {
     for (const [width, height] of viewportCases) {
       const { context, page, errors } = await testPage({ width, height }, { colorScheme: theme, reducedMotion: 'reduce' });
@@ -297,6 +417,7 @@ try {
       await navigate(page, width, 'Ringkasan');
       await entry(page).click();
       await geometry(page, 'dialog[open]');
+      await dateGeometry(page);
       assert.equal(await amount(page).evaluate(el => document.activeElement === el), true);
       if (shots[width]) await page.screenshot({ path: resolve(output, 'catat-' + shots[width] + '-' + theme + '.png') });
       assert.equal(await dialog(page).evaluate(el => getComputedStyle(el).animationName), 'none');
@@ -310,7 +431,7 @@ try {
       if ([320, 768, 1024, 1440].includes(width)) {
         await page.setViewportSize({ width: height, height: Math.min(width, 900) });
         await geometry(page, 'dialog[open]');
-        assert.equal(await amount(page).inputValue(), '12500');
+        assert.equal(await amount(page).inputValue(), '12.500');
         assert.equal(await dialog(page).getByLabel('Catatan (opsional)').inputValue(), 'Draf aman saat layar berubah');
         await page.setViewportSize({ width, height });
         await page.setViewportSize({ width, height: 340 });
@@ -327,7 +448,7 @@ try {
       await dialog(page).waitFor({ state: 'hidden' });
       assert.equal(await entry(page).evaluate(el => document.activeElement === el), true);
       await entry(page).click();
-      assert.equal(await amount(page).inputValue(), '12500');
+      assert.equal(await amount(page).inputValue(), '12.500');
       await dialog(page).getByRole('button', { name: 'Tutup', exact: true }).click();
       if (width === 390) await safeArea(page, context);
       assert.deepEqual(errors, []);

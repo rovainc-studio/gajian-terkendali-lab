@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { accounts } from '../finance/ledger';
+import { CurrencyInput } from './CurrencyInput';
 import { accountLabels, categories, demoEntry, demoId, kinds, DemoConflict, saveDemo } from './demo';
 import type { DemoRow, Draft } from './demo';
 import { Button, Dialog, Feedback, Input, Select, Skeleton } from './ui';
@@ -82,8 +83,8 @@ export function QuickEntry({ draft, update, onClose, onSaved, open }: {
     <form ref={form} className="entry-form" noValidate onSubmit={submit}>
       <fieldset className="entry-fields" disabled={Boolean(attempt)} aria-label="Detail transaksi">
         <div className="entry-amount">
-          <Input label="Nominal (Rp)" name="amount" inputMode="numeric" value={draft.amount}
-            placeholder="0" error={errors.amount} onChange={event => change('amount', event.target.value)} />
+          <CurrencyInput label="Nominal (Rp)" name="amount" value={draft.amount}
+            placeholder="0" error={errors.amount} onValueChange={value => change('amount', value)} />
         </div>
         <fieldset className="entry-kind">
           <legend>Jenis transaksi</legend>
@@ -111,8 +112,8 @@ export function QuickEntry({ draft, update, onClose, onSaved, open }: {
           </Select>}
           <Input label="Tanggal" type="date" name="date" value={draft.date} error={errors.date}
             onChange={event => change('date', event.target.value)} />
-          {transfer && <Input label="Biaya aktual (opsional)" name="fee" inputMode="numeric" value={draft.fee}
-            error={errors.fee} onChange={event => change('fee', event.target.value)} />}
+          {transfer && <CurrencyInput label="Biaya aktual (opsional)" name="fee" value={draft.fee}
+            error={errors.fee} onValueChange={value => change('fee', value)} />}
         </div>
         <Input label="Catatan (opsional)" value={draft.note} maxLength={120} onChange={event => change('note', event.target.value)} />
         <details className="scenario">

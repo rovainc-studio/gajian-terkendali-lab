@@ -52,20 +52,35 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
     const dialog = ref.current!;
     const opener = document.activeElement;
     const viewport = window.visualViewport;
+    let previousHeight = viewport?.height ?? 0;
     function fitViewport() {
       if (!viewport || viewport.scale !== 1) return;
       const bottom = Math.max(0, document.documentElement.clientHeight - viewport.height - viewport.offsetTop);
       dialog.style.setProperty('--dialog-height', viewport.height + 'px');
       dialog.style.setProperty('--dialog-bottom', bottom + 'px');
+      const shrank = viewport.height < previousHeight;
+      previousHeight = viewport.height;
+      const focused = document.activeElement;
+      if (!drawer || !shrank || !(focused instanceof HTMLElement) || !dialog.contains(focused)) return;
+
+      // The keyboard can shrink the visual viewport after the browser has scrolled to the input.
+      const field = focused.getBoundingClientRect();
+      const sheet = dialog.getBoundingClientRect();
+      const top = Math.max(sheet.top, viewport.offsetTop) + 8;
+      const lower = Math.min(sheet.bottom, viewport.offsetTop + viewport.height) - 8;
+      if (field.bottom > lower) dialog.scrollTop += field.bottom - lower;
+      else if (field.top < top) dialog.scrollTop -= top - field.top;
     }
     dialog.showModal();
     fitViewport();
     if (initialFocus) dialog.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
     viewport?.addEventListener('resize', fitViewport);
     viewport?.addEventListener('scroll', fitViewport);
+    window.addEventListener('resize', fitViewport);
     return () => {
       viewport?.removeEventListener('resize', fitViewport);
       viewport?.removeEventListener('scroll', fitViewport);
+      window.removeEventListener('resize', fitViewport);
       dialog.close();
       if (opener instanceof HTMLElement && opener.getClientRects().length) {
         opener.focus({ preventScroll: true });

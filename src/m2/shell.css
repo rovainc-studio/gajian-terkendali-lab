@@ -305,11 +305,18 @@ button, input, select { font: inherit; color: inherit; }
 .document li a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
 summary { display: list-item; min-height: 44px; padding-block: .65rem; cursor: pointer; font-weight: 650; }
 
-.field { display: grid; gap: .3rem; min-width: 0; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; min-width: 0; }
 .field label, fieldset legend { font-weight: 650; font-size: .9rem; }
 .field input, .field select {
   min-height: 44px; min-width: 0; width: 100%; padding: .5rem .65rem;
   background: var(--surface); border: 1px solid var(--control); border-radius: .5rem; scroll-margin-block: 1rem;
+}
+.field input[type="date"] {
+  /* The native control's intrinsic width can exceed a narrow grid column. */
+  display: block; box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%;
+}
+.field input[type="date"]::-webkit-date-and-time-value {
+  min-inline-size: 0; text-align: start;
 }
 .field select {
   appearance: none; padding-right: 2rem;
@@ -318,7 +325,9 @@ summary { display: list-item; min-height: 44px; padding-block: .65rem; cursor: p
 }
 .field [aria-invalid="true"] { border-color: var(--error-fg); }
 .field-error { color: var(--error-fg); }
-.entry-form, fieldset, .form-grid { display: grid; gap: .7rem; min-width: 0; }
+.entry-form, fieldset, .form-grid {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; min-width: 0;
+}
 .entry-form { margin-top: .75rem; }
 fieldset { margin: 0; padding: 0; border: 0; }
 fieldset legend { padding: 0 0 .3rem; }
