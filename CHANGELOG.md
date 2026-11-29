@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — M3.1 Native Sprint 03 · Ledger Projection Engine
+
+Tambahkan proyeksi ledger sintetis dengan posting rekening eksak, rekonsiliasi kas independen, status kas dan klasifikasi terpisah, dan validasi ulang saldo Rp0 di batas arsip historis. Basis `43c1e5a` (merge PR #19). Validasi bukti pembukaan dipakai bersama dan revisi saldo awal memerlukan histori lengkap dengan pengunci yang konsisten. Lulus 298 tes native per zona, 354 tes unit total, regresi Chromium, checker fixture, typecheck dan build identik dengan basis. Rollback melalui penutupan PR atau PR revert sesudah merge yang disetujui. [API dan bukti](engineering/m3_1-native/README.md#sprint-03--ledger-projection-engine)
+
 ## 2026-11-29 — M3.1 Native Sprint 02 · Account & Baseline Engine
 
 Tambahkan registry rekening dengan ID permanen, riwayat efektif, arsip dengan bukti Rp0, serta pemulihan dengan batas kapasitas. Baseline bertanda membedakan kosong dari Rp0, menjaga tanggal setelah konfirmasi, dan merekam revisi sebelum histori dikomit. Proyeksi awal menjumlahkan operasional, tabungan dan total secara eksak. Implementasi `78151d0`, basis `7682445`. Lulus 210 tes native per zona, 266 tes total, 56 regresi M1/M2, Chromium, checker fixture, typecheck dan build identik dengan basis. Rollback lewat penutupan PR atau PR revert setelah merge yang disetujui. [API dan bukti](engineering/m3_1-native/README.md#sprint-02--account--baseline-engine)

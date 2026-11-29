@@ -105,11 +105,11 @@ Impor dari `baseline.ts`. Setiap rekening yang sudah ada pada tanggal baseline m
 | Fungsi | Kontrak |
 | --- | --- |
 | `createBaselineDraft(date, balances?)` dan `updateBaselineDraft(baseline, { expectedVersion, date, balances })` | Membuat atau memperbarui draf yang dapat memuat saldo kosong. Setiap isian memiliki `accountId` dan `amount`. Setelah konfirmasi, tanggal baseline dikunci. |
-| `confirmBaseline(accounts, baseline, { expectedVersion, today, operationId, actorId, recordedAt, payload: { date, balances } })` | Mengaktifkan baseline pada tanggal yang sah hingga `today` jika semua fakta lengkap dan batas rupiah terpenuhi. Aktivasi menyimpan payload asli dalam bentuk kanonis, termasuk tanggal bisnis, tanggal baseline, seluruh pasangan ID rekening dan nominal, versi, ID operasi, pelaku dan instan UTC. Kirim ulang payload asli untuk retry. Urutan baris boleh berbeda. Payload berbeda dengan ID operasi yang sama menghasilkan `operation_conflict`. Retry yang cocok mengembalikan snapshot terkini setelah validasi ulang. |
-| `reviseOpeningBalance(accounts, baseline, { accountId, amount, reason, expectedVersion, today, operationId, actorId, recordedAt })` | Mengganti saldo awal suatu rekening sebelum histori dikomit. Audit menyimpan versi pembacaan dan revisi, nilai sebelum dan sesudah, selisih, alasan, pelaku dan instan UTC. Revisi yang akan merusak batas arsip ditolak. ID operasi identik dengan muatan yang berubah menghasilkan konflik. Versi usang meminta tinjau ulang. |
-| `markCommittedHistory(baseline, { id, status })` | Menyimpan penanda pertama untuk histori `posted`, `cancelled` atau `imported`. Pemanggil membawa penanda ini pada setiap snapshot selanjutnya. Revisi baru kemudian menghasilkan `review_context`. |
-| `openAccountAfterBaseline(accounts, baseline, { id, label, type, openedOn, today, expectedVersion })` | Mengembalikan registry dan baseline berversi baru sebagai satu hasil, dengan fakta Rp0 terkonfirmasi pada tanggal rekening baru dibuka. |
-| `projectOpenings(accounts, baseline, asOf, today)` | Mengembalikan `confirmed`, `missing`, `invalid`, `outside_baseline`, atau `future`. Hanya hasil `confirmed` memuat posisi awal dan subtotal `operational`, `savings`, serta total `tracked`. Posisi diurutkan menurut ID. Seluruh agregat memakai penjumlahan eksak dan diperiksa pada batas aman. |
+| `confirmBaseline(accounts, baseline, { expectedVersion, today, operationId, actorId, recordedAt, payload: { date, balances } })` | Mengaktifkan baseline pada tanggal yang sah hingga `today` jika semua fakta lengkap dan batas rupiah terpenuhi. Aktivasi menyimpan payload asli dalam bentuk kanonis, termasuk tanggal bisnis, tanggal baseline, daftar cakupan rekening, seluruh pasangan ID rekening dan nominal, versi, ID operasi, pelaku dan instan UTC. Kirim ulang payload asli untuk retry. Urutan baris boleh berbeda. Payload berbeda dengan ID operasi yang sama menghasilkan `operation_conflict`. Retry yang cocok mengembalikan snapshot terkini setelah validasi ulang. |
+| `reviseOpeningBalance(accounts, baseline, { accountId, amount, reason, expectedVersion, today, operationId, actorId, recordedAt, history })` | Mengganti saldo awal sebelum histori dikomit. Wajib menyertakan `history: { coverage: 'complete', records }` dari snapshot yang sama, termasuk bila daftar lengkap itu kosong. Audit menyimpan versi pembacaan dan revisi, nilai sebelum dan sesudah, selisih, alasan, pelaku dan instan UTC. Revisi yang akan merusak batas arsip ditolak. ID operasi identik dengan muatan yang berubah menghasilkan konflik. Versi usang meminta tinjau ulang. |
+| `markCommittedHistory(baseline, { id, status })` | Menyimpan ID, status asal, dan versi pengunci pada commit histori pertama berstatus `posted`, `cancelled` atau `imported`. Revisi baru dengan pengunci yang sah menghasilkan `review_context`. Histori yang tidak cocok menghasilkan `invalid_audit`. |
+| `openAccountAfterBaseline(accounts, baseline, { id, label, type, openedOn, today, expectedVersion })` | Mengembalikan registry dan baseline berversi baru sebagai satu hasil, dengan fakta Rp0 terkonfirmasi dan bukti ID, tanggal efektif dan versi pembukaan rekening baru. |
+| `projectOpenings(accounts, baseline, asOf, today, history?)` | Mengembalikan `confirmed`, `missing`, `invalid`, `outside_baseline`, atau `future`. Hanya hasil `confirmed` memuat posisi awal dan subtotal `operational`, `savings`, serta total `tracked`. Jika `history` tersedia, pengunci juga diperiksa terhadap rekaman yang disuplai. Histori parsial memberi `missing` saat saldo awal tersedia. Posisi diurutkan menurut ID. Seluruh agregat memakai penjumlahan eksak dan diperiksa pada batas aman. |
 
 Proyeksi menjumlahkan posisi awal sampai `asOf`. Saldo awal yang sah tetap muncul pada proyeksi pembukaan setelah rekening diarsipkan. Saldo berjalan membutuhkan histori mutasi. Saat tiba di tahap penyimpanan, adapter harus membuktikan penyimpanan atomik, kontrol versi antarpenulis dan baca balik, termasuk untuk penanda histori dan bukti batas arsip.
 
@@ -135,3 +135,66 @@ Sembilan tes regresi baru mencakup retry kanonis, perubahan payload dengan ID sa
 ### Persyaratan Sprint 03 untuk batas arsip
 
 Untuk setiap peristiwa arsip historis, termasuk rekening yang kemudian dipulihkan, Ledger Engine harus memproyeksikan saldo rekening yang sama secara independen pada akhir hari bisnis sebelum tanggal efektif arsip. Bandingkan hasil proyeksi dengan bukti tersimpan. Syaratnya saldo ledger lengkap dan tepat Rp0. Saldo yang hilang, invalid, atau bukan nol harus memicu review. Validasi ulang batas terdampak saat ada posting atau koreksi bertanggal mundur, lalu tolak kandidat yang merusak batas itu. Bukti arsip tersimpan tidak menghasilkan mutasi saldo.
+
+## Sprint 03 · Ledger Projection Engine
+
+`projectLedger(input)` di [ledger-projection.ts](ledger-projection.ts) menerima registry `Account[]`, `Baseline`, daftar `LedgerEvent[]`, serta tanggal bisnis `asOf` dan `today`. Hasilnya adalah posisi akhir hari. Hari baseline dan `asOf` inklusif. Gunakan `projectOpenings` untuk posisi pembukaan intrahari. Kedua fungsi memvalidasi bukti konfirmasi, cakupan rekening asli, dan fakta pembukaan setelah konfirmasi dengan aturan yang sama. Engine bekerja pada fakta sintetis dalam memori. [Kontrak teknis](../../docs/audit/M3_1_TECHNICAL_CONTRACT.md)
+
+```ts
+const result = projectLedger({
+  accounts,
+  baseline, // Snapshot yang sudah memuat pengunci histori yang cocok.
+  today: '2024-03-02',
+  asOf: '2024-03-02',
+  events: [{
+    id: 'save-01',
+    status: 'posted',
+    date: '2024-03-02',
+    kind: 'transfer',
+    account: 'acct-bank',
+    destination: 'acct-savings',
+    sent: '100000',
+    received: '98000',
+    fee: '500',
+  }],
+});
+
+if (result.cashStatus === 'confirmed') {
+  console.log(result.balances.tracked, result.reconciliation.difference);
+}
+```
+
+### Fakta dan cakupan
+
+Semua peristiwa memakai ID stabil, tanggal bisnis dan status rekaman. `posted` dan `imported` mewakili fakta efektif dalam rentang proyeksi. `cancelled` dan `quarantined` tetap tersedia menurut ID dan status asal serta memiliki efek kas nol. Rekaman karantina memerlukan keputusan eksplisit sebelum bisa efektif. Rupiah masuk dan keluar sebagai string desimal kanonis. Gunakan `undefined` atau hilangkan field opsional untuk menyatakan nilai yang tidak disuplai. `debtId` merujuk kewajiban historis atau aktif di sumber. Engine memeriksa bentuk ID dan kecocokan alokasi dengan pembayaran.
+
+| Jenis `kind` | Fakta dan efek |
+| --- | --- |
+| `income`, `expense`, `fee` | Berikan `account` dan `amount`. `expense` dapat menyertakan biaya tambahan aktual dalam `fee`. `fee` mencatat debit biaya transaksi yang berdiri sendiri. |
+| `transfer` | Berikan `account`, `destination`, `sent`, opsional `received`, `fee` dan `observedDebit`. Pakai jenis yang sama untuk isi atau tarik tabungan. Jika `received` absen, gunakan `sent`. Untuk `received: '0'`, tujuan mendapat nol kredit. Debit aktual terkonfirmasi masuk sekali sebagai arus belum terklasifikasi. Jika debit belum diketahui, kas parsial. |
+| `combined_transfer` | Berikan dua rekening, `storedPrincipal` dan `storedCombinedFee` dari histori terverifikasi. Kedua kaki memakai pokok tersimpan. Biaya gabungan dibebankan pada sumber sekali dan tetap dapat dilihat dalam `combinedTransferFees`. |
+| `disbursement`, `financing_fee` | Untuk pencairan, berikan `account`, `debtId`, `gross`, `observedNet` dan `withheldFee`. Gross sama dengan neto plus potongan aktual. Gunakan `financing_fee` dengan `amount` untuk debit aktual terpisah. |
+| `repayment`, `observed_repayment` | Pembayaran dengan pembagian diketahui memakai `principal`, `interest`, `admin`, `penalty` dan opsional `observedDebit`. Jika pembagian belum diketahui, `observed_repayment` memakai `observedDebit` dan dapat membawa `allocation` efektif yang terkonfirmasi kemudian. Alokasi memuat komponen tersebut, `paymentId` dan `debtId` yang cocok. Jumlahnya wajib tepat sebesar debit awal dan hanya mengubah klasifikasi. |
+| `adjustment` | Berikan `account` dan `delta` bertanda dan bukan nol dari fakta penyesuaian yang sudah ditetapkan. Selisih berlaku tetap pada tanggalnya. |
+| `debt_registration`, `allocation` | Registrasi kewajiban dengan `debtId` dan `obligation`, serta alokasi rencana dengan `amount`, memiliki efek kas dan count nol. |
+
+Hasil `cashStatus` dapat berupa `confirmed`, `missing`, `partial`, `invalid`, `outside_baseline` atau `future`. `classificationStatus` menyatakan cakupan klasifikasi secara independen. Contohnya, debit pembayaran yang teramati tanpa pembagian dapat memberi kas `confirmed` dan klasifikasi `partial`. Angka saldo, arus dan rekonsiliasi hanya tersedia saat kas `confirmed`. Dalam hasil tersebut, arus pada klasifikasi `partial` adalah subtotal dari fakta yang diketahui. Count transaksi dan penyesuaian menghitung efek efektif yang tercatat. Debit Rp0 dalam transfer yang sedang ditinjau memberi count nol. `coverage` memuat perlakuan per ID peristiwa, ID rekening dengan saldo awal belum tersedia, ID peristiwa dengan debit belum diketahui dan hasil pemeriksaan batas arsip. `issues` memuat anomali terurut pada snapshot invalid.
+
+`projectLedger` memakai `historyCoverage: 'complete'` secara default. Daftar lengkap mencakup rekaman historis, transaksi batal, dan rekaman sesudah `asOf` yang diketahui pada `today`. Pengunci versi harus cocok dengan ID dan status rekaman asal atau pembatalannya. Histori berstatus `posted`, `imported`, atau `cancelled` mengunci saldo awal, termasuk fakta prabaseline. Rekaman karantina saja memberi efek nol dan tidak memasang pengunci.
+
+Gunakan `historyCoverage: 'partial'` jika sumber histori belum lengkap. Hasil kas dalam cakupan menjadi `partial` atau `missing` sesuai ketersediaan saldo awal. Batas arsip dalam cakupan menjadi `unverified/missing_history`, dan angka serta count resmi ditahan. Pengunci yang bertentangan dengan rekaman yang tersedia, pengunci hilang saat histori yang sudah dikomit terlihat, dan ID pengunci yang absen dari daftar lengkap menghasilkan `invalid`.
+
+### Invariant keuangan
+
+- Saldo awal efektif masuk sekali. Rekening baru dengan Rp0 muncul sejak hari pembukaan. Rekening tersembunyi tetap termasuk subtotal sesuai tipe. Rekening arsip tetap dapat dirujuk dengan ID yang sama. Posting mengikuti status dan tanggal pembukaan kedua rekening pada hari efektif.
+- Posting rekening dan klasifikasi arus dihitung dalam dua jalur dari fakta yang sama. Persamaan arus memakai saldo awal ditambah pemasukan eksternal dan pencairan bruto, dikurangi pengeluaran ekonomi, pokok dibayar dan debit belum terklasifikasi, lalu ditambah penyesuaian bertanda. `reconciliation.difference` harus Rp0. Jumlah rekening per tipe juga diperiksa terhadap subtotal operasional dan tabungan.
+- Setiap debit atau kredit atomik diperiksa batasnya. Posting satu hari dijumlahkan dengan `BigInt` sebelum memeriksa saldo penutupan. Total dan subtotal yang dipublikasikan harus berada dalam batas rupiah Sprint 01. ID ganda invalid, termasuk fakta identik serta rekaman batal atau historis.
+- Setiap penutupan sebelum batas arsip dicek ulang dari posting, termasuk untuk rekening yang telah dipulihkan dan batas historis sesudah `asOf`. Bukti arsip dengan saldo proyeksi selain Rp0 membuat snapshot invalid. Batas sebelum baseline diberi `unverified/outside_baseline`. Bukti dalam cakupan dengan saldo pembuka atau debit yang belum tersedia tetap belum terverifikasi dan menahan saldo resmi sampai fakta tersedia.
+
+### Verifikasi dan batas Sprint 03
+
+Pada verifikasi revisi PR #20, lulus 298 tes native di masing-masing zona UTC dan America/Los_Angeles, termasuk 79 tes proyeksi. Regresi lengkap lulus 354/354 tes, termasuk 56 regresi M1/M2 yang juga dijalankan terpisah. Checker fixture independen lulus di kedua zona. Typecheck dan build lulus. Seluruh 14 berkas `dist` identik byte demi byte dengan checkout bersih `43c1e5af8d7042463399c330fb7f0045535e0f3b`. Chromium 156.0.8078.79 lulus 18 kombinasi viewport/tema dan empat skenario motion. [Log verifikasi](sprint-03-verification.txt) · [Setup Chromium](../../docs/V0_2_2_VERIFIKASI.md#ulangi-pengujian-otomatis)
+
+Satu fakta kanonis digunakan per ID. Pemeriksaan ini menilai konsistensi snapshot sintetis yang diberikan. Adapter berikutnya perlu membuktikan kelengkapan histori, menjaga pengunci dan data finansial secara atomik, menetapkan ID sumber dan menangani duplikasi yang datang dengan ID berbeda. Model alokasi hanya memproyeksikan fakta efektif terkonfirmasi. Mutasi dan replay audit penyesuaian, retry lintas operasi, pengelolaan kewajiban, integrasi aplikasi dan penyimpanan tetap menjadi tahap lanjutan. Sisa gate legacy, dummy Sheets/Apps Script, kapasitas runtime, migrasi, Safari iPhone fisik dan rilis masih terbuka.
+
+Sebelum merge, **Close pull request** membatalkan usulan. Jika perubahan ini kelak sudah di-merge, buat PR revert atas seluruh perubahan Sprint 03 dan gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual setelah persetujuan pemilik. [Aturan Pages](../../docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
