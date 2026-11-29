@@ -1,11 +1,11 @@
 import { ACTIVE_ACCOUNT_LIMIT, readAccountRegistry, statusAt } from './account-registry';
-import { readOpeningFacts, validateOpeningConfirmation } from './baseline';
+import { readOpeningFacts, validateHistorySnapshot } from './baseline';
 import { classifyDateCoverage } from './business-date';
 import { compareText, isOpaqueId } from './finance-validation';
 import { accountPostings, classifyFlows, flowFields, validateLedgerEvent } from './ledger-events';
-import { parseIdr, sumIdr } from './money';
+import { parseIdr } from './money';
 import type { Account, AccountStatus, AccountType } from './account-registry';
-import type { Baseline, OpeningPosition } from './baseline';
+import type { Baseline, HistorySnapshot, OpeningPosition } from './baseline';
 import type { FinanceIssue } from './finance-validation';
 import type { BaseFlows, EventIssue, LedgerEvent } from './ledger-events';
 
@@ -15,6 +15,7 @@ export type LedgerInput = Readonly<{
   accounts: readonly Account[];
   baseline: Baseline;
   events: readonly LedgerEvent[];
+  historyCoverage?: HistorySnapshot['coverage'];
   asOf: string;
   today: string;
 }>;
@@ -34,7 +35,10 @@ type ArchiveKey = Readonly<{ accountId: string; effectiveOn: string; evidenceAsO
 export type LedgerArchiveBoundary = ArchiveKey & (
   | Readonly<{ status: 'verified' }>
   | Readonly<{ status: 'conflict'; projectedBalance: string }>
-  | Readonly<{ status: 'unverified'; reason: 'outside_baseline' | 'future' | 'missing_opening' | 'unknown_cash' }>
+  | Readonly<{
+    status: 'unverified';
+    reason: 'outside_baseline' | 'future' | 'missing_opening' | 'unknown_cash' | 'missing_history';
+  }>
 );
 
 export type LedgerIssue = Readonly<{
@@ -55,6 +59,7 @@ type Balances = Readonly<{
 type Flows = Readonly<BaseFlows<string> & { economicExpenses: string; totalFees: string }>;
 type Counts = Readonly<{ transactions: number; adjustments: number }>;
 type Coverage = Readonly<{
+  history?: HistorySnapshot['coverage'];
   events: readonly LedgerEventCoverage[];
   archiveBoundaries: readonly LedgerArchiveBoundary[];
   missingOpeningAccountIds: readonly string[];
@@ -73,7 +78,7 @@ export type LedgerProjection = ResultDetails & (
     counts: Counts;
     reconciliation: Readonly<{ byAccount: string; byExternalCash: string; difference: '0' }>;
   }>
-  | Readonly<{ cashStatus: 'missing' | 'partial'; classificationStatus: ClassificationStatus; counts: Counts }>
+  | Readonly<{ cashStatus: 'missing' | 'partial'; classificationStatus: ClassificationStatus; counts?: Counts }>
   | Readonly<{ cashStatus: 'invalid'; classificationStatus: 'invalid' }>
   | Readonly<{ cashStatus: 'outside_baseline'; classificationStatus: 'outside_baseline' }>
   | Readonly<{ cashStatus: 'future'; classificationStatus: 'future' }>
@@ -106,7 +111,8 @@ type Day = {
 
 function replayAccounts(
   accounts: ReadonlyMap<string, Account>, openings: readonly OpeningPosition[], events: readonly LedgerEvent[],
-  archiveKeys: readonly ArchiveKey[], baseline: string, asOf: string, today: string, firstMissingOpeningOn?: string,
+  archiveKeys: readonly ArchiveKey[], baseline: string, asOf: string, today: string, firstMissingOpeningOn: string | undefined,
+  historyComplete: boolean,
 ) {
   const days = new Map<string, Day>();
   function dayOn(date: string): Day {
@@ -127,6 +133,8 @@ function replayAccounts(
       boundaries.push({ ...archive, status: 'unverified', reason: 'outside_baseline' });
     } else if (archive.evidenceAsOf > today) {
       boundaries.push({ ...archive, status: 'unverified', reason: 'future' });
+    } else if (!historyComplete) {
+      boundaries.push({ ...archive, status: 'unverified', reason: 'missing_history' });
     } else {
       dayOn(archive.evidenceAsOf).archives.push(archive);
       if (archive.evidenceAsOf > replayThrough) replayThrough = archive.evidenceAsOf;
@@ -136,11 +144,13 @@ function replayAccounts(
       }
     }
   }
-  for (const opening of openings) {
-    if (opening.effectiveOn <= replayThrough) dayOn(opening.effectiveOn).openings.push(opening);
-  }
-  for (const event of events) {
-    if (event.date <= replayThrough) dayOn(event.date).events.push(event);
+  if (historyComplete) {
+    for (const opening of openings) {
+      if (opening.effectiveOn <= replayThrough) dayOn(opening.effectiveOn).openings.push(opening);
+    }
+    for (const event of events) {
+      if (event.date <= replayThrough) dayOn(event.date).events.push(event);
+    }
   }
 
   const opened = new Set(openings.map(opening => opening.accountId));
@@ -214,7 +224,9 @@ function cashBridge(openings: readonly OpeningPosition[], events: readonly Ledge
 }
 
 /** Project a synthetic ledger at end of day from supplied dates and immutable financial facts. */
-export function projectLedger({ accounts, baseline, events, asOf, today }: LedgerInput): LedgerProjection {
+export function projectLedger({
+  accounts, baseline, events, asOf, today, historyCoverage = 'complete',
+}: LedgerInput): LedgerProjection {
   const invalid = (issues: LedgerIssue[], coverage: Coverage = {
     events: [], archiveBoundaries: [], missingOpeningAccountIds: [], missingCashEventIds: [],
   }): LedgerProjection => ({
@@ -230,10 +242,6 @@ export function projectLedger({ accounts, baseline, events, asOf, today }: Ledge
   const byId = new Map(rows.map(({ account }) => [account.id, account]));
   const openingFacts = readOpeningFacts(rows, baseline, today);
   if (!openingFacts.ok) return invalid([openingFacts.error]);
-  if (baseline.status === 'confirmed') {
-    const confirmation = validateOpeningConfirmation(byId, baseline);
-    if (!confirmation.ok) return invalid([confirmation.error]);
-  }
 
   if (!Array.isArray(events as unknown)) return invalid([{ code: 'invalid_events', field: 'events' }]);
   const issues: LedgerIssue[] = [];
@@ -249,6 +257,8 @@ export function projectLedger({ accounts, baseline, events, asOf, today }: Ledge
   }
   for (const eventId of duplicates) issues.push({ code: 'duplicate_id', field: 'id', eventId });
   if (issues.length) return invalid(issues);
+  const history = validateHistorySnapshot(baseline, { coverage: historyCoverage, records: events });
+  if (!history.ok) return invalid([history.error]);
 
   const sorted = [...events].sort((a, b) => compareText(a.date, b.date) || compareText(a.id, b.id));
   const described: LedgerEventCoverage[] = sorted.map(event => ({
@@ -276,21 +286,13 @@ export function projectLedger({ accounts, baseline, events, asOf, today }: Ledge
   const firstMissing = missingAccounts.reduce<string | undefined>((first, account) =>
     first === undefined || account.openedOn < first ? account.openedOn : first, undefined);
   const firstMissingOpeningOn = firstMissing !== undefined && firstMissing < baseline.date ? baseline.date : firstMissing;
-  if (firstMissingOpeningOn !== baseline.date) {
-    const initial = openings.filter(opening => opening.effectiveOn === baseline.date);
-    for (const [field, selection] of [
-      ['openingOperational', initial.filter(opening => opening.type === 'operational')],
-      ['openingSavings', initial.filter(opening => opening.type === 'savings')],
-      ['openingTracked', initial],
-    ] as const) {
-      if (!sumIdr(selection.map(opening => opening.amount)).ok) {
-        issues.push({ code: 'overflow', field, date: baseline.date });
-      }
-    }
-  }
   const bookThrough = window.value === 'future' ? today : asOf;
-  const replay = replayAccounts(byId, openings, book, archiveKeys, baseline.date, bookThrough, today, firstMissingOpeningOn);
+  const replay = replayAccounts(
+    byId, openings, book, archiveKeys, baseline.date, bookThrough, today, firstMissingOpeningOn,
+    history.value === 'complete',
+  );
   const coverage = {
+    history: history.value,
     events: described, archiveBoundaries: replay.boundaries, missingOpeningAccountIds,
     missingCashEventIds: effectiveEvents.filter(event => unknownSource(event) !== undefined).map(event => event.id),
   };
@@ -309,6 +311,11 @@ export function projectLedger({ accounts, baseline, events, asOf, today }: Ledge
     eligible.filter(({ status }) => status !== 'archived').length > ACTIVE_ACCOUNT_LIMIT) {
     return invalid([{ code: 'active_limit', field: 'accounts' }], coverage);
   }
+
+  if (history.value === 'partial') return {
+    asOf, coverage, issues: [], classificationStatus: 'partial',
+    cashStatus: baseline.status === 'draft' || missingOpeningAccountIds.length > 0 ? 'missing' : 'partial',
+  };
 
   const classificationStatus: ClassificationStatus = described.some(event =>
     event.treatment === 'needs_review' || event.treatment === 'allocation_unconfirmed') ? 'partial' : 'confirmed';

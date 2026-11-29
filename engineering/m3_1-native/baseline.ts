@@ -20,6 +20,10 @@ export type OpeningRevision = AuditStamp & Readonly<{
 }>;
 
 export type CommittedHistory = Readonly<{ id: string; status: 'posted' | 'cancelled' | 'imported' }>;
+type HistoryRecord = Readonly<{ id: string; status: CommittedHistory['status'] | 'quarantined' }>;
+export type HistorySnapshot = Readonly<{ coverage: 'complete' | 'partial'; records: readonly HistoryRecord[] }>;
+type HistoryLock = CommittedHistory & Readonly<{ version: number }>;
+type AccountOpeningVersion = Readonly<{ accountId: string; openedOn: string; version: number }>;
 
 export type DraftBaseline = Readonly<{
   status: 'draft';
@@ -35,14 +39,16 @@ export type ConfirmedBaseline = Readonly<{
   confirmation: AuditStamp & Readonly<{
     date: string;
     today: string;
+    accountIds: readonly string[];
     balances: readonly ConfirmedOpening[];
     version: number;
     expectedVersion: number;
   }>;
   initialBalances: readonly OpeningBalance[];
   laterOpenings: readonly OpeningBalance[];
+  accountOpeningVersions: readonly AccountOpeningVersion[];
   revisions: readonly OpeningRevision[];
-  firstCommittedHistory: CommittedHistory | null;
+  firstCommittedHistory: HistoryLock | null;
 }>;
 
 export type Baseline = DraftBaseline | ConfirmedBaseline;
@@ -68,7 +74,7 @@ type OpeningTotals = Readonly<{
 
 export type OpeningProjection =
   | (Readonly<{ status: 'confirmed' }> & OpeningTotals)
-  | Readonly<{ status: 'missing'; accountIds: readonly string[]; reason: 'draft' | 'balances' }>
+  | Readonly<{ status: 'missing'; accountIds: readonly string[]; reason: 'draft' | 'balances' | 'history' }>
   | Readonly<{ status: 'invalid'; error: FinanceIssue }>
   | Readonly<{ status: 'outside_baseline' | 'future' }>;
 
@@ -241,15 +247,6 @@ function replayConfirmation(
   const openings = checkOpeningTotals(readConfirmedOpenings(rows, baseline, undefined));
   if (!openings.ok) return openings;
 
-  const originalIds = new Set(prior.balances.map(row => row.accountId));
-  const original = checkOpeningTotals(readOpenings(
-    rows.filter(({ account }) => originalIds.has(account.id)), baseline.date, undefined,
-    baseline.initialBalances, baseline.laterOpenings.filter(row => originalIds.has(row.accountId)),
-  ));
-  if (!original.ok || !sameOpenings(prior.balances, original.value.positions) ||
-    original.value.positions.some(row => row.effectiveOn > prior.today)) {
-    return financeFailure('invalid_audit', 'confirmation');
-  }
   return { ok: true, value: baseline };
 }
 
@@ -285,35 +282,98 @@ export function confirmBaseline(
   return { ok: true, value: {
     status: 'confirmed', date: baseline.date, version: version.value,
     confirmation: {
-      ...audit.value, date: baseline.date, today: input.today, balances: balances.map(row => ({ ...row })),
+      ...audit.value, date: baseline.date, today: input.today, accountIds: balances.map(row => row.accountId),
+      balances: balances.map(row => ({ ...row })),
       version: version.value, expectedVersion: input.expectedVersion,
     },
     initialBalances: balances.filter(row => initialIds.has(row.accountId)),
     laterOpenings: balances.filter(row => !initialIds.has(row.accountId)),
-    revisions: [], firstCommittedHistory: null,
+    accountOpeningVersions: [], revisions: [], firstCommittedHistory: null,
   } };
 }
 
-function validHistory(history: CommittedHistory): boolean {
+function validHistory(history: HistoryRecord): history is CommittedHistory {
   return isOpaqueId(history?.id) &&
     (history.status === 'posted' || history.status === 'cancelled' || history.status === 'imported');
 }
 
-function effectiveBalances(baseline: ConfirmedBaseline): FinanceResult<readonly OpeningBalance[]> {
-  const confirmation = baseline.confirmation;
-  if (!confirmation || confirmation.date !== baseline.date) return financeFailure('invalid_audit', 'confirmation');
-  const stamp = auditStamp(confirmation);
-  if (!stamp.ok || !validVersion(confirmation.expectedVersion) ||
-    confirmation.version !== confirmation.expectedVersion + 1 || confirmation.version > baseline.version ||
-    (baseline.firstCommittedHistory !== null && !validHistory(baseline.firstCommittedHistory))) {
-    return financeFailure('invalid_audit', 'confirmation');
-  }
+function compatibleHistory(lock: CommittedHistory, current: HistoryRecord): boolean {
+  return current.status === lock.status || current.status === 'cancelled';
+}
 
-  const byId = new Map(baseline.initialBalances.map(row => [row.accountId, row]));
+/** Check the committed record behind the monotonic lock against the supplied history coverage. */
+export function validateHistorySnapshot(baseline: Baseline, history: HistorySnapshot): FinanceResult<HistorySnapshot['coverage']> {
+  const invalid = () => financeFailure('invalid_audit', 'history');
+  if (!history || (history.coverage !== 'complete' && history.coverage !== 'partial') ||
+    !Array.isArray(history.records)) return invalid();
+
+  const records = new Map<string, HistoryRecord>();
+  let committed = false;
+  for (const record of history.records) {
+    if (!isOpaqueId(record?.id) || records.has(record.id) ||
+      (record.status !== 'quarantined' && !validHistory(record))) return invalid();
+    if (record.status !== 'quarantined') committed = true;
+    records.set(record.id, record);
+  }
+  if (baseline.status === 'confirmed') {
+    const lock = baseline.firstCommittedHistory;
+    if (lock === null) {
+      if (committed) return invalid();
+    } else {
+      if (!validHistory(lock)) return invalid();
+      const current = records.get(lock.id);
+      if (current ? !compatibleHistory(lock, current) : history.coverage === 'complete') return invalid();
+    }
+  }
+  return { ok: true, value: history.coverage };
+}
+
+/** Validate the activation evidence independently of the current set of opening amounts. */
+function readOpeningConfirmation(
+  rows: readonly AccountAtDate[], baseline: ConfirmedBaseline, subsequentIds: ReadonlySet<string>,
+): FinanceResult<OpeningTotals> {
+  const invalid = () => financeFailure('invalid_audit', 'confirmation');
+  const { confirmation } = baseline;
+  if (!confirmation || confirmation.date !== baseline.date || !auditStamp(confirmation).ok ||
+    !validVersion(confirmation.expectedVersion) || confirmation.version !== confirmation.expectedVersion + 1 ||
+    confirmation.version > baseline.version ||
+    !classifyDateCoverage(baseline.date, baseline.date, confirmation.today).ok ||
+    !Array.isArray(confirmation.accountIds) || !Array.isArray(confirmation.balances)) return invalid();
+
+  const ids = new Set(confirmation.accountIds);
+  if (ids.size !== confirmation.accountIds.length || confirmation.balances.length !== ids.size) return invalid();
+  const originalRows = rows.filter(({ account }) => ids.has(account.id));
+  if (originalRows.length !== ids.size || originalRows.some(({ account }) =>
+    account.openedOn > confirmation.today || subsequentIds.has(account.id)) ||
+    rows.some(({ account }) => account.openedOn <= baseline.date && !ids.has(account.id))) return invalid();
+
+  const facts = readOpenings(originalRows, baseline.date, undefined, confirmation.balances);
+  if (!facts.ok || facts.value.missingIds.length) return invalid();
+  return totalOpenings(facts.value.positions);
+}
+
+function effectiveBalances(
+  baseline: ConfirmedBaseline, original: readonly OpeningPosition[],
+): FinanceResult<readonly OpeningBalance[]> {
+  const { confirmation, firstCommittedHistory: lock } = baseline;
   const operations = new Set([confirmation.operationId]);
   const versions = new Set([confirmation.version]);
-  if (baseline.revisions.some(revision => !revision || typeof revision !== 'object')) {
-    return financeFailure('invalid_audit', 'revisions');
+  function recordVersion(version: number): boolean {
+    if (!validVersion(version) || version <= confirmation.version ||
+      version > baseline.version || versions.has(version)) return false;
+    versions.add(version);
+    return true;
+  }
+  if (lock !== null && (!validHistory(lock) || !recordVersion(lock.version))) {
+    return financeFailure('invalid_audit', 'history');
+  }
+  for (const opening of baseline.accountOpeningVersions) {
+    if (!recordVersion(opening.version)) return financeFailure('invalid_audit', 'accountOpeningVersions');
+  }
+  const byId = new Map(original.filter(row => row.effectiveOn === baseline.date)
+    .map(row => [row.accountId, row.amount]));
+  for (const revision of baseline.revisions) {
+    if (!revision || typeof revision !== 'object') return financeFailure('invalid_audit', 'revisions');
   }
   const revisions = [...baseline.revisions].sort((a, b) => a.version - b.version ||
     compareText(a.operationId, b.operationId));
@@ -321,37 +381,71 @@ function effectiveBalances(baseline: ConfirmedBaseline): FinanceResult<readonly 
     const audit = auditStamp(revision);
     const delta = adjustmentDelta(revision.before, revision.after);
     if (!audit.ok || !validVersion(revision.expectedVersion) || revision.version !== revision.expectedVersion + 1 ||
-      revision.version <= confirmation.version || revision.version > baseline.version ||
-      versions.has(revision.version) || operations.has(revision.operationId) ||
-      revision.before !== byId.get(revision.accountId)?.amount || !delta.ok ||
-      delta.value === '0' || delta.value !== revision.delta || typeof revision.reason !== 'string' ||
+      !recordVersion(revision.version) || (lock !== null && revision.version >= lock.version) ||
+      operations.has(revision.operationId) || revision.before !== byId.get(revision.accountId) ||
+      !delta.ok || delta.value === '0' || delta.value !== revision.delta || typeof revision.reason !== 'string' ||
       !revision.reason.trim()) {
       return financeFailure('invalid_audit', 'revisions');
     }
-    versions.add(revision.version);
     operations.add(revision.operationId);
-    byId.set(revision.accountId, { accountId: revision.accountId, amount: revision.after });
+    byId.set(revision.accountId, revision.after);
   }
-  // Keep duplicates available to validation. Map lookup here only overlays the effective amount.
-  return { ok: true, value: baseline.initialBalances.map(row => byId.get(row.accountId)!) };
+  if (versions.size - 1 !== baseline.version - confirmation.version) {
+    return financeFailure('invalid_audit', 'version');
+  }
+  if (revisions.length) {
+    const totals = totalOpenings(original.map(row => ({ ...row, amount: byId.get(row.accountId) ?? row.amount })));
+    if (!totals.ok) return totals;
+  }
+  // Confirmation and revisions verify the evidence. Missing current facts remain missing.
+  return { ok: true, value: baseline.initialBalances.map(row =>
+    parseIdr(row.amount).ok ? { ...row, amount: byId.get(row.accountId)! } : row) };
 }
 
 function readConfirmedOpenings(
   rows: readonly AccountAtDate[], baseline: ConfirmedBaseline, asOf: string | undefined,
 ): ReturnType<typeof readOpenings> {
   if (!Array.isArray(baseline.initialBalances) || !Array.isArray(baseline.laterOpenings) ||
-    !Array.isArray(baseline.revisions)) {
+    !Array.isArray(baseline.accountOpeningVersions) || !Array.isArray(baseline.revisions)) {
     return financeFailure('invalid_baseline', 'baseline');
   }
   if (!rows.some(({ account }) => account.openedOn <= baseline.date)) {
     return financeFailure('missing_accounts', 'accounts');
   }
-  const original = readOpenings(rows, baseline.date, asOf, baseline.initialBalances, baseline.laterOpenings);
-  if (!original.ok) return original;
-  const effective = effectiveBalances(baseline);
+
+  const current = readOpenings(rows, baseline.date, undefined, baseline.initialBalances, baseline.laterOpenings);
+  if (!current.ok) return current;
+  const accounts = new Map(rows.map(({ account }) => [account.id, account]));
+  const subsequentIds = new Set<string>();
+  const invalidOpening = () => financeFailure('invalid_audit', 'accountOpeningVersions');
+  for (const opening of baseline.accountOpeningVersions) {
+    const account = accounts.get(opening?.accountId);
+    if (!account || account.openedOn <= baseline.date || account.openedOn !== opening.openedOn ||
+      subsequentIds.has(account.id)) return invalidOpening();
+    subsequentIds.add(account.id);
+  }
+  const confirmation = readOpeningConfirmation(rows, baseline, subsequentIds);
+  if (!confirmation.ok) return confirmation;
+  const original = new Map(confirmation.value.positions.map(row => [row.accountId, row.amount]));
+  for (const opening of current.value.positions) {
+    const prior = original.get(opening.accountId);
+    if (prior === undefined) {
+      if (!subsequentIds.has(opening.accountId)) return invalidOpening();
+    } else if (prior !== opening.amount) {
+      return financeFailure('invalid_audit', 'confirmation');
+    }
+  }
+
+  const effective = effectiveBalances(baseline, confirmation.value.positions);
   if (!effective.ok) return effective;
-  return baseline.revisions.length === 0 ? original :
-    readOpenings(rows, baseline.date, asOf, effective.value, baseline.laterOpenings);
+  const openings = baseline.revisions.length === 0 ? current :
+    readOpenings(rows, baseline.date, undefined, effective.value, baseline.laterOpenings);
+  if (!openings.ok) return openings;
+  if (asOf === undefined) return openings;
+  return { ok: true, value: {
+    positions: openings.value.positions.filter(row => row.effectiveOn <= asOf),
+    missingIds: openings.value.missingIds.filter(id => accounts.get(id)!.openedOn <= asOf),
+  } };
 }
 
 /** Read effective opening facts from a validated registry, retaining known facts when some are missing. */
@@ -369,36 +463,8 @@ export function readOpeningFacts(
   return { ok: true, value: { positions: [], missingIds: draft.value.missingIds } };
 }
 
-/** Compare present opening facts with the original confirmation before applying any revisions. */
-export function validateOpeningConfirmation(
-  accounts: ReadonlyMap<string, Account>, baseline: ConfirmedBaseline,
-): FinanceResult<true> {
-  const { confirmation, initialBalances, laterOpenings } = baseline;
-  const validity = classifyDateCoverage(baseline.date, baseline.date, confirmation.today);
-  const invalid = () => financeFailure('invalid_audit', 'confirmation');
-  if (!validity.ok || !Array.isArray(confirmation.balances)) return invalid();
-
-  const original = new Map<string, string>();
-  for (const balance of confirmation.balances) {
-    const account = accounts.get(balance?.accountId);
-    if (!account || account.openedOn > confirmation.today || original.has(account.id) ||
-      !parseIdr(balance.amount).ok) return invalid();
-    original.set(account.id, balance.amount);
-  }
-  for (const balance of initialBalances) {
-    const current = parseIdr(balance.amount);
-    if (current.ok && original.get(balance.accountId) !== current.value) return invalid();
-  }
-  for (const balance of laterOpenings) {
-    const current = parseIdr(balance.amount);
-    const previous = original.get(balance.accountId);
-    if (current.ok && previous !== undefined && previous !== current.value) return invalid();
-  }
-  return { ok: true, value: true };
-}
-
 export function projectOpenings(
-  accounts: readonly Account[], baseline: Baseline, asOf: string, today: string,
+  accounts: readonly Account[], baseline: Baseline, asOf: string, today: string, history?: HistorySnapshot,
 ): OpeningProjection {
   const invalid = (error: FinanceIssue): OpeningProjection => ({ status: 'invalid', error });
   if ((baseline.status !== 'confirmed' && baseline.status !== 'draft') || !validVersion(baseline.version)) {
@@ -411,6 +477,10 @@ export function projectOpenings(
 
   const openings = readOpeningFacts(registry.value.accounts, baseline, asOf);
   if (!openings.ok) return invalid(openings.error);
+  if (history !== undefined) {
+    const checked = validateHistorySnapshot(baseline, history);
+    if (!checked.ok) return invalid(checked.error);
+  }
   if (window.value !== 'covered') return { status: window.value };
   if (baseline.status === 'draft') {
     return { status: 'missing', reason: 'draft', accountIds: openings.value.missingIds };
@@ -418,6 +488,7 @@ export function projectOpenings(
   if (openings.value.missingIds.length) {
     return { status: 'missing', reason: 'balances', accountIds: openings.value.missingIds };
   }
+  if (history?.coverage === 'partial') return { status: 'missing', reason: 'history', accountIds: [] };
   const totals = totalOpenings(openings.value.positions);
   if (!totals.ok) return invalid(totals.error);
   return { status: 'confirmed', ...totals.value };
@@ -426,13 +497,15 @@ export function projectOpenings(
 export function reviseOpeningBalance(
   accounts: readonly Account[], baseline: ConfirmedBaseline,
   input: AuditInput & VersionedInput & Readonly<{
-    accountId: string; amount: unknown; reason: string; today: string;
+    accountId: string; amount: unknown; reason: string; today: string; history: HistorySnapshot;
   }>,
 ): FinanceResult<ConfirmedBaseline> {
   const audit = auditStamp(input);
   if (!audit.ok) return audit;
-  const current = projectOpenings(accounts, baseline, input.today, input.today);
+  if (input.history === undefined) return financeFailure('missing', 'history');
+  const current = projectOpenings(accounts, baseline, input.today, input.today, input.history);
   if (current.status === 'invalid') return { ok: false, error: current.error };
+  if (input.history.coverage === 'partial') return financeFailure('missing', 'history');
   const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
   const amount = parseIdr(input.amount);
   const prior = baseline.revisions.find(revision => revision.operationId === input.operationId);
@@ -484,10 +557,21 @@ export function markCommittedHistory(
   baseline: ConfirmedBaseline, history: CommittedHistory,
 ): FinanceResult<ConfirmedBaseline> {
   if (!validHistory(history)) return financeFailure('invalid_audit', 'history');
-  if (baseline.firstCommittedHistory !== null) return { ok: true, value: baseline };
+  const lock = baseline.firstCommittedHistory;
+  if (lock !== null) {
+    if (!validHistory(lock) || !validVersion(lock.version) || !validVersion(baseline.confirmation?.version) ||
+      lock.version <= baseline.confirmation.version ||
+      lock.version > baseline.version || (lock.id === history.id && !compatibleHistory(lock, history))) {
+      return financeFailure('invalid_audit', 'history');
+    }
+    return { ok: true, value: baseline };
+  }
   const version = versionAfter(baseline.version, baseline.version);
   if (!version.ok) return version;
-  return { ok: true, value: { ...baseline, version: version.value, firstCommittedHistory: { ...history } } };
+  return { ok: true, value: {
+    ...baseline, version: version.value,
+    firstCommittedHistory: { id: history.id, status: history.status, version: version.value },
+  } };
 }
 
 /** Create the registry record and its confirmed Rp0 opening as one pure state change. */
@@ -512,6 +596,7 @@ export function openAccountAfterBaseline(
     baseline: {
       ...baseline, version: version.value,
       laterOpenings: [...baseline.laterOpenings, { accountId: id, amount: '0' }].sort(byAccountId),
+      accountOpeningVersions: [...baseline.accountOpeningVersions, { accountId: id, openedOn, version: version.value }],
     },
   } };
 }

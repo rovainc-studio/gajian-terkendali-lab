@@ -11,7 +11,8 @@ import type { OpeningBalance } from '../../engineering/m3_1-native/baseline';
 const today = '2024-03-04';
 const baselineDate = '2024-02-29';
 const confirm = { operationId: 'confirm-1', actorId: 'owner', recordedAt: '2024-03-04T09:00:00Z' };
-const edit = { operationId: 'edit-1', actorId: 'owner', recordedAt: '2024-03-04T11:00:00Z', today };
+const noHistory = { coverage: 'complete', records: [] } as const;
+const edit = { history: noHistory, operationId: 'edit-1', actorId: 'owner', recordedAt: '2024-03-04T11:00:00Z', today };
 const bankId = 'acct-bank';
 const bank: Account = {
   id: bankId, label: 'Bank', type: 'operational', openedOn: '2024-02-28', order: 0, statusChanges: [],
@@ -256,6 +257,7 @@ describe('T31-07 · revisi awal dan audit', () => {
     expect(value(markCommittedHistory(committed, { id: 'history-1', status: 'cancelled' }))).toBe(committed);
     const result = reviseOpeningBalance([bank], committed, {
       ...edit, accountId: bankId, amount: locked.observed, reason, expectedVersion: locked.previewVersion,
+      history: { coverage: 'complete', records: [{ id: 'history-1', status: 'cancelled' }] },
     });
     expect(result).toMatchObject({ ok: false, error: { code: locked.expected.result } });
     expect(committed.revisions).toHaveLength(locked.expected.openingRevisions);
@@ -325,8 +327,10 @@ describe('T31-12 · fakta hilang, anomali dan agregasi eksak', () => {
     const result = confirmBaseline(accounts, draft, { ...confirm, today, expectedVersion: 0, payload: draft });
     if (expected === 'overflow') {
       expect(result).toEqual({ ok: false, error: { code: 'overflow', field: 'operational' } });
-      expect(projectOpenings(accounts, { ...active, initialBalances: rows }, today, today))
-        .toEqual({ status: 'invalid', error: { code: 'overflow', field: 'operational' } });
+      expect(projectOpenings(accounts, {
+        ...active, initialBalances: rows,
+        confirmation: { ...active.confirmation, accountIds: rows.map(row => row.accountId), balances: rows },
+      }, today, today)).toEqual({ status: 'invalid', error: { code: 'overflow', field: 'operational' } });
     } else {
       const baseline = value(result);
       expect(projectOpenings(accounts, baseline, today, today))
@@ -340,12 +344,15 @@ describe('T31-12 · fakta hilang, anomali dan agregasi eksak', () => {
   test('batas berlaku pada subtotal dan total bahkan jika nilai per rekening valid', () => {
     const auxiliary = { ...bank, id: 'savings', label: 'Savings', type: 'savings' } as const;
     const amounts = [{ accountId: bankId, amount: fixture.maxIdr }, { accountId: auxiliary.id, amount: '1' }];
-    const candidate = { ...active, initialBalances: amounts };
+    const candidate = {
+      ...active, initialBalances: amounts,
+      confirmation: { ...active.confirmation, accountIds: amounts.map(row => row.accountId), balances: amounts },
+    };
     expect(projectOpenings([bank, auxiliary], candidate, today, today))
       .toEqual({ status: 'invalid', error: { code: 'overflow', field: 'tracked' } });
     const offset = { ...bank, id: 'offset', label: 'Offset' };
-    expect(projectOpenings([offset, auxiliary, bank], { ...candidate, initialBalances: [
-      ...amounts, { accountId: offset.id, amount: `-${fixture.maxIdr}` },
-    ] }, today, today)).toMatchObject({ status: 'confirmed', operational: '0', savings: '1', tracked: '1' });
+    const accounts = [offset, auxiliary, bank];
+    const balanced = activate(accounts, [...amounts, { accountId: offset.id, amount: `-${fixture.maxIdr}` }]);
+    expect(projectOpenings(accounts, balanced, today, today)).toMatchObject({ status: 'confirmed', operational: '0', savings: '1', tracked: '1' });
   });
 });
