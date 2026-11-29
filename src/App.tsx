@@ -192,7 +192,7 @@ export function App() {
       <header className="top">
         <div className="wrap top-inner">
           <span className="brand">Gajian Terkendali <span>Lab · v{version}</span></span>
-          <a href="#panduan">Panduan uji</a>
+          <div className="actions"><a href={import.meta.env.BASE_URL}>Ruang demo</a><a href="#panduan">Panduan uji</a></div>
         </div>
       </header>
       <main className="wrap">

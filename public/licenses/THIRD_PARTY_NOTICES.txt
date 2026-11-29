@@ -1,0 +1,31 @@
+GAJIAN TERKENDALI LAB 0.2.0 — THIRD-PARTY NOTICES
+
+GOOGLE SANS FLEX
+Copyright 2015 Google LLC. All Rights Reserved.
+SIL Open Font License 1.1. See OFL.txt and TRADEMARKS.txt.
+Upstream: https://github.com/googlefonts/googlesans-flex
+Binary: official Google Fonts web subset, distributed by
+@fontsource-variable/google-sans-flex 5.3.2 (provider asset revision v23,
+binary version 4.005). The Latin normal weight-variable WOFF2 was copied
+unchanged and only its filename was shortened.
+Source package:
+https://registry.npmjs.org/@fontsource-variable/google-sans-flex/-/google-sans-flex-5.3.2.tgz
+Google Sans Flex is a trademark of Google LLC.
+
+SOLAR BROKEN AND SOLAR BOLD DUOTONE
+Artwork by 480 Design. Creative Commons Attribution 4.0 International.
+https://www.figma.com/community/file/1166831539721848736
+https://icon-sets.iconify.design/solar/
+https://creativecommons.org/licenses/by/4.0/
+Source: Iconify Solar collection @iconify-json/solar 1.2.17.
+Used SVG bodies were extracted unchanged and wrapped in a local symbol sprite.
+Sizing, selection, and theme colors are applied by the application.
+The Solar artwork is available under CC BY 4.0, including for commercial use.
+See CC-BY-4.0.txt for the license text.
+
+REACT, REACT DOM, AND SCHEDULER
+React 19.3.1, React DOM 19.3.1, Scheduler 0.28.0.
+Copyright (c) Meta Platforms, Inc. and affiliates. MIT; see REACT-MIT.txt.
+https://github.com/facebook/react
+
+No runtime chart/icon/font library or CDN request is used by the M2 demo.

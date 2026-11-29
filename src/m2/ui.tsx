@@ -1,0 +1,126 @@
+import { useEffect, useId, useRef } from 'react';
+import type {
+  ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes,
+} from 'react';
+
+export function Icon({ name }: { name: string }) {
+  return <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+    <use href={import.meta.env.BASE_URL + 'assets/solar.svg#' + name} />
+  </svg>;
+}
+
+export function Button({ variant = 'secondary', className = '', ...props }:
+  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'quiet' }) {
+  return <button type="button" className={'button ' + variant + ' ' + className} {...props} />;
+}
+
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <section className={'panel ' + className}>{children}</section>;
+}
+
+export function Input({ label, error, 'aria-describedby': describedBy, ...props }: InputHTMLAttributes<HTMLInputElement> & {
+  label: string; error?: string;
+}) {
+  const id = useId();
+  return <div className="field">
+    <label htmlFor={id}>{label}</label>
+    <input {...props} id={id} aria-invalid={error ? true : undefined} aria-describedby={[describedBy, error && id + '-error'].filter(Boolean).join(' ') || undefined} />
+    {error && <small className="field-error" id={id + '-error'}>{error}</small>}
+  </div>;
+}
+
+export function Select({ label, error, children, 'aria-describedby': describedBy, ...props }: SelectHTMLAttributes<HTMLSelectElement> & {
+  label: string; error?: string;
+}) {
+  const id = useId();
+  return <div className="field">
+    <label htmlFor={id}>{label}</label>
+    <select {...props} id={id} aria-invalid={error ? true : undefined} aria-describedby={[describedBy, error && id + '-error'].filter(Boolean).join(' ') || undefined}>
+      {children}
+    </select>
+    {error && <small className="field-error" id={id + '-error'}>{error}</small>}
+  </div>;
+}
+
+export function Dialog({ title, children, onClose, drawer = false, busy = false, open = true }: {
+  title: string; children: ReactNode; onClose: () => void; drawer?: boolean; busy?: boolean; open?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const dialog = ref.current!;
+    const opener = document.activeElement;
+    const viewport = window.visualViewport;
+    function fitViewport() {
+      if (!viewport || viewport.scale !== 1) return;
+      const bottom = Math.max(0, document.documentElement.clientHeight - viewport.height - viewport.offsetTop);
+      dialog.style.setProperty('--dialog-height', viewport.height + 'px');
+      dialog.style.setProperty('--dialog-bottom', bottom + 'px');
+    }
+    dialog.showModal();
+    fitViewport();
+    viewport?.addEventListener('resize', fitViewport);
+    viewport?.addEventListener('scroll', fitViewport);
+    return () => {
+      viewport?.removeEventListener('resize', fitViewport);
+      viewport?.removeEventListener('scroll', fitViewport);
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.getClientRects().length) opener.focus();
+    };
+  }, [open]);
+  if (!open) return null;
+  return <dialog ref={ref} className={drawer ? 'modal drawer' : 'modal'} aria-labelledby={titleId}
+    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    <div className="modal-head">
+      <h2 id={titleId}>{title}</h2>
+      <Button variant="quiet" aria-label="Tutup" disabled={busy} onClick={onClose}>
+        <Icon name="close-circle-bold-duotone" />
+      </Button>
+    </div>
+    {children}
+  </dialog>;
+}
+
+const feedbackIcons = {
+  processing: 'clock-circle', success: 'check-circle', pending: 'clock-circle',
+  validation: 'info-circle', error: 'danger-triangle', conflict: 'danger-triangle', recovery: 'info-circle',
+};
+
+export type Tone = keyof typeof feedbackIcons;
+export function Feedback({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return <div className={'state ' + tone} role={['error', 'conflict', 'validation'].includes(tone) ? 'alert' : 'status'}>
+    <Icon name={feedbackIcons[tone] + '-bold-duotone'} /><div>{children}</div>
+  </div>;
+}
+
+export function Toast({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  return <div className="toast">
+    <Feedback tone="success">{children}</Feedback>
+    <Button variant="quiet" aria-label="Tutup pemberitahuan" onClick={onClose}><Icon name="close-circle-bold-duotone" /></Button>
+  </div>;
+}
+
+export function Skeleton({ label }: { label: string }) {
+  return <div className="skeleton" role="status"><span className="sr-only">{label}</span><i /><i /><i /></div>;
+}
+
+export function Empty({ title, children }: { title: string; children: ReactNode }) {
+  return <div className="empty"><Icon name="info-circle-bold-duotone" /><h3>{title}</h3><p>{children}</p></div>;
+}
+
+export function Chart({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return <Card className="chart">
+    <h2>{title}</h2><p className="muted">{description}</p>{children}
+  </Card>;
+}
+
+export function Table({ label, headers, children }: {
+  label: string; headers: string[]; children: ReactNode;
+}) {
+  return <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
+    <table aria-label={label}><thead><tr>{headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+      <tbody>{children}</tbody>
+    </table>
+  </div>;
+}

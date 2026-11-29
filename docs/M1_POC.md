@@ -15,7 +15,7 @@ Deployment pertama v0.1.0 menggunakan merge PR #4 `219f82629b82bf589ffff31d9ae9c
    ```
 
 2. Isi `VITE_GOOGLE_CLIENT_ID` di `.env.local` dengan ID publik klien web dari [konfigurasi infrastruktur](INFRASTRUCTURE.md). Setelah mengubahnya, mulai ulang Vite atau ulangi build. Jangan menambahkan Client Secret, JSON kredensial, atau token.
-3. Jalankan `npm run dev` dan buka `http://localhost:5173` persis seperti origin yang tercatat di Google. Halaman dapat dibuka tanpa ID klien, dengan tombol koneksi nonaktif. Untuk uji integrasi aktual, gunakan akun uji terdaftar setelah jadwal uji disepakati.
+3. Jalankan `npm run dev`. Pada Lab v0.2.0, buka `http://localhost:5173/?diagnostik=m1`. Pada v0.1.x, buka `http://localhost:5173`. Cocokkan origin dengan yang tercatat di Google. Halaman dapat dibuka tanpa ID klien, dengan tombol koneksi nonaktif. Untuk uji integrasi aktual, gunakan akun uji terdaftar setelah jadwal uji disepakati.
 
 ## Perilaku POC
 

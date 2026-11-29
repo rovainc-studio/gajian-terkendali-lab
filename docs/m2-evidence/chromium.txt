@@ -1,0 +1,21 @@
+light 320x640 layout, nav, chart, entry, keyboard OK
+light 360x780 layout, nav, chart, entry, keyboard OK
+light 390x844 layout, nav, chart, entry, keyboard OK
+light 430x932 layout, nav, chart, entry, keyboard OK
+light 768x1024 layout, nav, chart, entry, keyboard OK
+light 1024x768 layout, nav, chart, entry, keyboard OK
+light 1280x800 layout, nav, chart, entry, keyboard OK
+light 1440x1000 layout, nav, chart, entry, keyboard OK
+light 1920x1080 layout, nav, chart, entry, keyboard OK
+dark 320x640 layout, nav, chart, entry, keyboard OK
+dark 360x780 layout, nav, chart, entry, keyboard OK
+dark 390x844 layout, nav, chart, entry, keyboard OK
+dark 430x932 layout, nav, chart, entry, keyboard OK
+dark 768x1024 layout, nav, chart, entry, keyboard OK
+dark 1024x768 layout, nav, chart, entry, keyboard OK
+dark 1280x800 layout, nav, chart, entry, keyboard OK
+dark 1440x1000 layout, nav, chart, entry, keyboard OK
+dark 1920x1080 layout, nav, chart, entry, keyboard OK
+light 390 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
+dark 768 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
+dark 1440 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
