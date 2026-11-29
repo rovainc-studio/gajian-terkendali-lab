@@ -1,8 +1,8 @@
 ID,Milestone,Status,Acceptance evidence,Blocker,Next action
 M0,Foundation,Dokumen disetujui; validasi terbuka,PR3 merged ea072be; 8 baseline dan 4 observasi lokal sebelumnya; identitas template dikonfirmasi; skema XLSX statis; prinsip D02 disetujui,Runtime Google belum diuji; artefak sumber absen; review scaffold dan detail aturan historis terbuka,Validasi runtime dengan workbook dummy dan tinjau artefak serta scaffold regresi
 M1,Technical proof,Gate POC diterima,PR6 merged e659007; PR4 dan PR5 deploy; bukti M1 dan batas tercatat,Regresi silang URL dan raw row; detail log manual; validasi skala dan kebijakan sebelum rilis,Pertahankan POC dan backlog regresi sebelum migrasi atau rilis
-M2,Design system,v0.2.0 siap review,PR7 dan PR8 pada main 34dc2a7; 56 tes termasuk 53 regresi M1; build lulus; 18 kombinasi viewport dan tema; 6 screenshot,Uji perangkat fisik dan review pemilik,Review PR dan bukti QA; deployment dengan persetujuan terpisah
-M3,Core migration,Not started,,Legacy regression audit pending,Map data schema and test cases
+M2,Design system,Gate fondasi lab diterima,PR9 merged 2fc8a18; v0.2.0 tayang pada browser pemilik; 6 smoke checks dilaporkan lulus; 56 tes dan 18 viewport-tema dilaporkan Codex,Tablet fisik; Safari/iOS; detail aksesibilitas dan regresi live menyeluruh sebelum rilis,Pertahankan shell; lanjut persiapan core migration
+M3,Core migration,Persiapan audit dan kontrak; belum implementasi,,Artefak legacy dan validasi runtime M0; aturan dan fixture regresi,Verifikasi source/template dummy lalu sepakati skema dan kontrak sebelum coding
 M4,Financial intelligence,Not started,,Formula rules pending,Specify safe-to-spend and income mapping
 M5,Planning and advanced,Not started,,Dependencies on core,Refine backlog
 M6,Reliability and commercial,Not started,,Licensing and sync unresolved,Design recovery and onboarding
