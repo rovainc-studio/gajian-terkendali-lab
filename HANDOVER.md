@@ -27,9 +27,13 @@ Instalasi, typecheck, build, 56 tes otomatis, 53 regresi M1, dan 18 kombinasi vi
 
 Perbarui PROGRESS.csv, CHANGELOG.md dan HANDOVER.md setiap milestone dengan commit, bukti, blocker, keputusan, rollback dan tindakan berikutnya. Pertahankan wishlist dan fitur legacy yang masih berlaku.
 
-## M3 — Persiapan core migration
+## M3.0 — Audit legacy dan persiapan Core Finance
 
-Mulai dari validasi artefak dan sisa audit M0; baca docs/audit/LEGACY_AUDIT.md, SCHEMA_AND_RULES.md, DESIGN_AND_DECISIONS.md, REGRESSION_AND_MIGRATION.md serta docs/WISHLIST.md. Pastikan source/template legacy yang disanitasi tersedia dan terverifikasi, kontrak data dan aturan finansial disepakati serta fixture regresi siap. Belum ada izin implementasi perubahan skema atau migrasi/write data nyata. Prioritas parity legacy dan integritas finansial; jaga GT 1.x dan data pengguna, OAuth minimal, target Rp0. Jangan mengulang eksplorasi UI tanpa bug fungsional.
+Dokumentasi M3.0 berbasis main v0.2.2 (merge PR #13, `a5de127`). [Audit M3.0](docs/audit/M3_0_CORE_FINANCE.md) memetakan F01–F16, mencatat sisa audit M0 dan gap M1, serta mengusulkan kontrak K01–K09 dan kriteria penerimaan M3.1–M3.6. Scaffold regresi legacy tersedia dan sintaksnya lulus pemeriksaan Node. Eksekusi ulang, pencocokan hash dan audit runtime tertunda karena source legacy, template bersih dan manifest belum tersedia. Hash yang dicatat adalah referensi dari M0. Typecheck, build dan 56 tes otomatis lab lulus dalam verifikasi dokumentasi M3.0.
+
+Pemilik meninjau kontrak, menyediakan artefak yang disanitasi dan menyepakati fixture serta bukti runtime dummy sebelum implementasi tahap terkait. M3.0 terbatas pada dokumentasi. Design system dan CurrencyInput v0.2.2 menjadi baseline; quick theme toggle sun/moon dan investigasi tanggal Safari iOS fisik tetap backlog. [Wishlist](docs/WISHLIST.md) · [Checklist iPhone](docs/V0_2_2_VERIFIKASI.md#checklist-safari-di-iphone-fisik)
+
+Sebelum merge, rollback dengan menutup PR. Sesudah merge, gunakan PR revert dokumentasi dengan persetujuan pemilik. Pesan merge aktual memakai `[CF-Pages-Skip]` untuk melewati deployment Pages. [Aturan infrastruktur](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
 
 ## v0.2.1 — Contrast-led Minimalism
 
@@ -41,4 +45,4 @@ Typecheck, build, 56 tes, 53 regresi M1 terpisah, 18 kombinasi viewport-tema dan
 
 Implementasi `69e8129` pada cabang `fix/v0.2.2-usability-safari` berbasis merge PR #12 (`1893a43`). Catat memakai `CurrencyInput` untuk nominal dan biaya aktual, dengan pemisah ribuan saat mengetik dan nilai digit di draf. Lebar tanggal native dibatasi oleh kolom dan sheet menggulir ke kontrol fokus ketika visual viewport menyusut. Bukti otomatis, batas Safari, dan checklist iPhone ada di [verifikasi v0.2.2](docs/V0_2_2_VERIFIKASI.md).
 
-Tinjau PR dan jalankan checklist iPhone sebelum menyetujui merge atau deployment. Sebelum merge, rollback dengan menutup PR. Sesudah rilis yang disetujui, pemulihan memakai PR revert atau deployment lab v0.2.1 yang disetujui pemilik. Dropdown filter serta kategori granular/kustom masuk M3. Paritas inti anggaran dan utang masuk M3 dan fitur perencanaan lanjutan masuk M5.
+PR #13 di-merge pada `a5de127`. Checklist iPhone dan regresi Google live penuh tetap terbuka; status deployment v0.2.2 belum diverifikasi di M3.0. Sebelum merge, rollback dengan menutup PR. Sesudah rilis yang disetujui, pemulihan memakai PR revert atau deployment lab v0.2.1 yang disetujui pemilik. Dropdown filter serta kategori granular/kustom masuk M3. Paritas inti anggaran dan utang masuk M3 dan fitur perencanaan lanjutan masuk M5.
