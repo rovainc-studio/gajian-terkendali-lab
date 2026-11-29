@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — M3.1 Native Sprint 01 · Money & Date Engine
+
+Tambahkan primitif rupiah kanonis dan tanggal bisnis yang terisolasi pada `3c3cb7c` berbasis `847eead`. Validasi membedakan saldo belum diisi dan Rp0, memeriksa mutasi atomik, menjaga agregasi eksak, serta menentukan hari bisnis dari zona IANA. Lulus 156 tes native per zona host, 56 regresi M1/M2, Chromium, checker fixture, typecheck dan build identik dengan basis. Sprint 01 siap review dan gate lanjutan tetap berlaku. Rollback melalui penutupan PR atau PR revert setelah merge yang disetujui. [API dan hasil](engineering/m3_1-native/README.md)
+
 ## 2026-11-29 — M3.1 · Usulan gate GT2 Native
 
 Ajukan gate unit terisolasi pada basis `8efc736`. Kontrak dan fixture mencakup review transfer diterima Rp0 dan satu debit aktual pada pembayaran utang dengan alokasi belum terkonfirmasi. Gate kompatibilitas, penyimpanan, migrasi dan rilis tetap berlaku. Bukti, blocker dan urutan kerja tercatat di kontrak dan matriks. Rollback melalui penutupan PR atau PR revert dokumentasi setelah persetujuan. [Usulan gate](docs/audit/M3_1_TECHNICAL_CONTRACT.md#usulan-amendemen-gate-m31) · [Matriks uji](docs/audit/M3_1_TEST_MATRIX.md)
