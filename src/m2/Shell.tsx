@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { version } from '../../package.json';
 import { summarize } from '../finance/ledger';
-import { Allocation, Dashboard, PrivacyButton, privacyMoney, TransactionTable } from './Dashboard';
+import { Allocation, AnimatedMoney, Dashboard, PrivacyButton, privacyMoney, TransactionTable } from './Dashboard';
 import { accountLabels, newDraft, readDemo } from './demo';
 import { QuickEntry } from './QuickEntry';
 import { Button, Card, Dialog, Empty, Feedback, Icon, Input, Select, Toast } from './ui';
@@ -43,8 +43,8 @@ function NavLink({ page, current, onNavigate }: { page: Page; current: Page; onN
 }
 
 const articles = [
-  { title: 'Mulai dari ringkasan', text: 'Ringkasan memakai data contoh. Saldo bebas adalah total kas dikurangi alokasi. Nilai aman dibelanjakan memakai contoh asumsi 20 hari sampai pemasukan berikutnya.' },
-  { title: 'Catat pemasukan, pengeluaran, atau transfer', text: 'Pilih Catat, jenis transaksi, nominal, rekening, dan tanggal. Transfer perlu rekening tujuan yang berbeda. Pokok transfer tetap di dalam kas, sedangkan biaya aktual dihitung sebagai pengeluaran.' },
+  { title: 'Mulai dari ringkasan', text: 'Ringkasan memakai data contoh. Total saldo rekening mencakup tabungan. Saldo bebas adalah total saldo rekening dikurangi rencana alokasi. Estimasi aman dibelanjakan memakai asumsi 20 hari sampai pemasukan berikutnya. Pemasukan dan pengeluaran mencakup seluruh transaksi di sesi demo.' },
+  { title: 'Catat pemasukan, pengeluaran, atau transfer', text: 'Pilih Catat, isi nominal, lalu pilih jenis transaksi, rekening, dan tanggal. Transfer perlu rekening tujuan yang berbeda. Pokok transfer tetap di dalam kas, sedangkan biaya aktual dihitung sebagai pengeluaran.' },
   { title: 'Penyimpanan dan draf', text: 'Transaksi demo tersimpan di sesi tab ini dan tersedia setelah muat ulang. Menutup tab mengakhiri sesi. Draf tetap tersedia saat menutup formulir, selama halaman tetap terbuka. Skenario tertunda, gagal, dan konflik tersedia di formulir untuk latihan.' },
   { title: 'Tampilan dan privasi nominal', text: 'Pilih tema di Pengaturan. Tombol mata menyembunyikan angka di tampilan demo. Data latihan tetap berada di penyimpanan sesi browser.' },
   { title: 'Diagnostik Google Sheets M1', text: 'Gunakan jalur Diagnostik M1 dengan akun Google uji dan spreadsheet dummy. Saat izin habis, hubungkan akun uji kembali dan buka file dummy dengan ID atau tautannya.' },
@@ -175,7 +175,7 @@ export function Shell() {
         <div className="page-head">
           <div><h1 ref={heading} tabIndex={-1}>{pages[page][0]}</h1>
             <p className="muted">{{
-              ringkasan: 'Gambaran kas dan alokasi dari data contoh.',
+              ringkasan: 'Seluruh transaksi dalam sesi demo.',
               transaksi: 'Pemasukan, pengeluaran, dan mutasi rekening demo.',
               rekening: 'Saldo aktual tiap rekening demo.',
               rencana: 'Contoh prioritas dana sampai gajian.',
@@ -191,58 +191,60 @@ export function Shell() {
           </div>
         </div>
 
-        {readError && financePage && <Feedback tone="error">Data demo tidak dapat dibaca. Buka sesi tab baru untuk memulai dengan data contoh.</Feedback>}
-        {!readError && page === 'ringkasan' && <Dashboard rows={rows} money={money} />}
-        {!readError && page === 'transaksi' && <Card className="document">
-          <Input label="Saring transaksi" type="search" value={query} onChange={event => setQuery(event.target.value)} />
-          <TransactionTable rows={filtered} money={money} />
-        </Card>}
-        {!readError && page === 'rekening' && <div className="account-grid">
-          {Object.entries(summarize(rows).balances).map(([account, amount]) => <Card className="metric" key={account}>
-            <h2>{accountLabels[account as keyof typeof accountLabels]}</h2><strong className="metric-value">{money(amount)}</strong>
-          </Card>)}
-        </div>}
-        {!readError && page === 'rencana' && <Allocation rows={rows} money={money} />}
-        {page === 'panduan' && <Help onTour={() => setOverlay('onboarding')} />}
-        {page === 'pengaturan' && <div className="settings-grid">
-          <Card className="document"><h2>Tampilan</h2>
-            <Select label="Tema" value={theme} onChange={event => changeTheme(event.target.value as Theme)}>
-              {Object.entries(themes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </Select>
-            {themeWarning && <Feedback tone="pending">Tema diterapkan untuk halaman ini. Preferensi belum tersimpan di browser.</Feedback>}
-          </Card>
-          <Card className="document"><h2>Tentang aplikasi</h2><p>Gajian Terkendali Lab · v{version}</p>
-            <details><summary>Lisensi &amp; Atribusi</summary>
-              <p>Google Sans Flex oleh Google LLC · SIL OFL 1.1. Solar oleh 480 Design · CC BY 4.0. React dan React DOM berlisensi MIT.</p>
-              <ul>
-                <li><a href={licenses + 'THIRD_PARTY_NOTICES.txt'}>Pemberitahuan pihak ketiga</a></li>
-                <li><a href={licenses + 'OFL.txt'}>SIL Open Font License</a></li>
-                <li><a href={licenses + 'TRADEMARKS.txt'}>Merek dagang Google Sans Flex</a></li>
-                <li><a href={licenses + 'CC-BY-4.0.txt'}>Creative Commons Attribution 4.0</a></li>
-                <li><a href={licenses + 'REACT-MIT.txt'}>Lisensi MIT React dan Scheduler</a></li>
-              </ul>
-            </details>
-          </Card>
-        </div>}
+        <div className="page-view" key={page}>
+          {readError && financePage && <Feedback tone="error">Data demo tidak dapat dibaca. Buka sesi tab baru untuk memulai dengan data contoh.</Feedback>}
+          {!readError && page === 'ringkasan' && <Dashboard rows={rows} hidden={hidden} />}
+          {!readError && page === 'transaksi' && <Card className="document">
+            <Input label="Saring transaksi" type="search" value={query} onChange={event => setQuery(event.target.value)} />
+            <TransactionTable rows={filtered} money={money} />
+          </Card>}
+          {!readError && page === 'rekening' && <div className="account-grid">
+            {Object.entries(summarize(rows).balances).map(([account, amount]) => <Card className="metric" key={account}>
+              <h2>{accountLabels[account as keyof typeof accountLabels]}</h2><strong className="metric-value"><AnimatedMoney amount={amount} hidden={hidden} /></strong>
+            </Card>)}
+          </div>}
+          {!readError && page === 'rencana' && <Allocation rows={rows} money={money} />}
+          {page === 'panduan' && <Help onTour={() => setOverlay('onboarding')} />}
+          {page === 'pengaturan' && <div className="settings-grid">
+            <Card className="document"><h2>Tampilan</h2>
+              <Select label="Tema" value={theme} onChange={event => changeTheme(event.target.value as Theme)}>
+                {Object.entries(themes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </Select>
+              {themeWarning && <Feedback tone="pending">Tema diterapkan untuk halaman ini. Preferensi belum tersimpan di browser.</Feedback>}
+            </Card>
+            <Card className="document"><h2>Tentang aplikasi</h2><p>Gajian Terkendali Lab · v{version}</p>
+              <details><summary>Lisensi &amp; Atribusi</summary>
+                <p>Google Sans Flex oleh Google LLC · SIL OFL 1.1. Solar oleh 480 Design · CC BY 4.0. React dan React DOM berlisensi MIT.</p>
+                <ul>
+                  <li><a href={licenses + 'THIRD_PARTY_NOTICES.txt'}>Pemberitahuan pihak ketiga</a></li>
+                  <li><a href={licenses + 'OFL.txt'}>SIL Open Font License</a></li>
+                  <li><a href={licenses + 'TRADEMARKS.txt'}>Merek dagang Google Sans Flex</a></li>
+                  <li><a href={licenses + 'CC-BY-4.0.txt'}>Creative Commons Attribution 4.0</a></li>
+                  <li><a href={licenses + 'REACT-MIT.txt'}>Lisensi MIT React dan Scheduler</a></li>
+                </ul>
+              </details>
+            </Card>
+          </div>}
+        </div>
       </main>
     </div>
 
     <nav className="bottom-nav" aria-label="Navigasi seluler">
       <NavLink page="ringkasan" current={page} /><NavLink page="transaksi" current={page} />
-      <Button variant="quiet" className="nav-link" onClick={openEntry}><Icon name="add-circle-bold-duotone" />Catat</Button>
+      <Button variant="quiet" className="nav-link mobile-entry" onClick={openEntry}><Icon name="add-circle-bold-duotone" />Catat</Button>
       <NavLink page="rencana" current={page} />
       <Button variant="quiet" className="nav-link" onClick={() => setOverlay('more')}>
         <Icon name={['rekening', 'panduan', 'pengaturan'].includes(page) ? 'menu-dots-bold-duotone' : 'menu-dots-broken'} />Lainnya
       </Button>
     </nav>
 
-    {overlay === 'more' && <Dialog title="Lainnya" onClose={close} drawer>
+    <Dialog title="Lainnya" onClose={close} open={overlay === 'more'} drawer>
       <nav aria-label="Menu lainnya">
         <NavLink page="rekening" current={page} onNavigate={close} /><NavLink page="panduan" current={page} onNavigate={close} />
         <NavLink page="pengaturan" current={page} onNavigate={close} />
         <a className="nav-link" href={diagnostics}><Icon name="monitor-bold-duotone" />Diagnostik M1</a>
       </nav>
-    </Dialog>}
+    </Dialog>
     <QuickEntry draft={draft} update={setDraft} onClose={close} open={overlay === 'entry'} onSaved={next => {
       setData({ rows: next, readError: false }); setDraft(newDraft); close(); setSaved(true);
     }} />

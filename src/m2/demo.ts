@@ -12,7 +12,7 @@ export const demoDate = '2026-11-29';
 export const rupiah = new Intl.NumberFormat('id-ID', {
   style: 'currency', currency: 'IDR', maximumFractionDigits: 0,
 });
-const dates = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const dates = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'UTC' });
 export const shortDate = (date: string) => dates.format(new Date(date + 'T00:00:00Z'));
 
 export type DemoRow = Transaction & { date: string; category: string; note: string };
