@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — M3.1 · Kesiapan Finance Engine
+
+Rinci rekening ber-ID stabil, saldo awal, baseline, tanggal bisnis, koreksi berjejak dan rekonsiliasi kas termasuk pinjaman serta biaya berdasarkan prinsip pemilik pada `4d95fb2`. Tambahkan fixture sintetis, pemeriksa dan matriks penerimaan. Fixture, 56 tes lab, 53 regresi M1 terpisah, typecheck, build dan regresi Chromium lulus. Cek ulang artefak dan runtime legacy masih terblokir. Implementasi menunggu review keputusan teknis, bukti dan otorisasi. Rollback lewat penutupan PR atau PR revert dokumentasi. [Kontrak](docs/audit/M3_1_TECHNICAL_CONTRACT.md) · [Hasil verifikasi](docs/audit/M3_1_TEST_MATRIX.md)
+
 ## 2026-11-29 — M3.0 · Audit legacy dan persiapan Core Finance
 
 Catat status paritas F01–F16, sisa audit M0, gap engine M1, keputusan pemilik K01–K09 dan kriteria penerimaan M3.1–M3.6 berdasarkan v0.2.2 (merge PR #13, `a5de127`). Sintaks scaffold legacy diperiksa. Source, template dan manifest absen sehingga hash belum dapat dicocokkan ulang, fixture legacy belum dapat dijalankan ulang, dan validasi runtime masih terbuka. Review mencakup dokumentasi dan kontrak usulan. Rollback lewat penutupan PR atau PR revert dokumentasi. [Audit dan kriteria penerimaan](docs/audit/M3_0_CORE_FINANCE.md)

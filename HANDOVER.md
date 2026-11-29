@@ -47,5 +47,10 @@ Implementasi `69e8129` pada cabang `fix/v0.2.2-usability-safari` berbasis merge 
 
 PR #13 di-merge pada `a5de127`. Checklist iPhone dan regresi Google live penuh tetap terbuka; status deployment v0.2.2 belum diverifikasi di M3.0. Sebelum merge, rollback dengan menutup PR. Sesudah rilis yang disetujui, pemulihan memakai PR revert atau deployment lab v0.2.1 yang disetujui pemilik. Dropdown filter serta kategori granular/kustom masuk M3. Paritas inti anggaran dan utang masuk M3 dan fitur perencanaan lanjutan masuk M5.
 
-## K01–K09 owner review
-All 42 checklist principles approved. See [canonical approved principles](docs/audit/APPROVED_FINANCE_CONTRACTS.md). Technical gates and legacy artifacts/runtime validation remain open; no implementation/schema/migration approval. Next: recover sanitized artifacts and verify relevant baseline before M3.1.
+## M3.1 — Kesiapan Finance Engine
+
+Pemilik telah menyetujui 42 prinsip K01–K09. Branch `docs/m3-1-finance-engine-readiness` berbasis `main` `4d95fb2`. Paket siap ditinjau dan berisi usulan teknis rekening, baseline, saldo awal, tanggal bisnis, koreksi dan persamaan kas, serta fixture sintetis dan matriks regresi. [Prinsip disetujui](docs/audit/APPROVED_FINANCE_CONTRACTS.md) · [Kontrak M3.1](docs/audit/M3_1_TECHNICAL_CONTRACT.md) · [Matriks dan bukti](docs/audit/M3_1_TEST_MATRIX.md)
+
+Verifikasi lokal lulus untuk fixture (3 ledger, 7 checkpoint dalam dua urutan, 23 kasus uang, 11 tanggal), 56 tes lab, 53 regresi M1 terpisah, typecheck, build dan 18 kombinasi viewport/tema Chromium. Scaffold M0 lulus cek sintaks. Source, template dan manifest legacy belum ditemukan dalam workspace dan cabang repo yang diperiksa, sehingga hash, replay legacy dan runtime dummy belum terverifikasi. Tidak ada klaim paritas. Gate implementasi menunggu bukti tersebut, review D31-01–D31-05 dan otorisasi implementasi.
+
+Safari date field pada iPhone fisik dan animated sun/moon quick theme toggle tetap backlog. Sebelum merge, rollback dengan menutup PR. Setelah merge yang disetujui, gunakan PR revert dokumentasi. Pesan merge aktual memakai `[CF-Pages-Skip]`. [Checklist iPhone](docs/V0_2_2_VERIFIKASI.md#checklist-safari-di-iphone-fisik) · [Wishlist](docs/WISHLIST.md)
