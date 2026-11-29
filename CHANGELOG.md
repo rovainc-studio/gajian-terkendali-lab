@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — M3.1 · Kesiapan Finance Engine
+
+Rinci rekening ber-ID stabil, saldo awal, baseline, tanggal bisnis, koreksi berjejak dan rekonsiliasi kas berdasarkan prinsip pemilik pada `4d95fb2`. Revisi PR #16 membatasi 50 rekening aktif, memisahkan uji kapasitas arsip, dan menambah pilihan transfer aktual, sesuaikan saldo atau sembunyikan rekening. **Sesuaikan saldo** memakai satu alur untuk saldo awal dan berjalan. Kebijakan transfer diterima Rp0 dan alokasi pembayaran utang yang belum diketahui tetap terbuka. Fixture, 56 tes lab, 53 regresi M1 terpisah, typecheck, build dan regresi Chromium lulus. Gate artefak dan runtime legacy serta otorisasi implementasi tetap terbuka. Rollback lewat penutupan PR atau PR revert dokumentasi. [Review pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/16#issuecomment-7254966539) · [Kontrak](docs/audit/M3_1_TECHNICAL_CONTRACT.md) · [Hasil verifikasi](docs/audit/M3_1_TEST_MATRIX.md)
+
 ## 2026-11-29 — M3.0 · Audit legacy dan persiapan Core Finance
 
 Catat status paritas F01–F16, sisa audit M0, gap engine M1, keputusan pemilik K01–K09 dan kriteria penerimaan M3.1–M3.6 berdasarkan v0.2.2 (merge PR #13, `a5de127`). Sintaks scaffold legacy diperiksa. Source, template dan manifest absen sehingga hash belum dapat dicocokkan ulang, fixture legacy belum dapat dijalankan ulang, dan validasi runtime masih terbuka. Review mencakup dokumentasi dan kontrak usulan. Rollback lewat penutupan PR atau PR revert dokumentasi. [Audit dan kriteria penerimaan](docs/audit/M3_0_CORE_FINANCE.md)
