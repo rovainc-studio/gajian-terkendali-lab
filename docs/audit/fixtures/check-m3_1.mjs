@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const fixture = JSON.parse(readFileSync(new URL('./m3_1.json', import.meta.url), 'utf8'));
-assert.equal(fixture.version, 1);
+assert.equal(fixture.version, 2);
 assert.equal(fixture.currency, 'IDR');
 assert.equal(fixture.source, 'synthetic');
 const maximum = BigInt(Number.MAX_SAFE_INTEGER);
@@ -122,7 +122,8 @@ function project(ledger, checkpoint) {
       }
       case 'transfer': {
         const sent = amount(event, 'sent', 'principal');
-        const received = 'received' in event ? amount(event, 'received') : sent;
+        // POLICY-TRANSFER-ZERO is outside the decided posting examples.
+        const received = 'received' in event ? amount(event, 'received', 'principal') : sent;
         const cost = amount(event, 'fee');
         assert(received <= sent && event.account !== event.destination, event.id);
         post(event.account, -sent - cost);
@@ -204,7 +205,113 @@ function uniqueIds(items) {
   assert.equal(new Set(items.map(item => item.id)).size, items.length);
 }
 
-uniqueIds([...fixture.ledgers, ...fixture.money, ...fixture.dates]);
+function capacityResult(test) {
+  const ids = (prefix, count) => Array.from({ length: count }, (_, index) => prefix + index);
+  const active = new Set([...ids('visible-', test.visible), ...ids('hidden-', test.hidden)]);
+  const archived = new Set(ids('archive-', test.archived));
+  const history = new Map([...archived].map(id => [id, 'history-' + id]));
+  const activeLimit = 50;
+  let result;
+  switch (test.action) {
+    case 'read':
+      result = active.size > activeLimit ? 'active_limit_review' : 'read';
+      break;
+    case 'restore': {
+      const originalId = archived.values().next().value;
+      assert(originalId, test.id);
+      if (active.size >= activeLimit) {
+        result = 'active_limit';
+        break;
+      }
+      active.add(originalId);
+      archived.delete(originalId);
+      assert.equal(history.get(originalId), 'history-' + originalId, test.id);
+      result = 'restored';
+      break;
+    }
+    case 'archive_zero_then_add':
+    case 'add': {
+      if (test.action === 'archive_zero_then_add') {
+        const previousActiveId = active.values().next().value;
+        assert(previousActiveId, test.id);
+        active.delete(previousActiveId);
+        archived.add(previousActiveId);
+      }
+      if (active.size >= activeLimit) {
+        result = 'active_limit';
+        break;
+      }
+      active.add('new-account');
+      result = 'added';
+      break;
+    }
+    default:
+      assert.fail('Unknown capacity case ' + test.action);
+  }
+  const knownIds = new Set([...active, ...archived]);
+  assert.equal(knownIds.size, active.size + archived.size, test.id);
+  assert([...history].every(([id, ref]) => knownIds.has(id) && ref === 'history-' + id), test.id);
+  return { result, active: active.size, archived: archived.size, historyRefs: history.size };
+}
+
+function archiveResult(test) {
+  assert(validDate(test.balanceDate) && validDate(test.archiveDate), test.id);
+  const dayBefore = new Date(test.archiveDate + 'T00:00:00Z');
+  dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+  let recorded = test.recorded === null ? null : amount(test, 'recorded', 'opening');
+  let other = amount(test, 'other', 'opening');
+  let posts = 0;
+  if (test.action === 'transfer') {
+    assert.notEqual(recorded, null, test.id);
+    const sent = amount(test, 'sent', 'principal');
+    const received = amount(test, 'received', 'principal');
+    assert(received <= sent, test.id);
+    recorded -= sent + amount(test, 'fee');
+    other += received;
+    posts = 1;
+  } else if (test.action === 'adjust') {
+    assert.notEqual(recorded, null, test.id);
+    assert(test.reason.trim(), test.id);
+    const observed = amount(test, 'observed', 'opening');
+    posts = Number(recorded !== observed);
+    recorded = observed;
+  } else {
+    assert(['request_archive', 'hide', 'confirm_archive'].includes(test.action), test.id);
+  }
+  const archiveEligible = recorded === 0n && test.balanceDate === dayBefore.toISOString().slice(0, 10);
+  return {
+    archiveEligible,
+    active: !(test.action === 'confirm_archive' && archiveEligible),
+    hidden: test.action === 'hide',
+    recorded: recorded === null ? null : String(recorded),
+    other: String(other),
+    cash: recorded === null ? null : String(recorded + other),
+    posts,
+    debtRef: test.debtRef,
+    ...('knownDebtRemaining' in test ? { knownDebtRemaining: String(amount(test, 'knownDebtRemaining')) } : {}),
+  };
+}
+
+function adjustmentResult(test) {
+  const openingContext = test.context === 'opening';
+  assert(openingContext || test.context === 'running', test.id);
+  const opening = amount(test, 'opening', 'opening');
+  const recorded = amount(test, 'recorded', 'opening');
+  const observed = amount(test, 'observed', 'opening');
+  const current = 'currentRecorded' in test ? amount(test, 'currentRecorded', 'opening') : recorded;
+  const before = { opening: String(opening), cash: String(current), openingRevisions: 0, adjustmentPosts: 0 };
+  if (openingContext && test.history !== 'none') return { ...before, result: 'review_context', previewDelta: null };
+  const previewDelta = String(observed - (openingContext ? opening : recorded));
+  if (test.action === 'cancel') return { ...before, result: 'cancelled', previewDelta };
+  assert.equal(test.action, 'save', test.id);
+  if (test.previewVersion !== test.currentVersion) return { ...before, result: 'refresh_preview', previewDelta };
+  if (previewDelta === '0') return { ...before, result: 'already_matches', previewDelta };
+  return openingContext
+    ? { ...before, result: 'opening_revised', previewDelta, opening: String(observed), cash: String(observed), openingRevisions: 1 }
+    : { ...before, result: 'balance_adjusted', previewDelta, cash: String(observed), adjustmentPosts: 1 };
+}
+
+uniqueIds([...fixture.ledgers, ...fixture.money, ...fixture.dates, ...fixture.capacity, ...fixture.archive, ...fixture.adjustments, ...fixture.openPolicies]);
 let checkpoints = 0;
 for (const ledger of fixture.ledgers) {
   assert(validDate(ledger.baseline) && validDate(ledger.today) && ledger.baseline <= ledger.today, ledger.id);
@@ -229,4 +336,23 @@ for (const ledger of fixture.ledgers) {
 }
 for (const test of fixture.money) assert.equal(moneyResult(test), test.expected, test.id);
 for (const test of fixture.dates) assert.equal(dateResult(test), test.expected, test.id);
+for (const test of fixture.capacity) assert.deepEqual(capacityResult(test), test.expected, test.id);
+for (const test of fixture.archive) assert.deepEqual(archiveResult(test), test.expected, test.id);
+for (const test of fixture.adjustments) assert.deepEqual(adjustmentResult(test), test.expected, test.id);
 console.log(`M3.1 fixtures: ${fixture.ledgers.length} ledgers, ${checkpoints} checkpoints x 2 orders, ${fixture.money.length} money cases, ${fixture.dates.length} date cases passed.`);
+
+// Pending policies have no posting oracle. Only verify that the unresolved inputs are preserved.
+const [transferZero, unknownSplit] = fixture.openPolicies;
+assert.equal(fixture.openPolicies.length, 2);
+assert.equal(transferZero.id, 'POLICY-TRANSFER-ZERO');
+assert.equal(transferZero.input.received, '0');
+assert.equal(parse('principal', transferZero.input.sent), transferZero.input.sent);
+assert.equal(unknownSplit.id, 'POLICY-UNKNOWN-DEBT-SPLIT');
+assert.deepEqual(Object.keys(unknownSplit.input).sort(), ['debtRef', 'observedDebit']);
+assert.equal(parse('principal', unknownSplit.input.observedDebit), unknownSplit.input.observedDebit);
+assert(unknownSplit.input.debtRef);
+for (const test of fixture.openPolicies) {
+  assert.equal(test.status, 'decision_required', test.id);
+  assert.deepEqual(test.expected, { posting: null, classification: null }, test.id);
+}
+console.log(`M3.1 review fixtures: ${fixture.capacity.length} capacity, ${fixture.archive.length} archival and ${fixture.adjustments.length} balance adjustment cases passed. ${fixture.openPolicies.length} policy inputs remain undecided.`);

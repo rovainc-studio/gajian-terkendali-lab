@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "currency": "IDR",
   "source": "synthetic",
   "maxIdr": "9007199254740991",
@@ -89,6 +89,55 @@
         }}
       ]
     }
+  ],
+  "capacity": [
+    {"id": "ACTIVE-ADD-50", "visible": 48, "hidden": 1, "archived": 50, "action": "add", "expected": {"result": "added", "active": 50, "archived": 50, "historyRefs": 50}},
+    {"id": "ACTIVE-ADD-51", "visible": 49, "hidden": 1, "archived": 0, "action": "add", "expected": {"result": "active_limit", "active": 50, "archived": 0, "historyRefs": 0}},
+    {"id": "ACTIVE-RESTORE-50", "visible": 49, "hidden": 0, "archived": 50, "action": "restore", "expected": {"result": "restored", "active": 50, "archived": 49, "historyRefs": 50}},
+    {"id": "ACTIVE-RESTORE-51", "visible": 49, "hidden": 1, "archived": 50, "action": "restore", "expected": {"result": "active_limit", "active": 50, "archived": 50, "historyRefs": 50}},
+    {"id": "ACTIVE-ARCHIVE-THEN-ADD", "visible": 49, "hidden": 1, "archived": 50, "action": "archive_zero_then_add", "expected": {"result": "added", "active": 50, "archived": 51, "historyRefs": 50}},
+    {"id": "ACTIVE-SOURCE-OVER-LIMIT", "visible": 50, "hidden": 1, "archived": 50, "action": "read", "expected": {"result": "active_limit_review", "active": 51, "archived": 50, "historyRefs": 50}},
+    {"id": "ARCHIVE-VOLUME-0", "visible": 1, "hidden": 1, "archived": 0, "action": "read", "expected": {"result": "read", "active": 2, "archived": 0, "historyRefs": 0}},
+    {"id": "ARCHIVE-VOLUME-50", "visible": 1, "hidden": 1, "archived": 50, "action": "read", "expected": {"result": "read", "active": 2, "archived": 50, "historyRefs": 50}},
+    {"id": "ARCHIVE-VOLUME-1000", "visible": 1, "hidden": 1, "archived": 1000, "action": "read", "expected": {"result": "read", "active": 2, "archived": 1000, "historyRefs": 1000}}
+  ],
+  "archive": [
+    {"id": "ARCHIVE-ASK-POSITIVE", "action": "request_archive", "recorded": "12500", "other": "40000", "debtRef": "debt-linked", "balanceDate": "2024-03-02", "archiveDate": "2024-03-03",
+      "expected": {"archiveEligible": false, "active": true, "hidden": false, "recorded": "12500", "other": "40000", "cash": "52500", "posts": 0, "debtRef": "debt-linked"}},
+    {"id": "ARCHIVE-HIDE-NEGATIVE", "action": "hide", "recorded": "-12000", "other": "40000", "debtRef": "debt-linked", "knownDebtRemaining": "42000", "balanceDate": "2024-03-02", "archiveDate": "2024-03-03",
+      "expected": {"archiveEligible": false, "active": true, "hidden": true, "recorded": "-12000", "other": "40000", "cash": "28000", "posts": 0, "debtRef": "debt-linked", "knownDebtRemaining": "42000"}},
+    {"id": "ARCHIVE-ACTUAL-TRANSFER", "action": "transfer", "recorded": "12500", "other": "40000", "debtRef": "debt-linked", "balanceDate": "2024-03-02", "archiveDate": "2024-03-03", "sent": "12400", "received": "12400", "fee": "100",
+      "expected": {"archiveEligible": true, "active": true, "hidden": false, "recorded": "0", "other": "52400", "cash": "52400", "posts": 1, "debtRef": "debt-linked"}},
+    {"id": "ARCHIVE-TRANSFER-RESIDUAL", "action": "transfer", "recorded": "12500", "other": "40000", "debtRef": "debt-linked", "balanceDate": "2024-03-02", "archiveDate": "2024-03-03", "sent": "12399", "received": "12399", "fee": "100",
+      "expected": {"archiveEligible": false, "active": true, "hidden": false, "recorded": "1", "other": "52399", "cash": "52400", "posts": 1, "debtRef": "debt-linked"}},
+    {"id": "ARCHIVE-OBSERVED-ZERO", "action": "adjust", "recorded": "12500", "other": "40000", "debtRef": "debt-linked", "balanceDate": "2024-03-02", "archiveDate": "2024-03-03", "observed": "0", "reason": "Saldo aktual sudah Rp0",
+      "expected": {"archiveEligible": true, "active": true, "hidden": false, "recorded": "0", "other": "40000", "cash": "40000", "posts": 1, "debtRef": "debt-linked"}},
+    {"id": "ARCHIVE-UNKNOWN-BALANCE", "action": "request_archive", "recorded": null, "other": "40000", "debtRef": "debt-linked", "balanceDate": "2024-03-02", "archiveDate": "2024-03-03",
+      "expected": {"archiveEligible": false, "active": true, "hidden": false, "recorded": null, "other": "40000", "cash": null, "posts": 0, "debtRef": "debt-linked"}},
+    {"id": "ARCHIVE-ZERO-SAME-DAY", "action": "confirm_archive", "recorded": "0", "other": "40000", "debtRef": "debt-linked", "balanceDate": "2024-03-02", "archiveDate": "2024-03-02",
+      "expected": {"archiveEligible": false, "active": true, "hidden": false, "recorded": "0", "other": "40000", "cash": "40000", "posts": 0, "debtRef": "debt-linked"}},
+    {"id": "ARCHIVE-CONFIRM-ZERO", "action": "confirm_archive", "recorded": "0", "other": "40000", "debtRef": "debt-linked", "balanceDate": "2024-03-02", "archiveDate": "2024-03-03",
+      "expected": {"archiveEligible": true, "active": false, "hidden": false, "recorded": "0", "other": "40000", "cash": "40000", "posts": 0, "debtRef": "debt-linked"}}
+  ],
+  "adjustments": [
+    {"id": "ADJUST-OPENING", "context": "opening", "history": "none", "opening": "10000", "recorded": "10000", "observed": "10500", "previewVersion": 1, "currentVersion": 1, "action": "save",
+      "expected": {"result": "opening_revised", "previewDelta": "500", "opening": "10500", "cash": "10500", "openingRevisions": 1, "adjustmentPosts": 0}},
+    {"id": "ADJUST-OPENING-LOCKED", "context": "opening", "history": "cancelled", "opening": "10000", "recorded": "10000", "observed": "10500", "previewVersion": 2, "currentVersion": 2, "action": "save",
+      "expected": {"result": "review_context", "previewDelta": null, "opening": "10000", "cash": "10000", "openingRevisions": 0, "adjustmentPosts": 0}},
+    {"id": "ADJUST-DATED", "context": "running", "history": "cancelled", "opening": "10000", "recorded": "10000", "observed": "10500", "previewVersion": 2, "currentVersion": 2, "action": "save",
+      "expected": {"result": "balance_adjusted", "previewDelta": "500", "opening": "10000", "cash": "10500", "openingRevisions": 0, "adjustmentPosts": 1}},
+    {"id": "ADJUST-NO-DIFFERENCE", "context": "running", "history": "posted", "opening": "10000", "recorded": "-8500", "observed": "-8500", "previewVersion": 3, "currentVersion": 3, "action": "save",
+      "expected": {"result": "already_matches", "previewDelta": "0", "opening": "10000", "cash": "-8500", "openingRevisions": 0, "adjustmentPosts": 0}},
+    {"id": "ADJUST-STALE", "context": "running", "history": "posted", "opening": "10000", "recorded": "12000", "currentRecorded": "12500", "observed": "11000", "previewVersion": 4, "currentVersion": 5, "action": "save",
+      "expected": {"result": "refresh_preview", "previewDelta": "-1000", "opening": "10000", "cash": "12500", "openingRevisions": 0, "adjustmentPosts": 0}},
+    {"id": "ADJUST-CANCEL", "context": "running", "history": "posted", "opening": "10000", "recorded": "12000", "observed": "11000", "previewVersion": 4, "currentVersion": 4, "action": "cancel",
+      "expected": {"result": "cancelled", "previewDelta": "-1000", "opening": "10000", "cash": "12000", "openingRevisions": 0, "adjustmentPosts": 0}}
+  ],
+  "openPolicies": [
+    {"id": "POLICY-TRANSFER-ZERO", "status": "decision_required", "input": {"sent": "100000", "received": "0", "additionalFee": "0"},
+      "expected": {"posting": null, "classification": null}},
+    {"id": "POLICY-UNKNOWN-DEBT-SPLIT", "status": "decision_required", "input": {"observedDebit": "22000", "debtRef": "debt-linked"},
+      "expected": {"posting": null, "classification": null}}
   ],
   "money": [
     {"id": "MONEY-01", "operation": "parse", "field": "opening", "input": "-25", "expected": "-25"},
