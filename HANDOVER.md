@@ -46,3 +46,6 @@ Typecheck, build, 56 tes, 53 regresi M1 terpisah, 18 kombinasi viewport-tema dan
 Implementasi `69e8129` pada cabang `fix/v0.2.2-usability-safari` berbasis merge PR #12 (`1893a43`). Catat memakai `CurrencyInput` untuk nominal dan biaya aktual, dengan pemisah ribuan saat mengetik dan nilai digit di draf. Lebar tanggal native dibatasi oleh kolom dan sheet menggulir ke kontrol fokus ketika visual viewport menyusut. Bukti otomatis, batas Safari, dan checklist iPhone ada di [verifikasi v0.2.2](docs/V0_2_2_VERIFIKASI.md).
 
 PR #13 di-merge pada `a5de127`. Checklist iPhone dan regresi Google live penuh tetap terbuka; status deployment v0.2.2 belum diverifikasi di M3.0. Sebelum merge, rollback dengan menutup PR. Sesudah rilis yang disetujui, pemulihan memakai PR revert atau deployment lab v0.2.1 yang disetujui pemilik. Dropdown filter serta kategori granular/kustom masuk M3. Paritas inti anggaran dan utang masuk M3 dan fitur perencanaan lanjutan masuk M5.
+
+## K01–K09 owner review
+All 42 checklist principles approved. See [canonical approved principles](docs/audit/APPROVED_FINANCE_CONTRACTS.md). Technical gates and legacy artifacts/runtime validation remain open; no implementation/schema/migration approval. Next: recover sanitized artifacts and verify relevant baseline before M3.1.
