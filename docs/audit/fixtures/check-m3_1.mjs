@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const fixture = JSON.parse(readFileSync(new URL('./m3_1.json', import.meta.url), 'utf8'));
-assert.equal(fixture.version, 2);
+assert.equal(fixture.version, 3);
 assert.equal(fixture.currency, 'IDR');
 assert.equal(fixture.source, 'synthetic');
 const maximum = BigInt(Number.MAX_SAFE_INTEGER);
@@ -29,6 +29,11 @@ function moneyResult(test) {
       });
       const value = sum(terms);
       return inRange(value) ? String(value) : 'overflow';
+    }
+    case 'debit': {
+      const delta = -(amount(test, 'principal', 'principal') + amount(test, 'fee'));
+      const ending = amount(test, 'opening', 'opening') + delta;
+      return inRange(delta) && inRange(ending) ? String(ending) : 'overflow';
     }
     case 'round': {
       const numerator = BigInt(test.numerator);
@@ -122,7 +127,6 @@ function project(ledger, checkpoint) {
       }
       case 'transfer': {
         const sent = amount(event, 'sent', 'principal');
-        // POLICY-TRANSFER-ZERO is outside the decided posting examples.
         const received = 'received' in event ? amount(event, 'received', 'principal') : sent;
         const cost = amount(event, 'fee');
         assert(received <= sent && event.account !== event.destination, event.id);
@@ -311,7 +315,85 @@ function adjustmentResult(test) {
     : { ...before, result: 'balance_adjusted', previewDelta, cash: String(observed), adjustmentPosts: 1 };
 }
 
-uniqueIds([...fixture.ledgers, ...fixture.money, ...fixture.dates, ...fixture.capacity, ...fixture.archive, ...fixture.adjustments, ...fixture.openPolicies]);
+function transferPolicyResult(opening, test) {
+  const sourceOpening = amount(opening, 'account', 'opening');
+  const targetOpening = amount(opening, 'destination', 'opening');
+  const sent = amount(test.input, 'sent', 'principal');
+  const additionalFee = amount(test.input, 'additionalFee');
+  const received = 'received' in test.input ? amount(test.input, 'received') : sent;
+  assert(received <= sent, test.id);
+
+  if (received === 0n) {
+    const hasDebit = 'observedDebit' in test.input;
+    const debit = hasDebit ? amount(test.input, 'observedDebit') : null;
+    const source = debit === null ? null : String(sourceOpening - debit);
+    const cash = debit === null ? null : String(sourceOpening + targetOpening - debit);
+    if (source !== null) assert.equal(String(BigInt(source) + targetOpening), cash, test.id);
+    return {
+      status: 'needs_review', source, destination: String(targetOpening), cash,
+      unclassifiedDebit: debit === null ? null : String(debit),
+      confirmedFee: null, count: debit !== null && debit > 0n ? 1 : 0,
+    };
+  }
+
+  const source = sourceOpening - sent - additionalFee;
+  const destination = targetOpening + received;
+  const expense = sent - received + additionalFee;
+  const cash = sourceOpening + targetOpening - expense;
+  assert.equal(source + destination, cash, test.id);
+  return {
+    status: 'posted', source: String(source), destination: String(destination), cash: String(cash),
+    unclassifiedDebit: '0', confirmedFee: String(expense), count: 1,
+  };
+}
+
+function checkRepaymentPolicy(test) {
+  const { payment } = test;
+  assert(payment.id && payment.debtRef && payment.account && validDate(payment.date), test.id);
+  const opening = amount(test, 'opening', 'opening');
+  const debit = amount(payment, 'observedDebit', 'principal');
+  const cash = opening - debit;
+  const fields = ['principal', 'interest', 'admin', 'penalty'];
+  const operations = new Map();
+  let activeAllocation;
+
+  const projection = () => {
+    const principal = activeAllocation ? BigInt(activeAllocation.principal) : 0n;
+    const fee = activeAllocation ? sum(fields.slice(1).map(field => BigInt(activeAllocation[field]))) : 0n;
+    const unclassifiedDebit = activeAllocation ? 0n : debit;
+    assert.equal(opening - unclassifiedDebit - principal - fee, cash, test.id);
+    return {
+      allocation: activeAllocation ? 'confirmed' : 'unconfirmed', cash: String(cash),
+      unclassifiedDebit: String(unclassifiedDebit), confirmedPrincipal: activeAllocation ? String(principal) : null,
+      confirmedFee: activeAllocation ? String(fee) : null, count: 1,
+    };
+  };
+
+  const reconcile = input => {
+    const previous = operations.get(input.operationId);
+    if (previous) {
+      return Object.keys({ ...previous, ...input }).every(key => previous[key] === input[key]) ? 'replayed' : 'conflict';
+    }
+    if (input.paymentId !== payment.id || input.debtRef !== payment.debtRef) return 'invalid_reference';
+    if (input.version !== operations.size || input.replaces !== activeAllocation?.operationId) return 'refresh_preview';
+    if (fields.some(field => input[field] === undefined || parse('fee', input[field]) !== input[field])
+      || sum(fields.map(field => BigInt(input[field]))) !== debit) return 'invalid_allocation';
+    activeAllocation = input;
+    operations.set(input.operationId, input);
+    return 'confirmed';
+  };
+
+  assert.deepEqual(projection(), test.expected, test.id);
+  for (const attempt of test.attempts) {
+    const result = reconcile(attempt.input);
+    assert.deepEqual({ result, ...projection() }, attempt.expected, attempt.id);
+  }
+}
+
+uniqueIds([
+  ...fixture.ledgers, ...fixture.money, ...fixture.dates, ...fixture.capacity, ...fixture.archive, ...fixture.adjustments,
+  ...fixture.transferPolicy.cases, fixture.repaymentPolicy, ...fixture.repaymentPolicy.attempts,
+]);
 let checkpoints = 0;
 for (const ledger of fixture.ledgers) {
   assert(validDate(ledger.baseline) && validDate(ledger.today) && ledger.baseline <= ledger.today, ledger.id);
@@ -330,7 +412,8 @@ for (const ledger of fixture.ledgers) {
   for (const checkpoint of ledger.checkpoints) {
     const label = ledger.id + '/' + checkpoint.id;
     assert.deepEqual(project(ledger, checkpoint), checkpoint.expected, label);
-    assert.deepEqual(project({ ...ledger, events: [...ledger.events].reverse() }, checkpoint), checkpoint.expected, label + ' reversed');
+    const reversed = { ...ledger, accounts: [...ledger.accounts].reverse(), events: [...ledger.events].reverse() };
+    assert.deepEqual(project(reversed, checkpoint), checkpoint.expected, label + ' reversed');
     checkpoints++;
   }
 }
@@ -341,18 +424,10 @@ for (const test of fixture.archive) assert.deepEqual(archiveResult(test), test.e
 for (const test of fixture.adjustments) assert.deepEqual(adjustmentResult(test), test.expected, test.id);
 console.log(`M3.1 fixtures: ${fixture.ledgers.length} ledgers, ${checkpoints} checkpoints x 2 orders, ${fixture.money.length} money cases, ${fixture.dates.length} date cases passed.`);
 
-// Pending policies have no posting oracle. Only verify that the unresolved inputs are preserved.
-const [transferZero, unknownSplit] = fixture.openPolicies;
-assert.equal(fixture.openPolicies.length, 2);
-assert.equal(transferZero.id, 'POLICY-TRANSFER-ZERO');
-assert.equal(transferZero.input.received, '0');
-assert.equal(parse('principal', transferZero.input.sent), transferZero.input.sent);
-assert.equal(unknownSplit.id, 'POLICY-UNKNOWN-DEBT-SPLIT');
-assert.deepEqual(Object.keys(unknownSplit.input).sort(), ['debtRef', 'observedDebit']);
-assert.equal(parse('principal', unknownSplit.input.observedDebit), unknownSplit.input.observedDebit);
-assert(unknownSplit.input.debtRef);
-for (const test of fixture.openPolicies) {
-  assert.equal(test.status, 'decision_required', test.id);
-  assert.deepEqual(test.expected, { posting: null, classification: null }, test.id);
+console.log(`M3.1 review fixtures: ${fixture.capacity.length} capacity, ${fixture.archive.length} archival and ${fixture.adjustments.length} balance adjustment cases passed.`);
+
+for (const test of fixture.transferPolicy.cases) {
+  assert.deepEqual(transferPolicyResult(fixture.transferPolicy.opening, test), test.expected, test.id);
 }
-console.log(`M3.1 review fixtures: ${fixture.capacity.length} capacity, ${fixture.archive.length} archival and ${fixture.adjustments.length} balance adjustment cases passed. ${fixture.openPolicies.length} policy inputs remain undecided.`);
+checkRepaymentPolicy(fixture.repaymentPolicy);
+console.log(`M3.1 policy fixtures: ${fixture.transferPolicy.cases.length} transfer cases, 1 unallocated repayment and ${fixture.repaymentPolicy.attempts.length} allocation attempts passed.`);
