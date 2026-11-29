@@ -1,7 +1,7 @@
 ID,Milestone,Status,Acceptance evidence,Blocker,Next action
 M0,Foundation,Dokumen disetujui; validasi terbuka,PR3 merged ea072be; 8 baseline dan 4 observasi lokal sebelumnya; identitas template dikonfirmasi; skema XLSX statis; prinsip D02 disetujui,Runtime Google belum diuji; artefak sumber absen; review scaffold dan detail aturan historis terbuka,Validasi runtime dengan workbook dummy dan tinjau artefak serta scaffold regresi
 M1,Technical proof,Gate POC diterima,PR6 merged e659007; PR4 dan PR5 deploy; bukti M1 dan batas tercatat,Regresi silang URL dan raw row; detail log manual; validasi skala dan kebijakan sebelum rilis,Pertahankan POC dan backlog regresi sebelum migrasi atau rilis
-M2,Design system,Visual direction disetujui; IA dalam diskusi,Sage & Ink / Calm Financial Confidence disetujui pemilik 29 November 2026; Ledger tetap acuan layout,Token detail dan kontras; IA; wireframe; font; persetujuan implementasi,Review navigasi dan hierarki dashboard lalu prototype dummy
+M2,Design system,Spesifikasi kerja siap; implementasi belum dimulai,Sage & Ink dan Solar disetujui; dashboard IA feedback dan gate M2 dicatat,Kontras dan visual QC; versi serta lisensi aset; uji prototype; izin implementasi,Setelah izin jalankan satu tugas Codex untuk shell dummy dan feedback; review PR sebelum merge
 M3,Core migration,Not started,,Legacy regression audit pending,Map data schema and test cases
 M4,Financial intelligence,Not started,,Formula rules pending,Specify safe-to-spend and income mapping
 M5,Planning and advanced,Not started,,Dependencies on core,Refine backlog
