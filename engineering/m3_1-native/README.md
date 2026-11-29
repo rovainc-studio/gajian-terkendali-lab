@@ -77,3 +77,53 @@ Commit implementasi `3c3cb7c` memakai `main` `847eead` (merge PR #17). Verifikas
 | `npm run build` dan `diff -qr` terhadap `dist` dari build `847eead` dengan dependensi yang sama | Lulus. Vite memproses 30 modul dan kedua direktori `dist` identik byte demi byte. |
 
 Cakupan verifikasi ini adalah primitif uang dan tanggal serta regresi lab lokal. Cek saldo per rekening dan per hari pada snapshot, klasifikasi transfer, serta posting lintas rekening memerlukan tahap Account dan Ledger. Cakupan tanggal hanya memberi status kalender. Replay GT1.x, presisi serta tipe sel pada Sheets/Apps Script, kapasitas arsip runtime, Google live dan Safari iPhone fisik tetap membutuhkan bukti terpisah. Gate integrasi, penyimpanan, migrasi, kompatibilitas legacy dan rilis tetap berlaku. [Matriks penerimaan](../../docs/audit/M3_1_TEST_MATRIX.md)
+
+## Sprint 02 — Account & Baseline Engine
+
+Implementasi `78151d0` berbasis `main` `7682445` (merge PR #18). Modul memakai input sintetis dan hasil bertipe `{ ok: true, value }` atau `{ ok: false, error: { code, field, accountId? } }`. Snapshot dan hasil dilaporkan secara deterministik untuk urutan fisik berbeda. [Otorisasi pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/18#issuecomment-7255484234)
+
+### Registry rekening
+
+Impor dari `account-registry.ts`. Pemasok ID memberikan token unik dan permanen. Engine menerima huruf ASCII, digit, titik, garis bawah, serta tanda hubung, dengan huruf atau digit di awal. Engine membandingkan ID persis seperti disimpan. Label yang ditulis dipangkas di ujung dan menjaga kapitalisasi serta bentuk Unicode untuk tampilan. Perbandingan label memakai trim, NFC dan huruf kecil dengan locale `id-ID`, termasuk terhadap arsip. Tipe `operational` atau `savings` melekat pada ID.
+
+| Fungsi | Kontrak |
+| --- | --- |
+| `readAccountRegistry(accounts, asOf)` | Memvalidasi snapshot dan mengembalikan semua ID dengan status `not_open`, `active`, `hidden`, atau `archived` pada tanggal efektif. Urutan tampilan memakai `order` lalu ID. Snapshot di atas 50 aktif tetap terbaca dengan `capacity: 'active_limit_review'`. |
+| `openAccount(accounts, { id, label, type, openedOn }, today)` | Membuka rekening aktif pada `openedOn` dengan ID dari pemanggil. Setelah aktivasi baseline, gunakan `openAccountAfterBaseline` untuk menulis fakta saldo awal. |
+| `renameAccount(accounts, id, label, today)` dan `reorderAccounts(accounts, ids, today)` | Mengubah label atau urutan seluruh ID dan menjaga kaitan saldo serta histori. `ids` adalah urutan tampilan yang diinginkan. |
+| `setAccountVisibility(accounts, { accountId, hidden, effectiveOn, today })` | Mengubah visibilitas. Status tersembunyi tetap aktif untuk kapasitas dan proyeksi sesuai tipe. |
+| `assessArchive(accounts, { accountId, effectiveOn, today, evidence })` | Memeriksa bukti saldo rekening pada akhir hari sebelum `effectiveOn`. Bukti bertipe `{ accountId, asOf, status: 'confirmed', amount }` atau `{ accountId, asOf, status: 'unknown' }`. Hasil memuat kelayakan atau alasan saldo belum diketahui, saldo tersisa, atau tanggal bukti berbeda. Panduan tersedia sebagai `record_actual_transfer`, `reconcile_balance`, dan `hide_account`. |
+| `archiveAccount(accounts, input)` dan `restoreAccount(accounts, { accountId, effectiveOn, today })` | Arsip mencatat bukti Rp0 terkonfirmasi di histori status. Penolakan terkait saldo membawa rincian `archive`. Pemulihan kembali ke status aktif dengan ID, tipe, dan histori yang sama. Penambahan maupun pemulihan memeriksa batas 50 pada tanggal efektif dan batas berikutnya yang terdampak. |
+| `statusAt(account, asOf)` | Mengambil status tanggal efektif saat pemanggil telah memvalidasi rekening dan tanggal. |
+
+Tanggal bisnis `today` berasal dari pemanggil, misalnya dari `resolveBusinessDate` Sprint 01. Perubahan status yang efektif pada hari yang sama memakai `sequence` untuk menentukan status pada batas hari secara konsisten. Perubahan baru dimulai pada atau setelah tanggal perubahan terakhir rekening dan paling lambat pada `today`. Pemanggil menyediakan bukti saldo tercatat dari snapshot yang konsisten saat arsip disimpan.
+
+### Baseline dan proyeksi
+
+Impor dari `baseline.ts`. Setiap rekening yang sudah ada pada tanggal baseline memiliki satu saldo awal eksplisit. Rekening yang sudah berstatus arsip pada tanggal itu memerlukan Rp0 eksplisit. Rekening yang sudah tercatat tetapi dibuka sesudah baseline juga memerlukan Rp0 pada tanggal pembukaannya. Saldo bertanda, termasuk nilai negatif, mengikuti primitif Sprint 01.
+
+| Fungsi | Kontrak |
+| --- | --- |
+| `createBaselineDraft(date, balances?)` dan `updateBaselineDraft(baseline, { expectedVersion, date, balances })` | Membuat atau memperbarui draf yang dapat memuat saldo kosong. Setiap isian memiliki `accountId` dan `amount`. Setelah konfirmasi, tanggal baseline dikunci. |
+| `confirmBaseline(accounts, baseline, { expectedVersion, today, operationId, actorId, recordedAt })` | Mengaktifkan baseline pada tanggal yang sah hingga `today` jika semua fakta lengkap dan batas rupiah terpenuhi. Aktivasi menyimpan tanggal, versi, ID operasi, pelaku dan instan UTC. Pengulangan operasi yang sama mengembalikan snapshot terkini tanpa efek kedua. |
+| `reviseOpeningBalance(accounts, baseline, { accountId, amount, reason, expectedVersion, today, operationId, actorId, recordedAt })` | Mengganti saldo awal suatu rekening sebelum histori dikomit. Audit menyimpan versi pembacaan dan revisi, nilai sebelum dan sesudah, selisih, alasan, pelaku dan instan UTC. Revisi yang akan merusak batas arsip ditolak. ID operasi identik dengan muatan yang berubah menghasilkan konflik. Versi usang meminta tinjau ulang. |
+| `markCommittedHistory(baseline, { id, status })` | Menyimpan penanda pertama untuk histori `posted`, `cancelled` atau `imported`. Pemanggil membawa penanda ini pada setiap snapshot selanjutnya. Revisi baru kemudian menghasilkan `review_context`. |
+| `openAccountAfterBaseline(accounts, baseline, { id, label, type, openedOn, today, expectedVersion })` | Mengembalikan registry dan baseline berversi baru sebagai satu hasil, dengan fakta Rp0 terkonfirmasi pada tanggal rekening baru dibuka. |
+| `projectOpenings(accounts, baseline, asOf, today)` | Mengembalikan `confirmed`, `missing`, `invalid`, `outside_baseline`, atau `future`. Hanya hasil `confirmed` memuat posisi awal dan subtotal `operational`, `savings`, serta total `tracked`. Posisi diurutkan menurut ID. Seluruh agregat memakai penjumlahan eksak dan diperiksa pada batas aman. |
+
+Proyeksi menjumlahkan posisi awal sampai `asOf`. Saldo awal yang sah tetap muncul pada proyeksi pembukaan setelah rekening diarsipkan. Saldo berjalan membutuhkan histori mutasi. Saat tiba di tahap penyimpanan, adapter harus membuktikan penyimpanan atomik, kontrol versi antarpenulis dan baca balik, termasuk untuk penanda histori dan bukti batas arsip.
+
+### Verifikasi Sprint 02
+
+Node 24.22.3, npm 11.19.1, Vitest 5.1.2. Tes unit baru memakai ekspektasi independen dari fixture yang disetujui dan cakupan sintetis tambahan.
+
+| Pemeriksaan | Hasil aktual |
+| --- | --- |
+| `TZ=UTC npm test -- tests/m3_1-native` dan `TZ=America/Los_Angeles npm test -- tests/m3_1-native` | 210/210 di masing-masing zona, termasuk 54 tes Sprint 02 untuk bagian unit T31-03/04/05/07/08/12/16. |
+| `npm test` dan regresi unit terpisah | 266/266 total di sembilan berkas, 56/56 M1/M2 dan 53/53 M1. |
+| `node docs/audit/fixtures/check-m3_1.mjs` di kedua zona | Lulus untuk 3 ledger, 7 checkpoint × 2 urutan, 25 uang, 11 tanggal, 9 kapasitas, 8 arsip, 6 penyesuaian, 5 transfer, 1 pembayaran tanpa alokasi dan 8 upaya alokasi. |
+| `npm run typecheck`, `npm run build`, dan `diff -qr` | Lulus. Vite memproses 30 modul. Isi `dist` dari Sprint 02 dan checkout bersih `7682445` identik byte demi byte dengan toolchain yang sama. |
+| `node tests/m2-browser.mjs` | Chromium 156.0.8078.79 lulus 18 kombinasi viewport/tema, empat skenario motion, cek input, tanggal, diagnostik M1, kontras dan Axe. Alat uji berada di direktori sementara dan permintaan keluar diblokir. [Setup browser](../../docs/V0_2_2_VERIFIKASI.md#ulangi-pengujian-otomatis) |
+| `node --check docs/audit/legacy-checks.cjs` | Sintaks lulus. Replay GT1.x menunggu sumber, template dan manifest tersanitasi. |
+
+Dataset sintetis dengan 0, 50 dan 1.000 arsip mempertahankan seluruh ID dan referensi uji. Kapasitas, latensi, biaya baca dan rekonsiliasi Google Sheets/Apps Script memerlukan bukti runtime dummy. Posting transfer, utang, saldo berjalan, penyesuaian bertanggal dan pemeriksaan ulang batas arsip terhadap koreksi ledger menunggu tahap terkait. Gate kompatibilitas legacy, integrasi, penyimpanan, migrasi dan rilis tetap berlaku. [Matriks penerimaan](../../docs/audit/M3_1_TEST_MATRIX.md)
