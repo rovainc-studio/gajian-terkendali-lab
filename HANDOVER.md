@@ -61,4 +61,14 @@ Implementasi `3c3cb7c` di cabang `engineering/m3-1-native-money-date` berbasis `
 
 Lulus 156 tes native di masing-masing zona UTC dan America/Los_Angeles, 56 regresi unit M1/M2, regresi Chromium, serta checker fixture di kedua zona. Typecheck mencakup semua modul dan tes native. Build lokal identik byte demi byte dengan build dari `847eead`.
 
-Tinjau PR Sprint 01 sebelum membuka tahap Account Engine. Gate legacy, integrasi, penyimpanan, migrasi dan rilis tetap berlaku. Sebelum merge, rollback dengan menutup PR. Jika kelak sudah di-merge dengan persetujuan pemilik, buka PR revert untuk seluruh perubahan Sprint 01 dan gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual. [Aturan Pages](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
+PR #18 di-merge pada `7682445`. Pemilik mengotorisasi Sprint 02 dengan data sintetis. Gate legacy, integrasi, penyimpanan, migrasi dan rilis tetap berlaku. Sebelum merge, rollback dengan menutup PR. Jika kelak sudah di-merge dengan persetujuan pemilik, buka PR revert untuk seluruh perubahan Sprint 01 dan gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual. [Aturan Pages](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
+
+## M3.1 Native Sprint 02 — Account & Baseline Engine
+
+Implementasi `78151d0` di cabang `m3-1-native-sprint-02` berbasis `main` `7682445` (merge PR #18). Registry memakai ID permanen, label ternormalisasi, riwayat efektif, batas 50 akun aktif termasuk tersembunyi, serta arsip dan pemulihan berdasarkan bukti saldo. Baseline membedakan draf kosong dari konfirmasi Rp0, menyimpan revisi saldo berjejak sebelum histori, dan memproyeksikan posisi awal terpisah untuk operasional, tabungan dan total. [Otorisasi pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/18#issuecomment-7255484234) · [API, contoh kontrak dan bukti](engineering/m3_1-native/README.md#sprint-02--account--baseline-engine)
+
+Lulus 210 tes native pada masing-masing zona UTC dan America/Los_Angeles, 266 tes unit total, 56 regresi M1/M2, regresi Chromium, checker fixture kedua zona, typecheck dan build. Direktori `dist` identik byte demi byte dengan build basis. Dataset 0, 50 dan 1.000 arsip adalah bukti sintetis. Kapasitas arsip runtime dan seluruh gate kompatibilitas legacy, integrasi, penyimpanan, migrasi dan rilis masih terbuka.
+
+Sprint 03 wajib memproyeksikan saldo ledger secara independen pada akhir hari sebelum setiap arsip historis dan memeriksanya terhadap bukti Rp0, termasuk setelah koreksi mundur dan untuk rekening yang kemudian dipulihkan. [Persyaratan Sprint 03](engineering/m3_1-native/README.md#persyaratan-sprint-03-untuk-batas-arsip)
+
+Tinjau Sprint 02 sebelum tahap Ledger. Sebelum merge, rollback dengan menutup PR. Sesudah merge yang disetujui, rollback melalui PR yang me-revert seluruh perubahan Sprint 02. Gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual. [Aturan Pages](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
