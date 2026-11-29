@@ -1,4 +1,4 @@
-# Handover — 28 November 2026
+# Handover — 29 November 2026
 
 ## Keputusan pemilik
 
@@ -11,15 +11,15 @@
 
 Bukti sebelumnya meliputi delapan pemeriksaan baseline dan empat observasi penyimpangan dari fixture Node, inspeksi statis template XLSX arsip dan konfirmasi pemilik. Validasi runtime Google Sheets dan Apps Script, formula hasil konversi, tab runtime, fingerprint deployment, manifest, scopes, trigger, locale, zona waktu, dan konfigurasi sharing masih tertunda. Lampiran ZIP, source legacy, PNG dan `AUDIT_INPUT.md` yang dirujuk tidak tersedia di checkout ini. Audit artefak yang dapat diulang, pemeriksaan sanitasi/hak pakai sebelum impor, dan review serta perluasan scaffold regresi M0 tetap terbuka. Scaffold di `docs/audit/legacy-checks.cjs` memerlukan `Code.gs` dan `Index.html` ber-hash sesuai laporan, sehingga M1 memakai bukti terdokumentasi dan belum menjalankan ulang skrip M0. [Audit](docs/audit/LEGACY_AUDIT.md) · [Regresi dan migrasi](docs/audit/REGRESSION_AND_MIGRATION.md) · [Keputusan D01–D08](docs/audit/DESIGN_AND_DECISIONS.md)
 
-## M1 — v0.1.0 live, v0.1.1 untuk review
+## M1 — v0.1.1 live; gate POC siap diterima pemilik
 
-Pemilik mengizinkan deployment pertama v0.1.0 dari merge PR #4, commit `219f82629b82bf589ffff31d9ae9cd0bf378d792`, ke lab Pages. Bukti yang dicatat pemilik mencakup build dan halaman aktif, consent per-file, baca-tulis dan retry File A dengan tiga transaksi, serta penolakan akses silang A/B di aplikasi dan Google Sheets. File A tetap dapat dibuka via ID setelah disconnect, reload dan reotorisasi. File B sudah dibuat. Total dan isi File B saat dibuka sebagai B masih perlu dikonfirmasi. [Bukti deployment dan uji akun](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/4#issuecomment-7242251914) · [Bukti reconnect](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/4#issuecomment-7242276286)
+Deployment awal PR #4 `219f826`, lalu update otomatis dari PR #5 `57e25cb` berhasil pada origin lab yang sama. Dua file dummy lama terbaca dengan agregat konsisten, OAuth per-file, penolakan akses silang via ID dan pemulihan sesi teramati. Pemilik melaporkan URL lengkap, Owner/Restricted kedua file, dua tab tanpa duplikasi, konflik ID, denied consent, expiry dan revoke lulus. Patch mencatat 53 tes otomatis lulus menurut Codex. Screenshot billing/kuota: Workers Free, tanpa metode pembayaran, Google Cloud tanpa linked billing, kuota API tidak mendekati batas. [Rincian bukti dan batas](docs/M1_VERIFIKASI.md#29-november-2026--live-acceptance-checkpoint-v011).
 
-Patch v0.1.1 di `engineering/m1-v0.1.1-persistence` menerima ID maupun tautan HTTPS Google Sheets dan menampilkan versi dari manifest. Input URL diproses lokal dan hanya ID dipakai untuk membuka file. Uji regresi membaca fixture v0.1.0 via kedua format dan mengulang penulisan tanpa perubahan data. Clean install, typecheck, build, dan 53 tes otomatis lulus. [Bukti M1](docs/M1_VERIFIKASI.md)
+Rekomendasi terima gate M1 sesuai lingkup dummy setelah review pemilik. Tetap catat regresi silang URL dua arah dan pembandingan raw row, detail log tes manual, serta kapasitas dan kebijakan produksi. Tidak ada persetujuan migrasi, perubahan skema, billing atau rilis publik. M0 tetap memiliki sisa audit. Rollback aplikasi melalui deployment lab v0.1.0 pada `219f826` bila masih tersedia atau PR revert yang disetujui; file dummy tetap di Drive pemilik.
 
-Penerimaan M1 masih menunggu deployment kedua yang diotorisasi dan pembandingan data asli A/B sebelum dan sesudah update, pemeriksaan Owner/Restricted, denied consent, expiry alami, konfirmasi pencabutan remote, penulisan serentak dua tab, penyimpanan nilai saat konflik, serta periksa preview branch, plan Free, billing dan kuota aktual. Consent masih memerlukan tautan privasi dan ketentuan sebelum rilis publik. M2 tetap belum dimulai. [Checklist pemilik](docs/M1_POC.md#checklist-deployment-kedua-dan-persistence)
+## M2 — Siap diskusi desain; implementasi belum diotorisasi
 
-Rollback sebelum merge cukup dengan menutup PR patch. Jika kelak diperlukan setelah deployment v0.1.1, pemilik dapat memilih deployment lab v0.1.0 pada `219f826` di Pages. File dummy tetap di Drive pemilik.
+Mulai dengan visual direction dan token yang disetujui pemilik; baca docs/DESIGN.md, referensi Ledger, wishlist dan panduan pengguna. Hijau diagnostik hanya sementara dan tidak menjadi arah visual. Eksplorasi shell responsif, tema terang/gelap, tipografi dan aksesibilitas dengan dummy; jangan ubah kontrak engine, OAuth, file atau skema. Evaluasi identitas akun terhubung/pemilihan file yang intuitif tanpa menambah scope diam-diam. Prototipe dan implementasi memerlukan persetujuan terpisah. Sebelum core migration, selesaikan validasi legacy dan artefak.
 
 ## Aturan kontinuitas
 
