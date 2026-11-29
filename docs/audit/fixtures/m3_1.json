@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "currency": "IDR",
   "source": "synthetic",
   "maxIdr": "9007199254740991",
@@ -133,12 +133,45 @@
     {"id": "ADJUST-CANCEL", "context": "running", "history": "posted", "opening": "10000", "recorded": "12000", "observed": "11000", "previewVersion": 4, "currentVersion": 4, "action": "cancel",
       "expected": {"result": "cancelled", "previewDelta": "-1000", "opening": "10000", "cash": "12000", "openingRevisions": 0, "adjustmentPosts": 0}}
   ],
-  "openPolicies": [
-    {"id": "POLICY-TRANSFER-ZERO", "status": "decision_required", "input": {"sent": "100000", "received": "0", "additionalFee": "0"},
-      "expected": {"posting": null, "classification": null}},
-    {"id": "POLICY-UNKNOWN-DEBT-SPLIT", "status": "decision_required", "input": {"observedDebit": "22000", "debtRef": "debt-linked"},
-      "expected": {"posting": null, "classification": null}}
-  ],
+  "transferPolicy": {
+    "opening": {"account": "150000", "destination": "10000"},
+    "cases": [
+      {"id": "POLICY-TRANSFER-OMITTED", "input": {"sent": "100000", "additionalFee": "0"},
+        "expected": {"status": "posted", "source": "50000", "destination": "110000", "cash": "160000", "unclassifiedDebit": "0", "confirmedFee": "0", "count": 1}},
+      {"id": "POLICY-TRANSFER-POSITIVE", "input": {"sent": "100000", "received": "98000", "additionalFee": "500"},
+        "expected": {"status": "posted", "source": "49500", "destination": "108000", "cash": "157500", "unclassifiedDebit": "0", "confirmedFee": "2500", "count": 1}},
+      {"id": "POLICY-TRANSFER-ZERO", "input": {"sent": "100000", "received": "0", "additionalFee": "0"},
+        "expected": {"status": "needs_review", "source": null, "destination": "10000", "cash": null, "unclassifiedDebit": null, "confirmedFee": null, "count": 0}},
+      {"id": "POLICY-TRANSFER-ZERO-OBSERVED", "input": {"sent": "100000", "received": "0", "additionalFee": "500", "observedDebit": "96000"},
+        "expected": {"status": "needs_review", "source": "54000", "destination": "10000", "cash": "64000", "unclassifiedDebit": "96000", "confirmedFee": null, "count": 1}},
+      {"id": "POLICY-TRANSFER-ZERO-NO-DEBIT", "input": {"sent": "100000", "received": "0", "additionalFee": "0", "observedDebit": "0"},
+        "expected": {"status": "needs_review", "source": "150000", "destination": "10000", "cash": "160000", "unclassifiedDebit": "0", "confirmedFee": null, "count": 0}}
+    ]
+  },
+  "repaymentPolicy": {
+    "id": "POLICY-UNKNOWN-DEBT-SPLIT",
+    "opening": "50000",
+    "payment": {"id": "payment-01", "debtRef": "debt-linked", "account": "acct-bank", "date": "2024-03-02", "observedDebit": "22000"},
+    "expected": {"allocation": "unconfirmed", "cash": "28000", "unclassifiedDebit": "22000", "confirmedPrincipal": null, "confirmedFee": null, "count": 1},
+    "attempts": [
+      {"id": "POLICY-ALLOCATION-WRONG-PAYMENT", "input": {"operationId": "al-wrong", "paymentId": "unknown", "debtRef": "debt-linked", "version": 0, "principal": "20000", "interest": "1500", "admin": "400", "penalty": "100"},
+        "expected": {"result": "invalid_reference", "allocation": "unconfirmed", "cash": "28000", "unclassifiedDebit": "22000", "confirmedPrincipal": null, "confirmedFee": null, "count": 1}},
+      {"id": "POLICY-ALLOCATION-MISSING", "input": {"operationId": "al-missing", "paymentId": "payment-01", "debtRef": "debt-linked", "version": 0, "principal": "20000", "interest": "1500", "admin": "400"},
+        "expected": {"result": "invalid_allocation", "allocation": "unconfirmed", "cash": "28000", "unclassifiedDebit": "22000", "confirmedPrincipal": null, "confirmedFee": null, "count": 1}},
+      {"id": "POLICY-ALLOCATION-SUM", "input": {"operationId": "al-sum", "paymentId": "payment-01", "debtRef": "debt-linked", "version": 0, "principal": "21000", "interest": "1500", "admin": "400", "penalty": "100"},
+        "expected": {"result": "invalid_allocation", "allocation": "unconfirmed", "cash": "28000", "unclassifiedDebit": "22000", "confirmedPrincipal": null, "confirmedFee": null, "count": 1}},
+      {"id": "POLICY-ALLOCATION-CONFIRMED", "input": {"operationId": "al-1", "paymentId": "payment-01", "debtRef": "debt-linked", "version": 0, "principal": "20000", "interest": "1500", "admin": "400", "penalty": "100"},
+        "expected": {"result": "confirmed", "allocation": "confirmed", "cash": "28000", "unclassifiedDebit": "0", "confirmedPrincipal": "20000", "confirmedFee": "2000", "count": 1}},
+      {"id": "POLICY-ALLOCATION-RETRY", "input": {"operationId": "al-1", "paymentId": "payment-01", "debtRef": "debt-linked", "version": 0, "principal": "20000", "interest": "1500", "admin": "400", "penalty": "100"},
+        "expected": {"result": "replayed", "allocation": "confirmed", "cash": "28000", "unclassifiedDebit": "0", "confirmedPrincipal": "20000", "confirmedFee": "2000", "count": 1}},
+      {"id": "POLICY-ALLOCATION-CONFLICT", "input": {"operationId": "al-1", "paymentId": "payment-01", "debtRef": "debt-linked", "version": 0, "principal": "20500", "interest": "1000", "admin": "400", "penalty": "100"},
+        "expected": {"result": "conflict", "allocation": "confirmed", "cash": "28000", "unclassifiedDebit": "0", "confirmedPrincipal": "20000", "confirmedFee": "2000", "count": 1}},
+      {"id": "POLICY-ALLOCATION-STALE", "input": {"operationId": "al-stale", "paymentId": "payment-01", "debtRef": "debt-linked", "version": 0, "principal": "20500", "interest": "1000", "admin": "400", "penalty": "100"},
+        "expected": {"result": "refresh_preview", "allocation": "confirmed", "cash": "28000", "unclassifiedDebit": "0", "confirmedPrincipal": "20000", "confirmedFee": "2000", "count": 1}},
+      {"id": "POLICY-ALLOCATION-REVISION", "input": {"operationId": "al-2", "paymentId": "payment-01", "debtRef": "debt-linked", "version": 1, "replaces": "al-1", "principal": "20500", "interest": "1000", "admin": "400", "penalty": "100"},
+        "expected": {"result": "confirmed", "allocation": "confirmed", "cash": "28000", "unclassifiedDebit": "0", "confirmedPrincipal": "20500", "confirmedFee": "1500", "count": 1}}
+    ]
+  },
   "money": [
     {"id": "MONEY-01", "operation": "parse", "field": "opening", "input": "-25", "expected": "-25"},
     {"id": "MONEY-02", "operation": "parse", "field": "opening", "input": "0", "expected": "0"},
@@ -162,7 +195,9 @@
     {"id": "MONEY-20", "operation": "round", "numerator": "4", "denominator": "0", "expected": "invalid"},
     {"id": "MONEY-21", "operation": "parse", "field": "fee", "input": "0", "expected": "0"},
     {"id": "MONEY-22", "operation": "parse", "field": "opening", "input": " 12 ", "expected": "invalid"},
-    {"id": "MONEY-23", "operation": "parse", "field": "opening", "input": "012", "expected": "invalid"}
+    {"id": "MONEY-23", "operation": "parse", "field": "opening", "input": "012", "expected": "invalid"},
+    {"id": "MONEY-24", "operation": "debit", "opening": "9007199254740991", "principal": "9007199254740991", "fee": "1", "expected": "overflow"},
+    {"id": "MONEY-25", "operation": "debit", "opening": "-9007199254740991", "principal": "1", "fee": "0", "expected": "overflow"}
   ],
   "dates": [
     {"id": "DATE-01", "operation": "resolve", "instant": "2024-02-28T16:59:59Z", "zone": "Asia/Jakarta", "expected": "2024-02-28"},
