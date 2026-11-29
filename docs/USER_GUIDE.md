@@ -1,4 +1,17 @@
-# Panduan pengguna — specification, not yet implemented
+# Panduan pengguna Gajian Terkendali Lab
+
+## Ruang demo v0.2.0
+
+- Buka **Ringkasan** untuk melihat kas, estimasi aman dibelanjakan, alokasi, grafik, dan transaksi terakhir. Pilih rentang pada grafik untuk melihat angkanya. Estimasi memakai asumsi contoh 20 hari.
+- Pilih **Catat**, lalu jenis transaksi, nominal rupiah, rekening dan tanggal. Untuk transfer, pilih rekening asal dan tujuan yang berbeda. Isi biaya aktual jika ada. Pokok transfer tetap di dalam kas dan biaya tercatat sebagai pengeluaran.
+- Setelah konfirmasi simpan, transaksi demo tersedia setelah muat ulang di tab yang sama. Draf yang belum disimpan bertahan selama halaman tetap terbuka, termasuk saat memutar layar. Buka **Skenario uji demo** untuk mencoba proses tertunda, gagal dan konflik.
+- Gunakan **Cari transaksi** atau saring daftar di **Transaksi**. Tombol mata menyembunyikan nominal pada tampilan. **Pengaturan** menyediakan tema Terang, Gelap dan Ikuti sistem. Buka **Tentang aplikasi** untuk **Lisensi & Atribusi**.
+- Pilih **Panduan pengguna** untuk mencari topik atau membuka tur. Di HP, panduan, rekening, pengaturan, dan **Diagnostik M1** berada di **Lainnya**. Gunakan akun uji dan spreadsheet dummy saat menjalankan [diagnostik M1](M1_POC.md).
+
+[Screenshot HP, tablet, dan desktop](M2_VERIFIKASI.md#screenshot-hasil-build)
+
+## Spesifikasi panduan untuk milestone berikutnya
+
 Wajib tersedia di aplikasi: Help Center, onboarding interaktif yang dapat dilewati dan dibuka ulang, pencarian panduan, bantuan kontekstual, panduan privasi dan troubleshooting. Bahasa Indonesia natural; screenshot nyata setelah UI tersedia; demo tanpa data pribadi.
 
 ## Outline
