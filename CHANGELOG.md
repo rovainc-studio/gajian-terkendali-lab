@@ -39,3 +39,7 @@ PR #6 merged pada `e659007`; M1 diterima untuk lingkup POC dengan sisa regresi d
 ## 2026-11-29 — M2 working specification / launch-first
 
 Owner approved soft feedback states and launch-first prioritization; no endless UI polishing. DESIGN.md records the working IA/dashboard, Solar license requirements, status triggers/recovery, responsive/theme/motion foundations and M2 acceptance criteria. Token refinements remain backlog unless usability/accessibility blockers. Documentation only; no installed assets, test rerun, code, deployment or release. Existing M1 and legacy preserved. Next: owner authorizes one M2 Codex task; review evidence before any app merge. Excel tracker not updated.
+
+## 2026-11-29 — M2 v0.2.0 live acceptance
+
+PR #9 merged dengan izin pemilik pada `2fc8a18`. Screenshot browser pemilik memperlihatkan v0.2.0; enam pengujian smoke live dilaporkan lulus. Terima fondasi lab M2 dengan sisa QA perangkat dan regresi sebagaimana [checkpoint](docs/M2_VERIFIKASI.md#29-november-2026--live-acceptance-checkpoint). M3 masuk persiapan audit/kontrak; M0 masih memiliki pekerjaan terbuka. Dokumentasi saja, tanpa pengujian ulang independen, kode, skema, deployment atau billing baru. Excel tracker belum diperbarui.
