@@ -1,0 +1,161 @@
+GT2 Native Sprint 03 · bukti verifikasi lokal · 29 November 2026
+Node 24.22.3 · npm 11.19.1 · Vitest 5.1.2 · Vite 8.4.0
+Checkout bersih pembanding 43c1e5af8d7042463399c330fb7f0045535e0f3b
+
+$ npm ci (cache temporer, lockfile repositori)
+added 45 packages in 2s
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+$ TZ=UTC npm test -- tests/m3_1-native
+> gajian-terkendali-lab@0.2.2 test
+> vitest run tests/m3_1-native
+
+
+ RUN  v5.1.2 /workspace/gajian-terkendali-lab
+
+
+ Test Files  5 passed (5)
+      Tests  277 passed (277)
+   Start at  12:54:45
+   Duration  1.62s (tests 41%, transform 40%, import 17%, worker 2%)
+
+
+$ TZ=America/Los_Angeles npm test -- tests/m3_1-native
+> gajian-terkendali-lab@0.2.2 test
+> vitest run tests/m3_1-native
+
+
+ RUN  v5.1.2 /workspace/gajian-terkendali-lab
+
+
+ Test Files  5 passed (5)
+      Tests  277 passed (277)
+   Start at  04:54:46
+   Duration  1.42s (tests 57%, import 24%, transform 14%, worker 4%)
+
+
+$ npm test
+> gajian-terkendali-lab@0.2.2 test
+> vitest run
+
+
+ RUN  v5.1.2 /workspace/gajian-terkendali-lab
+
+
+ Test Files  10 passed (10)
+      Tests  333 passed (333)
+   Start at  19:54:46
+   Duration  1.73s (tests 56%, import 26%, transform 15%, worker 4%)
+
+
+$ npm test -- tests/demo.test.ts tests/ledger.test.ts tests/oauth.test.ts tests/sheets.test.ts tests/spreadsheetReference.test.ts
+> gajian-terkendali-lab@0.2.2 test
+> vitest run tests/demo.test.ts tests/ledger.test.ts tests/oauth.test.ts tests/sheets.test.ts tests/spreadsheetReference.test.ts
+
+
+ RUN  v5.1.2 /workspace/gajian-terkendali-lab
+
+
+ Test Files  5 passed (5)
+      Tests  56 passed (56)
+   Start at  19:54:46
+   Duration  1.26s (tests 46%, import 35%, transform 13%, worker 6%)
+
+
+$ TZ=UTC node docs/audit/fixtures/check-m3_1.mjs
+M3.1 fixtures: 3 ledgers, 7 checkpoints x 2 orders, 25 money cases, 11 date cases passed.
+M3.1 review fixtures: 9 capacity, 8 archival and 6 balance adjustment cases passed.
+M3.1 policy fixtures: 5 transfer cases, 1 unallocated repayment and 8 allocation attempts passed.
+
+$ TZ=America/Los_Angeles node docs/audit/fixtures/check-m3_1.mjs
+M3.1 fixtures: 3 ledgers, 7 checkpoints x 2 orders, 25 money cases, 11 date cases passed.
+M3.1 review fixtures: 9 capacity, 8 archival and 6 balance adjustment cases passed.
+M3.1 policy fixtures: 5 transfer cases, 1 unallocated repayment and 8 allocation attempts passed.
+
+$ node --check docs/audit/legacy-checks.cjs
+Exit 0. Pemeriksaan sintaks lulus.
+
+$ npm run typecheck
+> gajian-terkendali-lab@0.2.2 typecheck
+> tsc --noEmit
+Exit 0.
+
+$ npm run build
+> gajian-terkendali-lab@0.2.2 build
+> tsc --noEmit && vite build
+
+vite v8.4.0 building client environment for production...
+transforming...
+✓ 30 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.45 kB │ gzip:  0.29 kB
+dist/assets/style-2dg98zo2.css    3.28 kB │ gzip:  1.24 kB
+dist/assets/shell-D8kL9lcQ.css   21.39 kB │ gzip:  5.62 kB
+dist/assets/ledger-BxmjYz4T.js    1.17 kB │ gzip:  0.64 kB
+dist/assets/App-C87GnIfI.js       8.60 kB │ gzip:  3.01 kB
+dist/assets/Shell-pwUbMJEV.js    35.73 kB │ gzip: 11.18 kB
+dist/assets/index-CrOOYwKL.js   221.54 kB │ gzip: 69.52 kB
+
+✓ built in 214ms
+
+$ npm run build (checkout bersih pembanding)
+Exit 0. Vite 8.4.0 memproses 30 modul.
+
+$ diff -qr "$base_checkout/dist" dist
+Exit 0. Seluruh berkas identik byte demi byte.
+
+$ find dist -type f | sort | xargs sha256sum
+753f8535778ea59f5bccce6639801e95df1f5d2440754d291bfb5d90d0b8a29b  dist/assets/App-C87GnIfI.js
+7246bd38bbda160f6e810984a89359e1fc5fa93959a11309e4291c9d10321ff7  dist/assets/Shell-pwUbMJEV.js
+4f2ce47af77a0bb9ec3dbd2e81bab7eb97fbcfcd94e47fa63510bb4271b09113  dist/assets/google-sans-flex.woff2
+96e586785a139a7ec9b086c39b25351595d41ea7524887aea3b4e297d1de66d7  dist/assets/index-CrOOYwKL.js
+36e6567dc1956a7397190e1cf4950a946c28ff39e24dabe7a2aba6674e649dc5  dist/assets/ledger-BxmjYz4T.js
+494837450aecad2ac21872b6bfaaafc93dfb24226569ca1f13c885c951044d1a  dist/assets/shell-D8kL9lcQ.css
+fac09034d1d7465caa4f240457a8514b25b8e1e87e7fc7b48457df2fce397cf9  dist/assets/solar.svg
+2370aad2669ad9f9d3a20e7215c9efab505d4edb28f6da9b5ddf22db50d9915f  dist/assets/style-2dg98zo2.css
+a5d2e7eab2509ef08e3b1ca3f62a5d150703f778f787bf8cc7690b3b38ea9398  dist/index.html
+d557539df68e771cc1eedcc91d13f70fca930e508d11eedcafa4b15db49e3744  dist/licenses/CC-BY-4.0.txt
+7168a081fbcea8dbe975e3a015c4e340761b3b4ddf8de0c8a818543f773a29e0  dist/licenses/OFL.txt
+da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93  dist/licenses/REACT-MIT.txt
+06232e8f48b749327cff6fa101a8b3542491baa660e08bec80925c362b6c4804  dist/licenses/THIRD_PARTY_NOTICES.txt
+3357d187785346cd63cd38a7237ff6246aae45d698860737b10b913e15c2c9d1  dist/licenses/TRADEMARKS.txt
+
+$ GT_BROWSER_TOOLS="$browser_tools" GT_SCREENSHOTS="$screenshots" CHROMIUM_PATH=/usr/bin/chromium node tests/m2-browser.mjs
+Chromium 156.0.8078.79 · build dist · outbound requests blocked
+light currency amount/fee, caret, paste, deletion, validation, integer storage, date geometry and simulated visual viewport OK
+dark currency amount/fee, caret, paste, deletion, validation, integer storage, date geometry and simulated visual viewport OK
+light 320x640 layout, nav, chart, entry, keyboard OK
+light 360x780 layout, nav, chart, entry, keyboard OK
+light contrast · 29 text, status, focus and chart pairs meet 4.5:1 or 3:1
+simulated safe-area top 23, bottom 27, left 19, right 20 px OK
+light 390x844 layout, nav, chart, entry, keyboard OK
+light 430x932 layout, nav, chart, entry, keyboard OK
+light 768x1024 layout, nav, chart, entry, keyboard OK
+light 1024x768 layout, nav, chart, entry, keyboard OK
+light 1280x800 layout, nav, chart, entry, keyboard OK
+light 1440x1000 layout, nav, chart, entry, keyboard OK
+light 1920x1080 layout, nav, chart, entry, keyboard OK
+dark 320x640 layout, nav, chart, entry, keyboard OK
+dark 360x780 layout, nav, chart, entry, keyboard OK
+dark contrast · 29 text, status, focus and chart pairs meet 4.5:1 or 3:1
+simulated safe-area top 23, bottom 27, left 19, right 20 px OK
+dark 390x844 layout, nav, chart, entry, keyboard OK
+dark 430x932 layout, nav, chart, entry, keyboard OK
+dark 768x1024 layout, nav, chart, entry, keyboard OK
+dark 1024x768 layout, nav, chart, entry, keyboard OK
+dark 1280x800 layout, nav, chart, entry, keyboard OK
+dark 1440x1000 layout, nav, chart, entry, keyboard OK
+dark 1920x1080 layout, nav, chart, entry, keyboard OK
+light 390 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
+dark 768 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
+dark 1440 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
+light normal motion · navigation, press, selection, drawer enter/exit, processing, check, bar/ring endpoints, cash interruption, exact totals, masked values OK · 1499979 → 1404219 → 1348239 → 799979
+light reduced motion · navigation, press, selection, drawer enter/exit, processing, check, bar/ring endpoints, cash interruption, exact totals, masked values OK · 1499979 → 899979 → 799979 → 799979
+dark normal motion · navigation, press, selection, drawer enter/exit, processing, check, bar/ring endpoints, cash interruption, exact totals, masked values OK · 1499979 → 1412979 → 1356039 → 799979
+dark reduced motion · navigation, press, selection, drawer enter/exit, processing, check, bar/ring endpoints, cash interruption, exact totals, masked values OK · 1499979 → 899979 → 799979 → 799979
+Exit 0.

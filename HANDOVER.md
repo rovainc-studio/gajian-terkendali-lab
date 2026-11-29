@@ -71,4 +71,12 @@ Lulus 210 tes native pada masing-masing zona UTC dan America/Los_Angeles, 266 te
 
 Sprint 03 wajib memproyeksikan saldo ledger secara independen pada akhir hari sebelum setiap arsip historis dan memeriksanya terhadap bukti Rp0, termasuk setelah koreksi mundur dan untuk rekening yang kemudian dipulihkan. [Persyaratan Sprint 03](engineering/m3_1-native/README.md#persyaratan-sprint-03-untuk-batas-arsip)
 
-Tinjau Sprint 02 sebelum tahap Ledger. Sebelum merge, rollback dengan menutup PR. Sesudah merge yang disetujui, rollback melalui PR yang me-revert seluruh perubahan Sprint 02. Gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual. [Aturan Pages](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
+PR #19 di-merge pada `43c1e5a` dan pemilik mengotorisasi Ledger dengan data sintetis. Rollback Sprint 02 melalui PR revert dengan persetujuan pemilik. Gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual. [Otorisasi Sprint 03](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/19#issuecomment-7255964210) · [Aturan Pages](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
+
+## M3.1 Native Sprint 03 — Ledger Projection Engine
+
+Cabang `m3-1-native-sprint-03` berbasis `main` `43c1e5a`. Engine memakai posting per rekening dan persamaan arus kas independen, mengagregasi rupiah dengan `BigInt` sebelum memeriksa batas harian, serta membedakan cakupan kas dan klasifikasi. Setiap batas arsip historis diperiksa dari saldo hasil ledger, termasuk setelah pembatalan dan perubahan bertanggal mundur. Batas prabaseline tetap tercatat belum terverifikasi. [API dan invariant](engineering/m3_1-native/README.md#sprint-03--ledger-projection-engine)
+
+Lulus 277 tes native di masing-masing zona UTC dan America/Los_Angeles, 333 tes unit total, 56 regresi M1/M2 terpisah, regresi Chromium, checker fixture di kedua zona, typecheck dan build. Keempat belas berkas `dist` identik byte demi byte dengan basis. Mutasi dan replay audit penyesuaian menunggu Sprint 04. Gate legacy, integrasi, penyimpanan, migrasi dan rilis tetap berlaku. [Log verifikasi](engineering/m3_1-native/sprint-03-verification.txt)
+
+Sebelum merge, rollback dengan menutup PR. Jika kelak sudah di-merge, gunakan PR revert atas seluruh perubahan Sprint 03 setelah persetujuan pemilik. Gunakan `[CF-Pages-Skip]` pada pesan commit merge aktual. [Aturan Pages](docs/INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)

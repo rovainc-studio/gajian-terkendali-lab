@@ -354,6 +354,49 @@ function readConfirmedOpenings(
     readOpenings(rows, baseline.date, asOf, effective.value, baseline.laterOpenings);
 }
 
+/** Read effective opening facts from a validated registry, retaining known facts when some are missing. */
+export function readOpeningFacts(
+  rows: readonly AccountAtDate[], baseline: Baseline, through: string,
+): ReturnType<typeof readOpenings> {
+  if (!baseline || (baseline.status !== 'confirmed' && baseline.status !== 'draft') ||
+    !validVersion(baseline.version)) {
+    return financeFailure('invalid_baseline', 'baseline');
+  }
+  if (baseline.status === 'confirmed') return readConfirmedOpenings(rows, baseline, through);
+  if (!Array.isArray(baseline.balances)) return financeFailure('invalid_baseline', 'baseline');
+  const draft = readOpenings(rows, baseline.date, through, baseline.balances);
+  if (!draft.ok) return draft;
+  return { ok: true, value: { positions: [], missingIds: draft.value.missingIds } };
+}
+
+/** Compare present opening facts with the original confirmation before applying any revisions. */
+export function validateOpeningConfirmation(
+  accounts: ReadonlyMap<string, Account>, baseline: ConfirmedBaseline,
+): FinanceResult<true> {
+  const { confirmation, initialBalances, laterOpenings } = baseline;
+  const validity = classifyDateCoverage(baseline.date, baseline.date, confirmation.today);
+  const invalid = () => financeFailure('invalid_audit', 'confirmation');
+  if (!validity.ok || !Array.isArray(confirmation.balances)) return invalid();
+
+  const original = new Map<string, string>();
+  for (const balance of confirmation.balances) {
+    const account = accounts.get(balance?.accountId);
+    if (!account || account.openedOn > confirmation.today || original.has(account.id) ||
+      !parseIdr(balance.amount).ok) return invalid();
+    original.set(account.id, balance.amount);
+  }
+  for (const balance of initialBalances) {
+    const current = parseIdr(balance.amount);
+    if (current.ok && original.get(balance.accountId) !== current.value) return invalid();
+  }
+  for (const balance of laterOpenings) {
+    const current = parseIdr(balance.amount);
+    const previous = original.get(balance.accountId);
+    if (current.ok && previous !== undefined && previous !== current.value) return invalid();
+  }
+  return { ok: true, value: true };
+}
+
 export function projectOpenings(
   accounts: readonly Account[], baseline: Baseline, asOf: string, today: string,
 ): OpeningProjection {
@@ -366,9 +409,7 @@ export function projectOpenings(
   const registry = readAccountRegistry(accounts, asOf);
   if (!registry.ok) return invalid(registry.error);
 
-  const openings = baseline.status === 'draft'
-    ? readOpenings(registry.value.accounts, baseline.date, asOf, baseline.balances)
-    : readConfirmedOpenings(registry.value.accounts, baseline, asOf);
+  const openings = readOpeningFacts(registry.value.accounts, baseline, asOf);
   if (!openings.ok) return invalid(openings.error);
   if (window.value !== 'covered') return { status: window.value };
   if (baseline.status === 'draft') {
