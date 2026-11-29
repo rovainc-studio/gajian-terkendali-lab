@@ -1,14 +1,14 @@
 # Panduan pengguna Gajian Terkendali Lab
 
-## Ruang demo v0.2.0
+## Ruang demo v0.2.1
 
-- Buka **Ringkasan** untuk melihat kas, estimasi aman dibelanjakan, alokasi, grafik, dan transaksi terakhir. Pilih rentang pada grafik untuk melihat angkanya. Estimasi memakai asumsi contoh 20 hari.
-- Pilih **Catat**, lalu jenis transaksi, nominal rupiah, rekening dan tanggal. Untuk transfer, pilih rekening asal dan tujuan yang berbeda. Isi biaya aktual jika ada. Pokok transfer tetap di dalam kas dan biaya tercatat sebagai pengeluaran.
+- Buka **Ringkasan** untuk melihat kas, estimasi aman dibelanjakan, alokasi, grafik, dan transaksi terakhir. Total saldo rekening mencakup tabungan. Pemasukan dan pengeluaran mencakup seluruh transaksi dalam sesi demo. Estimasi per hari memakai asumsi 20 hari. Pilih rentang arus kas November atau kategori pengeluaran untuk melihat rinciannya.
+- Pilih **Catat**, isi nominal rupiah, lalu pilih jenis transaksi, rekening dan tanggal. Untuk transfer, pilih rekening asal dan tujuan yang berbeda. Isi biaya aktual jika ada. Pokok transfer tetap di dalam kas dan biaya tercatat sebagai pengeluaran.
 - Setelah konfirmasi simpan, transaksi demo tersedia setelah muat ulang di tab yang sama. Draf yang belum disimpan bertahan selama halaman tetap terbuka, termasuk saat memutar layar. Buka **Skenario uji demo** untuk mencoba proses tertunda, gagal dan konflik.
-- Gunakan **Cari transaksi** atau saring daftar di **Transaksi**. Tombol mata menyembunyikan nominal pada tampilan. **Pengaturan** menyediakan tema Terang, Gelap dan Ikuti sistem. Buka **Tentang aplikasi** untuk **Lisensi & Atribusi**.
+- Gunakan **Cari transaksi** atau saring daftar di **Transaksi**. Daftar di HP dikelompokkan berdasarkan tanggal. Tombol mata menyembunyikan nominal dan grafik. Animasi mengikuti preferensi reduced motion perangkat. **Pengaturan** menyediakan tema Terang, Gelap dan Ikuti sistem. Buka **Tentang aplikasi** untuk **Lisensi & Atribusi**.
 - Pilih **Panduan pengguna** untuk mencari topik atau membuka tur. Di HP, panduan, rekening, pengaturan, dan **Diagnostik M1** berada di **Lainnya**. Gunakan akun uji dan spreadsheet dummy saat menjalankan [diagnostik M1](M1_POC.md).
 
-[Screenshot HP, tablet, dan desktop](M2_VERIFIKASI.md#screenshot-hasil-build)
+[Screenshot HP, tablet, dan desktop](M2_9_VERIFIKASI.md#screenshot-dan-qc)
 
 ## Spesifikasi panduan untuk milestone berikutnya
 

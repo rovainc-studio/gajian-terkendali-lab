@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — Lab v0.2.1 · Contrast-led Minimalism
+
+Tajamkan fokus estimasi harian, pisahkan saldo rekening dari rencana alokasi, kelompokkan transaksi HP berdasarkan tanggal, dan buka Catat langsung pada nominal. Grafik menampilkan skala dan detail yang bisa dipilih. Navigasi, tombol, drawer, grafik, angka, proses, dan sukses memiliki motion yang mengikuti preferensi perangkat. Lulus 56 tes, 53 regresi M1 terpisah, 18 kombinasi viewport dan tema, serta empat skenario motion Chromium. Menunggu review pemilik. [Verifikasi dan rollback](docs/M2_9_VERIFIKASI.md)
+
 ## 2026-11-29 — Lab v0.2.0 · M2
 
 Shell Ledger dan navigasi responsif, token Sage & Ink, tema terang/gelap/sistem, Google Sans Flex, serta Solar lokal. Dashboard dummy, quick entry tiga jenis, keadaan feedback, panduan in-app, dan lisensi tersedia. Quick entry mengonfirmasi penyimpanan browser per tab. Diagnostik M1 dibuka dari menu atau `?diagnostik=m1`. Instalasi, build, 56 tes, dan 18 kombinasi viewport-tema diverifikasi. Versi ini disiapkan di branch review. [Bukti dan screenshot](docs/M2_VERIFIKASI.md)

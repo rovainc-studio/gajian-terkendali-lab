@@ -1,5 +1,5 @@
 # Gajian Terkendali 2.0 Lab
-Rovainc Studio | Lab v0.2.0 · M2 review
+Rovainc Studio | Lab v0.2.1 · Review M2.9
 
 Produk 1.x tetap live; 2.0 adalah jalur eksperimen terpisah. Target: sekali bayar, biaya langganan infrastruktur Rp0, data finansial milik pengguna, update terpusat. Tidak ada feature freeze baru.
 
@@ -9,4 +9,4 @@ Infrastructure setup: [INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md). Engineering h
 
 POC M1 dan checklist uji dua akun ada di [panduan M1](docs/M1_POC.md). [Hasil verifikasi](docs/M1_VERIFIKASI.md) mencatat pengujian lokal dan uji live yang masih terbuka.
 
-Jalankan `npm ci` lalu `npm run dev` untuk membuka ruang demo. Diagnostik M1 tersedia melalui menu dan URL `/?diagnostik=m1`. [Panduan M2](docs/USER_GUIDE.md) · [Hasil pengujian dan screenshot](docs/M2_VERIFIKASI.md)
+Jalankan `npm ci` lalu `npm run dev` untuk membuka ruang demo. Diagnostik M1 tersedia melalui menu dan URL `/?diagnostik=m1`. [Panduan M2](docs/USER_GUIDE.md) · [Hasil pengujian dan screenshot v0.2.1](docs/M2_9_VERIFIKASI.md)
