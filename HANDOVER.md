@@ -30,3 +30,7 @@ Perbarui PROGRESS.csv, CHANGELOG.md dan HANDOVER.md setiap milestone dengan comm
 ## M3 — Persiapan core migration
 
 Mulai dari validasi artefak dan sisa audit M0; baca docs/audit/LEGACY_AUDIT.md, SCHEMA_AND_RULES.md, DESIGN_AND_DECISIONS.md, REGRESSION_AND_MIGRATION.md serta docs/WISHLIST.md. Pastikan source/template legacy yang disanitasi tersedia dan terverifikasi, kontrak data dan aturan finansial disepakati serta fixture regresi siap. Belum ada izin implementasi perubahan skema atau migrasi/write data nyata. Prioritas parity legacy dan integritas finansial; jaga GT 1.x dan data pengguna, OAuth minimal, target Rp0. Jangan mengulang eksplorasi UI tanpa bug fungsional.
+
+## v0.2.1 — Bounded UX refinement before M3
+
+Owner requested stronger hierarchy and theme contrast (60–30–10, ivory/ink neutral base, limited sage accent), more readable transactions and amount-first quick entry, and perceptible motion. See docs/DESIGN.md M2.9 for the working brief and acceptance. One refinement sprint only; preserve M2 lab acceptance, financial/OAuth/Sheets/legacy contracts and all responsive regressions. Financial model separation remains M3/M4. Code/deployment approval remains separate. No further redesign before M3 unless functional/accessibility blockers.
