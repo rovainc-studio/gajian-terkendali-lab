@@ -1,6 +1,6 @@
 # Verifikasi M2.9 · GT Lab v0.2.1
 
-Commit implementasi `2662701` berada pada cabang `ui/v0.2.1-contrast-led-minimalism` berbasis merge PR #11 (`71e7de9`). Status v0.2.1 menunggu review pemilik. Penerimaan fondasi lab v0.2.0 tercatat terpisah. [Checkpoint M2](M2_VERIFIKASI.md#29-november-2026--live-acceptance-checkpoint)
+Commit implementasi `2662701` berada pada cabang `ui/v0.2.1-contrast-led-minimalism` berbasis merge PR #11 (`71e7de9`). PR #12 di-merge pada `1893a43`. Penerimaan live dan tindak lanjut tercatat di bawah. Penerimaan fondasi lab v0.2.0 tercatat terpisah. [Checkpoint M2](M2_VERIFIKASI.md#29-november-2026--live-acceptance-checkpoint)
 
 ## Implementasi
 
@@ -59,7 +59,11 @@ GT_BROWSER_TOOLS="$browser_tools" CHROMIUM_PATH=/usr/bin/chromium node tests/m2-
 
 Setel `GT_SCREENSHOTS` untuk memilih direktori hasil. Suite memuat build lokal `dist` di Chromium 156.0.8078.79 dan memblokir permintaan keluar. Google Sans Flex, Solar, React dan Scheduler tetap memakai aset dan pemberitahuan distribusi yang sama. [Lisensi](../public/licenses/THIRD_PARTY_NOTICES.txt)
 
+## Penerimaan live pemilik · 29 November 2026
+
+Pemilik menerima penyempurnaan visual v0.2.1 setelah melaporkan 8/8 cek live lulus. Cek mencakup hierarki/kontras terang dan gelap, halaman HP tanpa overflow, label jenis transaksi, kenyamanan Catat dan keyboard, motion navigasi/drawer, motion angka/grafik, feedback proses/sukses/gagal, dan buka ulang spreadsheet dummy M1. Laporan pemilik menyebut tangkapan layar iPhone Safari memperlihatkan keyboard numerik dan label transaksi. Pemilik juga melaporkan overlap berulang di sekitar kontrol tanggal pada Safari dan meminta pemisah ribuan otomatis saat mengetik. Reproduksi fisik overlap dan pengujian perbaikan dicatat di [verifikasi v0.2.2](V0_2_2_VERIFIKASI.md). [Komentar QC pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/12#issuecomment-7252892006)
+
 ## Batas uji dan rollback
 
 - QA memakai Chromium headless. Safari/iOS, Android dan tablet fisik, keyboard virtual, notch perangkat, pembaca layar langsung, serta OAuth/Sheets live masih terbuka. Efek keluar drawer menggunakan dukungan transisi top layer browser. Browser lama memakai penutupan dialog native.
-- Sebelum merge, rollback dengan menutup PR. Jika versi ini kelak dirilis, pulihkan v0.2.0 melalui PR revert atau pilihan deployment lab sebelumnya dengan persetujuan pemilik. Merge dan deployment v0.2.1 menunggu persetujuan.
+- Sebelum merge, rollback dengan menutup PR. Jika versi ini kelak dirilis, pulihkan v0.2.0 melalui PR revert atau pilihan deployment lab sebelumnya dengan persetujuan pemilik. Penerimaan ini berlaku untuk lingkup penyempurnaan lab v0.2.1.

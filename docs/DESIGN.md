@@ -124,3 +124,9 @@ One PR for lab v0.2.1; no finance engine, OAuth scope, Sheets schema, legacy, pa
 ### Implementasi dan bukti
 
 Estimasi harian menjadi fokus pada permukaan ink, diikuti saldo rekening dan arus eksternal. Tabel dan daftar memakai chip jenis yang konsisten. Grafik mempertahankan seri demo dan mendukung pemilihan dengan sentuh atau keyboard. Penyimpanan lokal berlangsung langsung dan sukses mengikuti hasil baca balik. Motion dan reduced motion diverifikasi di Chromium. [Detail implementasi, screenshot, dan hasil uji](M2_9_VERIFIKASI.md)
+
+## v0.2.2 — Catat dan Safari iPhone
+
+Kolom nominal dan biaya memakai `CurrencyInput` di atas komponen `Input` bersama. Tampilan mengelompokkan digit dengan titik dan memakai keyboard numerik. Komponen meneruskan digit tanpa separator atau string kosong ke draf. Teks yang ambigu tetap bisa dikoreksi dan memicu validasi form. Validasi transaksi menerapkan integer rupiah aman dengan nominal lebih dari nol serta biaya opsional. Komponen yang sama dapat dipakai untuk saldo awal, anggaran, utang, dan tabungan, dengan aturan validasi masing-masing.
+
+Kontrol tanggal tetap memakai picker native. Kolom grid dapat menyusut di bawah ukuran intrinsik kontrol. Batas ukuran tanggal mencakup padding dan border. Sheet mengikuti tinggi serta offset Visual Viewport, dengan scroll internal ke kontrol fokus saat ruang menyusut dan padding safe area tetap aktif. [Temuan, cakupan uji, dan checklist iPhone](V0_2_2_VERIFIKASI.md)

@@ -1,9 +1,9 @@
 # Panduan pengguna Gajian Terkendali Lab
 
-## Ruang demo v0.2.1
+## Ruang demo v0.2.2
 
 - Buka **Ringkasan** untuk melihat kas, estimasi aman dibelanjakan, alokasi, grafik, dan transaksi terakhir. Total saldo rekening mencakup tabungan. Pemasukan dan pengeluaran mencakup seluruh transaksi dalam sesi demo. Estimasi per hari memakai asumsi 20 hari. Pilih rentang arus kas November atau kategori pengeluaran untuk melihat rinciannya.
-- Pilih **Catat**, isi nominal rupiah, lalu pilih jenis transaksi, rekening dan tanggal. Untuk transfer, pilih rekening asal dan tujuan yang berbeda. Isi biaya aktual jika ada. Pokok transfer tetap di dalam kas dan biaya tercatat sebagai pengeluaran.
+- Pilih **Catat**, isi nominal rupiah, lalu pilih jenis transaksi, rekening dan tanggal. Untuk transfer, pilih rekening asal dan tujuan yang berbeda. Isi biaya aktual jika ada. Ketik 58000 untuk melihat 58.000. Kolom nominal dan biaya juga menerima tempelan seperti Rp 58.000. Geser isi formulir untuk mencapai tombol Simpan demo ketika keyboard terbuka. Pokok transfer tetap di dalam kas dan biaya tercatat sebagai pengeluaran.
 - Setelah konfirmasi simpan, transaksi demo tersedia setelah muat ulang di tab yang sama. Draf yang belum disimpan bertahan selama halaman tetap terbuka, termasuk saat memutar layar. Buka **Skenario uji demo** untuk mencoba proses tertunda, gagal dan konflik.
 - Gunakan **Cari transaksi** atau saring daftar di **Transaksi**. Daftar di HP dikelompokkan berdasarkan tanggal. Tombol mata menyembunyikan nominal dan grafik. Animasi mengikuti preferensi reduced motion perangkat. **Pengaturan** menyediakan tema Terang, Gelap dan Ikuti sistem. Buka **Tentang aplikasi** untuk **Lisensi & Atribusi**.
 - Pilih **Panduan pengguna** untuk mencari topik atau membuka tur. Di HP, panduan, rekening, pengaturan, dan **Diagnostik M1** berada di **Lainnya**. Gunakan akun uji dan spreadsheet dummy saat menjalankan [diagnostik M1](M1_POC.md).
