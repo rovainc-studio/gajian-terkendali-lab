@@ -59,3 +59,6 @@ PR #9 merged dengan izin pemilik pada `2fc8a18`. Screenshot browser pemilik memp
 ## 2026-11-29 — v0.2.1 refinement brief
 
 Owner approves hierarchy-first Contrast-led Minimalism refinement: 60–30–10 neutral ivory/ink and selective sage; distinct light/dark contrast; transaction readability; amount-first entry; chart clarity; purposeful motion including reduced motion. Record scope and acceptance in docs/DESIGN.md M2.9. M2 lab gate remains accepted; M3/M4 model work deferred to its milestone. Documentation only; no implementation, test rerun, dependency change, deployment or new migration. Tracker Excel not updated.
+
+## 2026-11-29 — Approved Core Finance principles
+Consolidated K01–K09 owner approvals and UX clarifications in docs/audit/APPROVED_FINANCE_CONTRACTS.md. Documentation only; no runtime changes or new test execution. Technical contracts and artifact/runtime validation remain open.
