@@ -18,6 +18,7 @@ export type LedgerInput = Readonly<{
   historyCoverage?: HistorySnapshot['coverage'];
   asOf: string;
   today: string;
+  validateFlowHistoryFrom?: string;
 }>;
 
 type EventTreatment = 'effective' | 'needs_review' | 'allocation_unconfirmed' |
@@ -206,26 +207,45 @@ function replayAccounts(
   return { ...atAsOf, boundaries, issues };
 }
 
-function cashBridge(openings: readonly OpeningPosition[], events: readonly LedgerEvent[]) {
+function cashBridge(
+  openings: readonly OpeningPosition[], events: readonly LedgerEvent[], validateFrom?: string,
+) {
   const flows: BaseFlows<bigint> = {
     externalIncome: 0n, ordinaryExpenses: 0n, transactionFees: 0n, combinedTransferFees: 0n, financingFees: 0n,
     loanDisbursement: 0n, principalRepayment: 0n, unclassifiedOutflow: 0n, signedAdjustments: 0n,
   };
+  const issues: LedgerIssue[] = [];
+  const withDerived = () => {
+    const totalFees = flows.transactionFees + flows.financingFees;
+    return { ...flows, totalFees, economicExpenses: flows.ordinaryExpenses + totalFees };
+  };
+  function checkFlows(date: string) {
+    for (const [field, amount] of Object.entries(withDerived())) {
+      if (!parseIdr(amount.toString()).ok) issues.push({ code: 'overflow', field, date });
+    }
+  }
+  let day: string | undefined;
   for (const event of events) {
+    if (validateFrom !== undefined && event.date !== day) {
+      if (day !== undefined && day >= validateFrom) checkFlows(day);
+      if ((day === undefined || day < validateFrom) && event.date > validateFrom) checkFlows(validateFrom);
+    }
     const classified = classifyFlows(event);
     for (const field of flowFields) flows[field] += classified[field] ?? 0n;
+    day = event.date;
   }
   const openingTotal = openings.reduce((total, opening) => total + BigInt(opening.amount), 0n);
-  const totalFees = flows.transactionFees + flows.financingFees;
-  const economicExpenses = flows.ordinaryExpenses + totalFees;
+  if (validateFrom !== undefined) checkFlows(day === undefined || day < validateFrom ? validateFrom : day);
+  const totals = withDerived();
   const byExternalCash = openingTotal + flows.externalIncome + flows.loanDisbursement -
-    economicExpenses - flows.principalRepayment - flows.unclassifiedOutflow + flows.signedAdjustments;
-  return { byExternalCash, flows: { ...flows, totalFees, economicExpenses } };
+    totals.economicExpenses - flows.principalRepayment - flows.unclassifiedOutflow + flows.signedAdjustments;
+  return { byExternalCash, flows: totals, issues };
 }
 
 /** Project a synthetic ledger at end of day from supplied dates and immutable financial facts. */
 export function projectLedger({
   accounts, baseline, events, asOf, today, historyCoverage = 'complete',
+  validateFlowHistoryFrom,
 }: LedgerInput): LedgerProjection {
   const invalid = (issues: LedgerIssue[], coverage: Coverage = {
     events: [], archiveBoundaries: [], missingOpeningAccountIds: [], missingCashEventIds: [],
@@ -234,6 +254,11 @@ export function projectLedger({
   });
   const window = classifyDateCoverage(asOf, baseline?.date, today);
   if (!window.ok) return invalid([window.error]);
+  if (validateFlowHistoryFrom !== undefined) {
+    const validationWindow = classifyDateCoverage(validateFlowHistoryFrom, baseline.date, asOf);
+    if (!validationWindow.ok) return invalid([validationWindow.error]);
+    if (validationWindow.value !== 'covered') return invalid([{ code: 'invalid_date_range', field: 'validateFlowHistoryFrom' }]);
+  }
 
   if (!Array.isArray(accounts as unknown)) return invalid([{ code: 'invalid_accounts', field: 'accounts' }]);
   const registry = readAccountRegistry(accounts, today);
@@ -327,7 +352,10 @@ export function projectLedger({
         (event.observedDebit !== undefined && event.observedDebit !== '0'))) counts.transactions++;
   }
 
-  const { byExternalCash, flows } = cashBridge(openings.filter(opening => opening.effectiveOn <= asOf), effectiveEvents);
+  const { byExternalCash, flows, issues: historyIssues } = cashBridge(
+    openings.filter(opening => opening.effectiveOn <= asOf), effectiveEvents, validateFlowHistoryFrom,
+  );
+  if (historyIssues.length) return invalid(historyIssues, coverage);
   for (const [field, amount] of Object.entries(flows)) {
     if (!parseIdr(amount.toString()).ok) issues.push({ code: 'overflow', field, date: asOf });
   }

@@ -94,3 +94,22 @@ Dijalankan pada `main` `8efc736` dengan perubahan dokumen dan fixture PR ini. No
 | `TZ=UTC node docs/audit/fixtures/check-m3_1.mjs` dan perintah yang sama dengan `TZ=America/Los_Angeles` | Lulus di kedua zona. 3 ledger dan 7 checkpoint dalam dua urutan akun dan peristiwa, 25 kasus uang, 11 tanggal, 9 kapasitas, 8 arsip, 6 penyesuaian, 5 transfer, 1 pembayaran tanpa alokasi dan 8 upaya alokasi. |
 | Sintaks scaffold legacy dan pemeriksaan diff | `node --check docs/audit/legacy-checks.cjs` dan `git diff --check` lulus. Pemeriksaan diff aplikasi, tes M1/M2 dan lockfile kosong. |
 | Bukti yang masih diperlukan | Unit engine menunggu persetujuan amendemen dan otorisasi. Replay legacy menunggu artefak tersanitasi. Google Sheets/Apps Script dummy, kapasitas arsip, regresi Google live dan Safari iPhone fisik belum dijalankan. |
+
+## Penerimaan terkonsolidasi M3.1 Native
+
+Bukti lokal mencakup Sprint 01–04 dengan data sintetis. Status berikut berlaku pada basis merge PR #20 `bcde8ae` dan perubahan Sprint 04. [Bukti Sprint 04](../../engineering/m3_1-native/sprint-04-verification.txt) · [API dan invariant](../../engineering/m3_1-native/README.md)
+
+| Kasus | Bukti unit terisolasi | Gate dan bukti tersisa |
+| --- | --- | --- |
+| T31-01–02 · Rupiah, overflow | Lulus. Operasi eksak, penjumlahan harian dan kumulatif, serta penolakan overflow. | Uji adapter dan integrasi dengan pembacaan dan penyimpanan yang akan dipilih. |
+| T31-03–05 · Baseline, rekening, arsip | Lulus. Konfirmasi Rp0, saldo kosong, identitas, batas aktif 50, arsip dan pulih, rekonsiliasi batas historis sesudah koreksi. | Preflight Sheets dummy, alur pengguna, dan pemeriksaan fisik. |
+| T31-06 · Tanggal bisnis dan zona | Lulus. Fixture kalender dan dua zona host. | Verifikasi sel Date/serial, locale, runtime dan penyimpanan zona. |
+| T31-07–08 · Revisi awal dan cakupan | Lulus. Revisi sebelum histori, pengunci setelah pembatalan atau impor, tanggal efektif, histori prabaseline, dan karantina. | Integrasi setup, pratinjau, dan review pada UI. |
+| T31-09–10 · Transfer dan pembayaran | Lulus. Arus transfer, debit pembayaran tunggal, split parsial, alokasi baru dan koreksi dengan kas dan count tetap. | Pemetaan legacy dan kewajiban historis menunggu artefak, replay serta bukti runtime. |
+| T31-11–12 · Penyesuaian, audit dan hasil invalid | Lulus. Delta positif/negatif/nol, versi usang, replay dan konflik, delta beku, rantai koreksi, referensi, arsip historis, dan status kas/klasifikasi. | UI **Sesuaikan saldo**, hak akses aktor, write/read-back, retry setelah timeout, dua penulis, respons hilang, edit manual, dan pemilihan adapter. |
+| T31-13 · UX dan perangkat | Regresi Chromium lokal mencakup aplikasi M1/M2. | Alur M3.1, aksesibilitas perangkat, serta Safari iPhone fisik. |
+| T31-14 · Kompatibilitas legacy | Scaffold lulus pemeriksaan sintaks. | Hash dan provenance sumber, template dan manifest tersanitasi, T01–T08/O01–O04, Sheets/Apps Script dummy, dan review selisih/paritas. |
+| T31-15 · Regresi M1/M2 | Lulus. 56 tes M1/M2, Chromium dan 14 berkas `dist` identik dengan basis. | Regresi Google live penuh dan Safari perangkat. |
+| T31-16 · Kapasitas arsip | Lulus untuk volume sintetis 0, 50 dan 1.000 arsip. | Kapasitas yang didukung, jumlah baca, integritas baca balik, latensi, ukuran dan kuota di runtime. |
+
+Integrasi aplikasi, pilihan adapter dan penyimpanan, migrasi K09/R09 serta QA dan otorisasi rilis tetap memiliki gate tersendiri. Hasil unit in-memory membuktikan keputusan atas snapshot yang diberikan. Atomisitas penyimpanan dan perilaku penulis paralel masih memerlukan bukti runtime.

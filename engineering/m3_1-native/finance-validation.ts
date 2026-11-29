@@ -7,7 +7,9 @@ export type IssueCode = DateErrorCode | MoneyErrorCode | 'balance_unknown' | 'ba
   'duplicate_effective_date' | 'invalid_evidence' | 'active_limit' | 'future' |
   'invalid_baseline' | 'baseline_locked' | 'stale_version' | 'operation_conflict' |
   'missing_accounts' | 'duplicate_opening' | 'opening_requires_zero' |
-  'review_context' | 'archive_boundary_conflict' | 'invalid_audit';
+  'review_context' | 'archive_boundary_conflict' | 'invalid_audit' | 'stale_preview' |
+  'missing_history' | 'partial_history' | 'invalid_reference' | 'inactive_record' |
+  'outside_baseline' | 'duplicate_effect' | 'partial_cash' | 'version_overflow' | 'allocation_mismatch';
 
 export type FinanceIssue = Readonly<{ code: IssueCode; field: string; accountId?: string }>;
 type Failure = Readonly<{ ok: false; error: FinanceIssue }>;
