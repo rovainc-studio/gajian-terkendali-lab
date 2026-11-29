@@ -1,0 +1,52 @@
+v24.22.3
+11.19.1
+
+added 45 packages in 1s
+
+> gajian-terkendali-lab@0.2.1 typecheck
+> tsc --noEmit
+
+
+> gajian-terkendali-lab@0.2.1 test
+> vitest run
+
+
+ RUN  v5.1.2 /workspace/gajian-terkendali-lab
+
+
+ Test Files  5 passed (5)
+      Tests  56 passed (56)
+   Start at  14:41:26
+   Duration  404ms (transform 51%, import 22%, tests 22%, worker 5%)
+
+
+> gajian-terkendali-lab@0.2.1 test
+> vitest run tests/ledger.test.ts tests/oauth.test.ts tests/sheets.test.ts tests/spreadsheetReference.test.ts
+
+
+ RUN  v5.1.2 /workspace/gajian-terkendali-lab
+
+
+ Test Files  4 passed (4)
+      Tests  53 passed (53)
+   Start at  14:41:27
+   Duration  286ms (tests 47%, transform 24%, import 22%, worker 7%)
+
+
+> gajian-terkendali-lab@0.2.1 build
+> tsc --noEmit && vite build
+
+vite v8.4.0 building client environment for production...
+transforming...
+✓ 29 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.45 kB │ gzip:  0.29 kB
+dist/assets/style-2dg98zo2.css    3.28 kB │ gzip:  1.24 kB
+dist/assets/shell-oS-OSEfI.css   21.13 kB │ gzip:  5.56 kB
+dist/assets/ledger-DyVwaGB1.js    1.17 kB │ gzip:  0.64 kB
+dist/assets/App-BXg5NKxi.js       8.60 kB │ gzip:  3.01 kB
+dist/assets/Shell-DQF7BdvA.js    33.88 kB │ gzip: 10.36 kB
+dist/assets/index-DgCJe5tY.js   221.54 kB │ gzip: 69.52 kB
+
+✓ built in 142ms

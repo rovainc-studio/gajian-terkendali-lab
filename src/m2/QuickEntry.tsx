@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { accounts } from '../finance/ledger';
 import { accountLabels, categories, demoEntry, demoId, kinds, DemoConflict, saveDemo } from './demo';
@@ -23,6 +23,14 @@ export function QuickEntry({ draft, update, onClose, onSaved, open }: {
   const form = useRef<HTMLFormElement>(null);
   const busy = state === 'processing';
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (state === 'error' || state === 'pending' || state === 'conflict') {
+      form.current?.querySelector<HTMLElement>('[data-recovery-action]')?.focus();
+    }
+    if (state === 'recovery') form.current?.querySelector<HTMLElement>('[name="amount"]')?.focus();
+  }, [open, state]);
+
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
     update({ ...draft, [key]: value });
     setErrors(previous => ({ ...previous, [key]: undefined }));
@@ -36,9 +44,9 @@ export function QuickEntry({ draft, update, onClose, onSaved, open }: {
     setMode(chosen);
     setState('processing');
     try {
-      // A bounded delay makes the simulated outcomes observable during demo review.
-      await new Promise(resolve => window.setTimeout(resolve, chosen === 'normal' ? 240 : 550));
       if (chosen !== 'normal') {
+        // These scenarios simulate a response so the processing state can be reviewed.
+        await new Promise(resolve => window.setTimeout(resolve, 550));
         setState(chosen);
         return;
       }
@@ -69,23 +77,27 @@ export function QuickEntry({ draft, update, onClose, onSaved, open }: {
   }
 
   const transfer = draft.kind === 'Transfer';
-  return <Dialog title="Catat transaksi" onClose={onClose} open={open} drawer busy={busy}>
-    <p className="muted">Gunakan data contoh. Data demo tersimpan di tab ini.</p>
+  return <Dialog title="Catat transaksi" onClose={onClose} open={open} drawer busy={busy} initialFocus='[name="amount"]:enabled'>
+    <p className="muted">Gunakan data contoh untuk sesi tab ini.</p>
     <form ref={form} className="entry-form" noValidate onSubmit={submit}>
-      <fieldset disabled={Boolean(attempt)}>
-        <legend>Jenis transaksi</legend>
-        <div className="segments">
-          {kinds.map(kind => <label key={kind} className="segment">
-            <input type="radio" name="kind" checked={draft.kind === kind}
-              onChange={() => {
-                update({ ...draft, kind, category: categories[kind][0] });
-                setErrors({});
-                setState(undefined);
-              }} /> <span>{kind}</span>
-          </label>)}
+      <fieldset className="entry-fields" disabled={Boolean(attempt)} aria-label="Detail transaksi">
+        <div className="entry-amount">
+          <Input label="Nominal (Rp)" name="amount" inputMode="numeric" value={draft.amount}
+            placeholder="0" error={errors.amount} onChange={event => change('amount', event.target.value)} />
         </div>
-        <Input label="Nominal (Rp)" name="amount" inputMode="numeric" value={draft.amount}
-          placeholder="0" error={errors.amount} onChange={event => change('amount', event.target.value)} />
+        <fieldset className="entry-kind">
+          <legend>Jenis transaksi</legend>
+          <div className="segments">
+            {kinds.map(kind => <label key={kind} className="segment">
+              <input type="radio" name="kind" checked={draft.kind === kind}
+                onChange={() => {
+                  update({ ...draft, kind, category: categories[kind][0] });
+                  setErrors({});
+                  setState(undefined);
+                }} /> <span>{kind}</span>
+            </label>)}
+          </div>
+        </fieldset>
         <div className="form-grid">
           <Select label={transfer ? 'Rekening asal' : 'Rekening'} name="account" value={draft.account}
             onChange={event => change('account', event.target.value as Draft['account'])}>
@@ -119,9 +131,9 @@ export function QuickEntry({ draft, update, onClose, onSaved, open }: {
       <div className="modal-actions">
         <Button disabled={busy} onClick={onClose}>Tutup dan simpan draf</Button>
         {attempt && (state === 'error' || state === 'pending') &&
-          <Button variant="primary" onClick={() => void persist(attempt, 'normal')}>Coba simpan lokal</Button>}
+          <Button data-recovery-action variant="primary" onClick={() => void persist(attempt, 'normal')}>Coba simpan lokal</Button>}
         {state === 'conflict' &&
-          <Button variant="primary" onClick={() => { setAttempt(undefined); setMode('normal'); setState('recovery'); }}>Tinjau draf</Button>}
+          <Button data-recovery-action variant="primary" onClick={() => { setAttempt(undefined); setMode('normal'); setState('recovery'); }}>Tinjau draf</Button>}
         {!attempt && <Button type="submit" variant="primary">Simpan demo</Button>}
       </div>
     </form>

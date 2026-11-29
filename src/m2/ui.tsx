@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useLayoutEffect, useId, useRef } from 'react';
 import type {
   ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes,
 } from 'react';
@@ -42,12 +42,12 @@ export function Select({ label, error, children, 'aria-describedby': describedBy
   </div>;
 }
 
-export function Dialog({ title, children, onClose, drawer = false, busy = false, open = true }: {
-  title: string; children: ReactNode; onClose: () => void; drawer?: boolean; busy?: boolean; open?: boolean;
+export function Dialog({ title, children, onClose, drawer = false, busy = false, open = true, initialFocus }: {
+  title: string; children: ReactNode; onClose: () => void; drawer?: boolean; busy?: boolean; open?: boolean; initialFocus?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const dialog = ref.current!;
     const opener = document.activeElement;
@@ -60,17 +60,21 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
     }
     dialog.showModal();
     fitViewport();
+    if (initialFocus) dialog.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
     viewport?.addEventListener('resize', fitViewport);
     viewport?.addEventListener('scroll', fitViewport);
     return () => {
       viewport?.removeEventListener('resize', fitViewport);
       viewport?.removeEventListener('scroll', fitViewport);
       dialog.close();
-      if (opener instanceof HTMLElement && opener.getClientRects().length) opener.focus();
+      if (opener instanceof HTMLElement && opener.getClientRects().length) {
+        opener.focus({ preventScroll: true });
+      } else if (drawer) {
+        document.querySelector<HTMLElement>('.page-head h1')?.focus({ preventScroll: true });
+      }
     };
-  }, [open]);
-  if (!open) return null;
-  return <dialog ref={ref} className={drawer ? 'modal drawer' : 'modal'} aria-labelledby={titleId}
+  }, [open, drawer, initialFocus]);
+  return <dialog ref={ref} className={drawer ? 'modal drawer' : 'modal'} aria-labelledby={titleId} inert={!open}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="modal-head">
       <h2 id={titleId}>{title}</h2>
@@ -102,7 +106,7 @@ export function Toast({ children, onClose }: { children: ReactNode; onClose: () 
 }
 
 export function Skeleton({ label }: { label: string }) {
-  return <div className="skeleton" role="status"><span className="sr-only">{label}</span><i /><i /><i /></div>;
+  return <div className="skeleton" role="img" aria-label={label}><i /><i /><i /></div>;
 }
 
 export function Empty({ title, children }: { title: string; children: ReactNode }) {

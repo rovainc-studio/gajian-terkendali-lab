@@ -31,6 +31,8 @@ Perbarui PROGRESS.csv, CHANGELOG.md dan HANDOVER.md setiap milestone dengan comm
 
 Mulai dari validasi artefak dan sisa audit M0; baca docs/audit/LEGACY_AUDIT.md, SCHEMA_AND_RULES.md, DESIGN_AND_DECISIONS.md, REGRESSION_AND_MIGRATION.md serta docs/WISHLIST.md. Pastikan source/template legacy yang disanitasi tersedia dan terverifikasi, kontrak data dan aturan finansial disepakati serta fixture regresi siap. Belum ada izin implementasi perubahan skema atau migrasi/write data nyata. Prioritas parity legacy dan integritas finansial; jaga GT 1.x dan data pengguna, OAuth minimal, target Rp0. Jangan mengulang eksplorasi UI tanpa bug fungsional.
 
-## v0.2.1 — Bounded UX refinement before M3
+## v0.2.1 — Contrast-led Minimalism
 
-Owner requested stronger hierarchy and theme contrast (60–30–10, ivory/ink neutral base, limited sage accent), more readable transactions and amount-first quick entry, and perceptible motion. See docs/DESIGN.md M2.9 for the working brief and acceptance. One refinement sprint only; preserve M2 lab acceptance, financial/OAuth/Sheets/legacy contracts and all responsive regressions. Financial model separation remains M3/M4. Code/deployment approval remains separate. No further redesign before M3 unless functional/accessibility blockers.
+Implementasi M2.9 (`2662701`) berbasis merge PR #11 (`71e7de9`) pada cabang `ui/v0.2.1-contrast-led-minimalism`. Ringkasan menonjolkan estimasi harian dan membedakan saldo rekening, arus eksternal, serta rencana alokasi. Catat dimulai dari nominal. Daftar HP dikelompokkan menurut tanggal dan grafik dapat dipilih. Motion normal serta reduced motion tercakup dalam tes Chromium. Finance Engine, diagnostik M1, OAuth, kontrak Sheets dan skema data sama dengan basis.
+
+Typecheck, build, 56 tes, 53 regresi M1 terpisah, 18 kombinasi viewport-tema dan empat skenario motion lulus. Review pemilik, perangkat fisik, Safari/iOS, pembaca layar langsung dan regresi Google live tetap terbuka. Sebelum merge, rollback dengan menutup PR. Merge maupun deployment menunggu persetujuan pemilik. [Bukti dan cara uji ulang](docs/M2_9_VERIFIKASI.md)
