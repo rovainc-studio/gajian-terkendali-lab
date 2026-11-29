@@ -1,0 +1,45 @@
+import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
+
+const rupiah = new Intl.NumberFormat('id-ID');
+
+export function money(value: string, signed = false) {
+  const digits = BigInt(value);
+  const sign = digits < 0n ? '−' : signed && digits > 0n ? '+' : '';
+  return sign + 'Rp' + rupiah.format(digits < 0n ? -digits : digits);
+}
+
+export const accountTypes = { operational: 'Operasional', savings: 'Tabungan' } as const;
+export const transactionTypes = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
+
+export function issueMessage({ code, field }: LedgerIssue) {
+  switch (code) {
+    case 'missing':
+      if (field === 'reason') return 'Isi alasan penyesuaian.';
+      if (field === 'amount') return 'Isi nominal transaksi.';
+      if (field === 'observed') return 'Isi saldo yang teramati, termasuk 0 jika cocok.';
+      return 'Isi setiap saldo awal. Ketik 0 jika saldo awalnya nol.';
+    case 'invalid_label': return 'Isi nama rekening.';
+    case 'duplicate_label': return 'Nama rekening sudah dipakai.';
+    case 'active_limit': return 'Batas setup adalah 50 rekening.';
+    case 'missing_accounts': return 'Tambahkan setidaknya satu rekening.';
+    case 'invalid_format': return 'Gunakan rupiah bulat tanpa pecahan atau eksponen.';
+    case 'invalid_sign': return 'Nominal transaksi harus positif dan biaya minimal Rp0.';
+    case 'overflow': return 'Nominal atau hasilnya melebihi batas rupiah yang didukung.';
+    case 'same_account': return 'Rekening asal dan tujuan harus berbeda.';
+    case 'unknown_account': return 'Pilih rekening yang terdaftar.';
+    case 'outside_baseline': return 'Tanggal harus pada atau setelah tanggal saldo awal.';
+    case 'future': return 'Tanggal tidak boleh setelah hari bisnis ini.';
+    case 'invalid_date':
+    case 'invalid_date_range':
+    case 'date_out_of_range': return 'Masukkan tanggal kalender yang valid dalam rentang yang ditampilkan.';
+    case 'baseline_locked':
+    case 'review_context': return 'Histori sudah tercatat. Buka kembali Sesuaikan saldo untuk meninjau saldo berjalan.';
+    case 'stale_version':
+    case 'stale_preview': return 'Catatan saldo berubah. Periksa kembali sebelum menyimpan.';
+    case 'operation_conflict':
+    case 'duplicate_id': return 'ID ini sudah digunakan. Tutup dan buka kembali formulir.';
+    case 'partial_cash':
+    case 'partial_history': return 'Riwayat belum lengkap. Saldo belum dapat dikonfirmasi.';
+    default: return 'Perubahan belum bisa dikonfirmasi. Periksa isian dan coba lagi.';
+  }
+}
