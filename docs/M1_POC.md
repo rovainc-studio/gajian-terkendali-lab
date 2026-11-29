@@ -1,6 +1,6 @@
 # M1 — POC diagnostik Google Sheets
 
-Deployment pertama v0.1.0 menggunakan merge PR #4 `219f82629b82bf589ffff31d9ae9cd0bf378d792`. Patch v0.1.1 disiapkan dari commit itu pada branch `engineering/m1-v0.1.1-persistence`. Persetujuan saat ini mencakup implementasi patch dummy. Deployment kedua, migrasi produksi dan pengaktifan billing memerlukan persetujuan terpisah. [Bukti verifikasi M1](M1_VERIFIKASI.md)
+Deployment pertama v0.1.0 menggunakan merge PR #4 `219f82629b82bf589ffff31d9ae9cd0bf378d792`. Patch v0.1.1 disiapkan dari commit itu pada branch `engineering/m1-v0.1.1-persistence`. Deployment kedua dari merge PR #5 `57e25cb` berhasil setelah pemilik merge untuk uji persistence. Deployment berikutnya, migrasi produksi dan pengaktifan billing memerlukan persetujuan terpisah. [Bukti verifikasi M1](M1_VERIFIKASI.md)
 
 ## Menjalankan secara lokal
 
@@ -50,7 +50,7 @@ Lakukan setelah review, persetujuan deployment yang terpisah, dan merge oleh pem
 
 ## Checklist OAuth dan isolasi dua akun Google
 
-Status per 28 November 2026 merangkum bukti pada v0.1.0. Kotak kosong menandai langkah yang masih terbuka; detailnya ada di [bukti verifikasi](M1_VERIFIKASI.md#v010--bukti-live-pemilik-pada-pr-4). Gunakan profil browser A dan B yang terpisah, masing-masing dengan satu akun uji yang sudah terdaftar. Beri label lokal File A dan File B. Simpan ID file hanya di catatan uji lokal, dan gunakan label tersebut di PR.
+Checklist historis per 28 November 2026. Untuk status penerimaan 29 November dan perbedaan kualitas bukti, lihat [checkpoint v0.1.1](M1_VERIFIKASI.md#29-november-2026--live-acceptance-checkpoint-v011). Kotak di bawah merupakan catatan awal dan prosedur regresi, bukan status terbaru. Gunakan profil browser A dan B yang terpisah, masing-masing dengan satu akun uji yang sudah terdaftar. Beri label lokal File A dan File B. Simpan ID file hanya di catatan uji lokal, dan gunakan label tersebut di PR.
 
 | Cek | Tindakan dan hasil yang diharapkan |
 | --- | --- |
@@ -70,7 +70,7 @@ Catat untuk tiap baris tanggal, SHA commit, origin, browser/perangkat, label aku
 
 ## Checklist deployment kedua dan persistence
 
-Seluruh butir ini masih terbuka. Jalankan dengan dua profil browser dan **File A serta File B asli dari deployment pertama**. Hindari membuat file pengganti selama pembandingan.
+Prosedur sebelum deployment kedua, dipertahankan sebagai checklist regresi; hasil aktual lihat checkpoint terbaru di atas. Jalankan dengan dua profil browser dan **File A serta File B asli dari deployment pertama**. Hindari membuat file pengganti selama pembandingan.
 
 - [ ] **Ambil baseline sebelum deployment.** Pada v0.1.0 (`219f826`), buka file masing-masing melalui ID. Catat secara lokal ID spreadsheet, nama tab, setiap ID transaksi beserta nominal dan biaya, jumlah transaksi serta saldo. File A seharusnya memiliki tiga transaksi dan kas Rp52.500. Konfirmasi isi File B dari akunnya sendiri. Jika File B kosong, catat kosong. Kelulusan untuk file kosong hanya membuktikan file dapat dibuka dan tetap kosong. Untuk pembuktian retensi transaksi File B, fixture harus sudah ada dan dicatat sebelum deployment.
 - [ ] **Verifikasi rilis baru.** Setelah pemilik mengizinkan deployment kedua, catat SHA yang benar-benar dibangun, waktu, hasil build dan origin dari Cloudflare Pages. Buka origin lab yang sama di kedua profil, lalu muat ulang hingga header menampilkan **v0.1.1**. Pertahankan OAuth client dan origin lab yang sama.
