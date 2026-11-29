@@ -1,7 +1,7 @@
 ID,Milestone,Status,Acceptance evidence,Blocker,Next action
 M0,Foundation,Dokumen disetujui; validasi terbuka,PR3 merged ea072be; 8 baseline dan 4 observasi lokal sebelumnya; identitas template dikonfirmasi; skema XLSX statis; prinsip D02 disetujui,Runtime Google belum diuji; artefak sumber absen; review scaffold dan detail aturan historis terbuka,Validasi runtime dengan workbook dummy dan tinjau artefak serta scaffold regresi
-M1,Technical proof,v0.1.0 live; v0.1.1 siap review,PR4 merge 219f826; deploy awal dan consent per-file; File A 3 transaksi dan reconnect; A/B saling ditolak; patch typecheck build dan 53 tes lulus,Deployment kedua dan persistence A/B; isi File B; Owner/Restricted; denied consent; expiry/revoke; dua tab dan konflik live; preview branch dan biaya/kuota aktual; tautan privasi/ketentuan sebelum rilis,Review patch lalu jalankan checklist M1 setelah persetujuan deployment terpisah
-M2,Design system,Not started,,Accent not approved,Prototype responsive shell and help center
+M1,Technical proof,Gate POC siap diterima pemilik,PR4 219f826 dan PR5 57e25cb deploy; 53 tes dilaporkan lulus; OAuth per-file; dua file terbaca setelah update; isolasi via ID; pemilik melaporkan checklist manual lulus; plan Free dan kuota dashboard terverifikasi,Review penerimaan; regresi silang URL dan raw row; detail log manual; validasi skala dan kebijakan sebelum rilis,Tinjau PR dokumentasi lalu terima gate POC dan lanjut diskusi desain M2
+M2,Design system,Siap diskusi; belum implementasi,,Aksen dan token belum disetujui; persetujuan implementasi diperlukan,Tinjau referensi Ledger; setujui visual direction lalu prototype shell dan panduan
 M3,Core migration,Not started,,Legacy regression audit pending,Map data schema and test cases
 M4,Financial intelligence,Not started,,Formula rules pending,Specify safe-to-spend and income mapping
 M5,Planning and advanced,Not started,,Dependencies on core,Refine backlog
