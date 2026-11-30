@@ -104,3 +104,7 @@ Build statis `npm run build:sandbox` menghasilkan `dist-sandbox/` untuk QA iPhon
 ## GT2 Native Sandbox v0.3.1 — Kelola rekening
 
 Draft Issue #26 pada basis `dfc8978`. Pembukaan memakai tanggal bisnis setelah baseline dengan saldo Rp0. Rename dan visibilitas menjaga ID, saldo dan histori. [Pengujian, risiko dan rollback](docs/NATIVE_SANDBOX_031_VERIFIKASI.md)
+
+## GT2 Native Sandbox v0.3.2 — Transaction Experience
+
+Draft di atas `cf0c54d` memperbaiki input nominal dan menambah metadata kategori/catatan serta Riwayat di sandbox sintetis. [Amendemen, pengujian dan rollback](docs/NATIVE_SANDBOX_032_VERIFIKASI.md)

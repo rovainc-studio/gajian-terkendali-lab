@@ -1,5 +1,9 @@
 # Changelog
 
+## Native Sandbox v0.3.2 · draft Transaction Experience
+
+Separator ribuan langsung di seluruh kolom rupiah, kategori bawaan dan kustom, catatan, serta riwayat dengan pencarian dan filter. [Verifikasi dan batas](docs/NATIVE_SANDBOX_032_VERIFIKASI.md)
+
 ## Native Sandbox v0.3.1 · draft kelola rekening
 
 Tambah rekening Rp0 setelah tanggal baseline, ubah nama, dan sembunyikan/tampilkan kembali dengan ID serta histori tetap. [Bukti dan batas uji](docs/NATIVE_SANDBOX_031_VERIFIKASI.md)

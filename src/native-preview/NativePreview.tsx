@@ -1,14 +1,18 @@
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, Card, Dialog, Empty, Feedback, Icon, Input, Select } from '../m2/ui';
 import type { Account, AccountAtDate, AccountType } from '../../engineering/m3_1-native/account-registry';
 import type { OperationAuditEntry } from '../../engineering/m3_1-native/adjustment-engine';
 import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
-import type { PreviewController, TransactionCommand, TransactionEvent } from './controller';
+import type { PreviewController, TransactionCommand } from './controller';
+import { CurrencyInput } from './CurrencyInput';
 import { AccountForm } from './AccountForm';
 import type { AccountEditor } from './AccountForm';
 import { AdjustmentForm, TransactionForm } from './FinanceForms';
-import { accountTypes, issueMessage, money, transactionTypes } from './presentation';
+import { CategoryForm } from './CategoryForm';
+import type { CategoryEditor } from './CategoryForm';
+import { TransactionHistory, TransactionList } from './TransactionHistory';
+import { accountTypes, issueMessage, money } from './presentation';
 
 type Props = { controller: PreviewController };
 const previewLabel = 'Pratinjau lokal · data sintetis';
@@ -35,12 +39,17 @@ function Brand({ mobile = false }: { mobile?: boolean }) {
 const navLinks = [
   { href: '#ringkasan', title: 'Ringkasan', icon: 'home-2' },
   { href: '#rekening', title: 'Rekening', icon: 'wallet' },
+  { href: '#riwayat', title: 'Riwayat', icon: 'bill-list' },
   { href: '#panduan', title: 'Panduan', icon: 'book' },
 ];
 
-function Navigation({ mobile = false, enabled, onEntry }: { mobile?: boolean; enabled: boolean; onEntry: () => void }) {
-  return <nav className={mobile ? 'bottom-nav' : 'nav-group'} aria-label={mobile ? 'Navigasi seluler' : 'Navigasi utama'}>
-    {navLinks.map(({ href, title, icon }) => <a className="nav-link" key={href} href={href}>
+function Navigation({ mobile = false, enabled, history, onEntry }: {
+  mobile?: boolean; enabled: boolean; history: boolean; onEntry: () => void;
+}) {
+  return <nav className={mobile ? 'bottom-nav' + (enabled ? ' has-history' : '') : 'nav-group'} aria-label={mobile ? 'Navigasi seluler' : 'Navigasi utama'}>
+    {navLinks.filter(link => enabled || link.href !== '#riwayat').map(({ href, title, icon }) =>
+      <a className="nav-link" key={href} href={href}
+        aria-current={href === (history ? '#riwayat' : '#ringkasan') ? 'page' : undefined}>
       <Icon name={icon + '-broken'} />{title}
     </a>)}
     {mobile && <Button className="nav-link mobile-entry" variant="quiet" disabled={!enabled} onClick={onEntry}>
@@ -90,9 +99,9 @@ function Setup({ controller, onConfirmed }: Props & { onConfirmed: () => void })
           onChange={event => { controller.setSetupDate(event.target.value); update(); }} />
         <div className="opening-rows">
           {accounts.map(account => <div className="opening-row" key={account.id}>
-            <Input label={account.label + ' · saldo awal (Rp)'} value={openings[account.id] ?? ''}
+            <CurrencyInput signed label={account.label + ' · saldo awal (Rp)'} value={openings[account.id] ?? ''}
               error={error?.accountId === account.id ? issueMessage(error) : undefined}
-              onChange={event => { controller.setOpening(account.id, event.target.value); update(); }} />
+              onValueChange={value => { controller.setOpening(account.id, value); update(); }} />
             <Button variant="quiet" className="square" aria-label={'Hapus ' + account.label} onClick={() => {
               controller.removeAccount(account.id);
               setAccountError(undefined);
@@ -141,17 +150,11 @@ function Dashboard({ controller, onAdjust, onManage }: Props & {
   onAdjust: (account: Account) => void;
   onManage: (row?: AccountAtDate) => void;
 }) {
-  const { baseline, events, audit, today } = controller.snapshot;
+  const { baseline, accounts, categories, audit, today } = controller.snapshot;
   const registry = controller.registry;
   const result = controller.projection;
   const projection = result.ok && result.value.cashStatus === 'confirmed' ? result.value : undefined;
-  const describeAccount = (id: string) => registry.ok
-    ? registry.value.accounts.find(row => row.account.id === id)?.account.label ?? 'Rekening tidak tersedia'
-    : 'Rekening tidak tersedia';
-  const recent = events.filter((event): event is TransactionEvent =>
-    event.status === 'posted' && (event.kind === 'income' || event.kind === 'expense' || event.kind === 'transfer'))
-    .slice(-5).reverse();
-
+  const recent = controller.transactions.slice(0, 10);
   const rows = registry.ok ? registry.value.accounts : [];
   const visible = rows.filter(row => row.status === 'active');
   const hidden = rows.filter(row => row.status === 'hidden');
@@ -221,18 +224,12 @@ function Dashboard({ controller, onAdjust, onManage }: Props & {
           </details>}
         </Card>
         <Card className="native-panel">
-          <h2>Transaksi terbaru</h2>
-          {recent.length === 0 ? <Empty title="Belum ada transaksi">Pilih Catat untuk menambahkan transaksi contoh pertama.</Empty>
-            : <ul className="transaction-list native-activity">{recent.map(event => <li key={event.id}>
-              <div><span className={'type-chip ' + event.kind}>{transactionTypes[event.kind]}</span><div className="activity-account">
-                {describeAccount(event.account)}{event.kind === 'transfer' && <> → {describeAccount(event.destination)}</>}
-              </div></div>
-              <div className="numeric">
-                <strong>{event.kind === 'income' ? '+' : event.kind === 'expense' ? '−' : ''}{money(event.kind === 'transfer' ? event.sent : event.amount)}</strong>
-                <small><time dateTime={event.date}>{event.date}</time></small>
-                {event.kind !== 'income' && event.fee && event.fee !== '0' && <small>Biaya {money(event.fee)}</small>}
-              </div>
-            </li>)}</ul>}
+          <div className="section-head">
+            <h2>Transaksi terbaru</h2>
+            <a className="button quiet" href="#riwayat">Lihat riwayat</a>
+          </div>
+          {recent.length ? <TransactionList rows={recent} accounts={accounts} categories={categories} />
+            : <Empty title="Belum ada transaksi">Pilih Catat untuk menambahkan transaksi contoh pertama.</Empty>}
         </Card>
       </div>
       <Card className="native-panel native-flows">
@@ -260,8 +257,26 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
   const [entry, setEntry] = useState<TransactionCommand>();
   const [adjusting, setAdjusting] = useState<Account>();
   const [accountEditor, setAccountEditor] = useState<AccountEditor>();
+  const [categoryEditor, setCategoryEditor] = useState<CategoryEditor>();
+  const [hash, setHash] = useState(location.hash);
   const [setupKey, setSetupKey] = useState(0);
   const enabled = controller.snapshot.baseline.status === 'confirmed';
+  const history = enabled && hash === '#riwayat';
+
+  useEffect(() => {
+    const sync = () => setHash(location.hash);
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (history) {
+      window.scrollTo(0, 0);
+      document.querySelector<HTMLElement>('.page-head h1')?.focus({ preventScroll: true });
+    } else if (hash === '#rekening' || hash === '#panduan' || hash === '#ringkasan') {
+      document.getElementById(hash.slice(1))?.scrollIntoView();
+    }
+  }, [hash, history]);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -277,17 +292,19 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
     setEntry(undefined);
     setAdjusting(undefined);
     setAccountEditor(undefined);
+    setCategoryEditor(undefined);
+    location.hash = '#ringkasan';
     setSetupKey(value => value + 1);
     setReset(false);
     setNotice('Pratinjau direset. Siapkan kembali rekening contoh.');
   }
 
   return <div className="shell native-shell">
-    <a className="skip-link" href="#ringkasan">Lewati ke konten</a>
+    <a className="skip-link" href={history ? '#riwayat' : '#ringkasan'}>Lewati ke konten</a>
     <aside className="sidebar">
       <Brand />
-      <Navigation enabled={enabled} onEntry={openEntry} />
-      <p className="sidebar-foot muted">Native Finance Preview v0.3.1</p>
+      <Navigation history={history} enabled={enabled} onEntry={openEntry} />
+      <p className="sidebar-foot muted">Native Finance Preview v0.3.2</p>
     </aside>
     <div className="workspace">
       <header className="topbar">
@@ -299,33 +316,36 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
         </div>
       </header>
       {sandboxNotice}
-      <main className="content native-content" id="ringkasan" tabIndex={-1}>
+      <main className="content native-content" id={history ? 'riwayat' : 'ringkasan'} tabIndex={-1}>
         <header className="page-head">
           <div>
             {!sandbox && <span className="demo-badge">{previewLabel}</span>}
-            <h1 tabIndex={-1}>{enabled ? 'Ringkasan' : 'Siapkan saldo awal'}</h1>
-            <p className="muted">{enabled ? 'Saldo rekening dan arus kas sejak tanggal saldo awal.' : 'Saldo kas menunggu konfirmasi saldo awal.'}</p>
+            <h1 tabIndex={-1}>{history ? 'Riwayat transaksi' : enabled ? 'Ringkasan' : 'Siapkan saldo awal'}</h1>
+            {!history && <p className="muted">{enabled ? 'Saldo rekening dan arus kas sejak tanggal saldo awal.' : 'Saldo kas menunggu konfirmasi saldo awal.'}</p>}
           </div>
           {enabled && <div className="page-actions"><Button className="desktop-entry" variant="primary" onClick={openEntry}>
             <Icon name="add-circle-bold-duotone" />Catat
           </Button></div>}
         </header>
         {notice && <div className="native-notice"><Feedback tone="success">{notice}</Feedback></div>}
-        {enabled ? <Dashboard controller={controller} onAdjust={setAdjusting}
+        {history ? <TransactionHistory controller={controller}
+          onCategory={category => setCategoryEditor({ category, expectedVersion: controller.snapshot.version })} />
+          : enabled ? <Dashboard controller={controller} onAdjust={setAdjusting}
           onManage={row => setAccountEditor({ row, expectedVersion: controller.snapshot.version })} />
           : <Setup key={setupKey} controller={controller} onConfirmed={() => {
             setNotice('Saldo awal dikonfirmasi.');
             requestAnimationFrame(() => document.querySelector<HTMLElement>('.page-head h1')?.focus());
           }} />}
-        <Card className="native-panel native-guide">
+        {!history && <Card className="native-panel native-guide">
           <h2 id="panduan">Panduan singkat</h2>
           <p className="muted">Isi saldo awal, lalu pilih Catat untuk memasukkan pemasukan, pengeluaran, atau transfer contoh. Gunakan Sesuaikan saldo untuk meninjau selisih pada rekening.</p>
           <p className="muted">Tambah rekening saat setup atau mulai hari bisnis setelah tanggal saldo awal. Rekening tambahan mulai dari Rp0.</p>
+          <p className="muted">Buka Riwayat untuk mencari transaksi, memfilter tanggal dan mengelola kategori contoh.</p>
           <p className="muted">Gunakan data sintetis saja. Reset, muat ulang, atau buka tab baru untuk memulai dari setup awal.</p>
-        </Card>
+        </Card>}
       </main>
     </div>
-    <Navigation mobile enabled={enabled} onEntry={openEntry} />
+    <Navigation mobile history={history} enabled={enabled} onEntry={openEntry} />
     {entry && <TransactionForm notice={sandboxNotice} controller={controller} command={entry} onClose={() => setEntry(undefined)}
       onSaved={() => { setEntry(undefined); setNotice('Transaksi terkonfirmasi di pratinjau.'); }} />}
     {adjusting && <AdjustmentForm notice={sandboxNotice} account={adjusting} controller={controller} onClose={() => setAdjusting(undefined)}
@@ -336,9 +356,14 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
         setNotice(message);
         if (moved) requestAnimationFrame(() => document.getElementById('rekening')?.focus());
       }} />}
+    {categoryEditor && <CategoryForm controller={controller} editor={categoryEditor} notice={sandboxNotice}
+      onClose={() => setCategoryEditor(undefined)} onSaved={message => {
+        setCategoryEditor(undefined);
+        setNotice(message);
+      }} />}
     {reset && <Dialog title="Reset pratinjau?" onClose={() => setReset(false)} initialFocus="[data-cancel-reset]">
       {sandboxNotice}
-      <p className="muted">Rekening contoh, transaksi, penyesuaian, draf, dan pilihan tema di halaman ini akan direset.</p>
+      <p className="muted">Rekening contoh, transaksi, kategori kustom, penyesuaian, draf, dan pilihan tema di halaman ini akan direset.</p>
       <div className="modal-actions"><Button data-cancel-reset onClick={() => setReset(false)}>Batal</Button>
         <Button variant="primary" onClick={resetPreview}>Reset pratinjau</Button></div>
     </Dialog>}

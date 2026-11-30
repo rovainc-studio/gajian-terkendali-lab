@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { CurrencyInput } from '../m2/CurrencyInput';
+import { CurrencyInput } from './CurrencyInput';
 import { Button, Dialog, Feedback, Input, Select } from '../m2/ui';
 import type { Account } from '../../engineering/m3_1-native/account-registry';
 import type { BalancePreview, OperationAuditEntry } from '../../engineering/m3_1-native/adjustment-engine';
 import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
-import type { PreviewController, ReviewedAdjustment, TransactionCommand, TransactionDraft, TransactionKind } from './controller';
+import { MAX_NOTE_LENGTH } from './controller';
+import { defaultCategory } from './categories';
+import type { PreviewIssue, PreviewController, ReviewedAdjustment, TransactionCommand, TransactionDraft, TransactionKind } from './controller';
 import { issueMessage, money, transactionTypes } from './presentation';
 
 type FormProps = { controller: PreviewController; onClose: () => void; notice?: ReactNode };
@@ -16,9 +18,9 @@ type EntryProps = FormProps & {
 
 export function TransactionForm({ controller, command, onClose, onSaved, notice }: EntryProps) {
   const [draft, setDraft] = useState(command.draft);
-  const [error, setError] = useState<LedgerIssue>();
+  const [error, setError] = useState<PreviewIssue>();
   const saving = useRef(false);
-  const { today, baseline } = controller.snapshot;
+  const { today, baseline, categories } = controller.snapshot;
   const accounts = controller.transactionAccounts(draft.date);
   const accountValue = (id: string) => accounts.some(row => row.account.id === id) ? id : '';
   const options = accounts.map(({ account, status }) => <option key={account.id} value={account.id}>
@@ -29,6 +31,7 @@ export function TransactionForm({ controller, command, onClose, onSaved, notice 
 
   function change<K extends keyof TransactionDraft>(field: K, value: TransactionDraft[K]) {
     const next = { ...draft, [field]: value };
+    if (field === 'kind' && next.kind !== draft.kind) next.categoryId = defaultCategory(next.kind);
     setDraft(next);
     controller.updateTransactionDraft(next);
     setError(undefined);
@@ -78,6 +81,18 @@ export function TransactionForm({ controller, command, onClose, onSaved, notice 
           error={fieldError('date', 'baseline', 'today')} onChange={event => change('date', event.target.value)} />
         {draft.kind !== 'income' && <CurrencyInput label="Biaya aktual (opsional)" value={draft.fee} error={fieldError('fee')}
           onValueChange={value => change('fee', value)} />}
+      </div>
+      <div className="form-grid">
+        <Select label="Kategori transaksi" value={draft.categoryId} disabled={transfer} error={fieldError('categoryId')}
+          onChange={event => change('categoryId', event.target.value)}>
+          <option value="">Pilih kategori</option>
+          {categories.filter(category => category.kind === draft.kind && (!category.archived || category.id === draft.categoryId))
+            .map(category => <option key={category.id} value={category.id} disabled={category.archived}>
+              {category.name}{category.archived ? ' (diarsipkan)' : ''}
+            </option>)}
+        </Select>
+        <Input label="Catatan transaksi (opsional)" maxLength={MAX_NOTE_LENGTH} autoComplete="off"
+          value={draft.note} error={fieldError('note')} onChange={event => change('note', event.target.value)} />
       </div>
       {transfer && <p className="muted">Rekening tujuan menerima nominal penuh. Biaya tambahan dibebankan ke rekening asal.</p>}
       {error && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
@@ -151,8 +166,8 @@ export function AdjustmentForm({ account, controller, onClose, onSaved, notice }
     <p className="muted">{account.label} · {context === 'opening' ? 'Perubahan saldo awal' : 'Penyesuaian saldo berjalan'}</p>
     <form className="entry-form" noValidate onSubmit={submit}>
       <div className="form-grid">
-        <Input label="Saldo teramati (Rp)" name="observed" value={observed}
-          onChange={event => { setObserved(event.target.value); invalidateReview(); }}
+        <CurrencyInput signed label="Saldo teramati (Rp)" name="observed" value={observed}
+          onValueChange={value => { setObserved(value); invalidateReview(); }}
           error={error?.field === 'observed' ? issueMessage(error) : undefined} />
         <Input label="Tanggal saldo" type="date" readOnly={context === 'opening'} min={account.openedOn} max={today} value={date}
           onChange={event => { setDate(event.target.value); invalidateReview(); }} />

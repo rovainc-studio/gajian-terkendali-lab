@@ -1,4 +1,4 @@
-import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
+import type { PreviewIssue } from './controller';
 
 const rupiah = new Intl.NumberFormat('id-ID');
 
@@ -11,15 +11,19 @@ export function money(value: string, signed = false) {
 export const accountTypes = { operational: 'Operasional', savings: 'Tabungan' } as const;
 export const transactionTypes = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
 
-export function issueMessage({ code, field }: LedgerIssue) {
+export function issueMessage({ code, field }: PreviewIssue) {
   switch (code) {
     case 'missing':
       if (field === 'reason') return 'Isi alasan penyesuaian.';
       if (field === 'amount') return 'Isi nominal transaksi.';
       if (field === 'observed') return 'Isi saldo yang teramati, termasuk 0 jika cocok.';
       return 'Isi setiap saldo awal. Ketik 0 jika saldo awalnya nol.';
-    case 'invalid_label': return 'Isi nama rekening.';
-    case 'duplicate_label': return 'Nama rekening sudah dipakai.';
+    case 'invalid_category': return 'Pilih kategori yang sesuai dengan jenis transaksi.';
+    case 'archived_category': return 'Kategori sudah diarsipkan. Pilih kategori aktif.';
+    case 'invalid_category_style': return 'Periksa ikon, warna, atau pemetaan kategori.';
+    case 'invalid_note': return 'Catatan maksimal 120 karakter.';
+    case 'invalid_label': return field === 'categoryName' ? 'Isi nama kategori (maksimal 60 karakter).' : 'Isi nama rekening.';
+    case 'duplicate_label': return field === 'categoryName' ? 'Nama kategori sudah dipakai untuk jenis ini.' : 'Nama rekening sudah dipakai.';
     case 'active_limit': return 'Batasnya 50 rekening aktif, termasuk rekening yang disembunyikan.';
     case 'missing_accounts': return 'Tambahkan setidaknya satu rekening.';
     case 'invalid_format': return 'Gunakan rupiah bulat tanpa pecahan atau eksponen.';
