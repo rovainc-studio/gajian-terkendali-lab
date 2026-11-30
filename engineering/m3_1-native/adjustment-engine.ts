@@ -1,22 +1,23 @@
 import { markCommittedHistory, projectOpenings, reviseOpeningBalance } from './baseline';
 import { classifyDateCoverage } from './business-date';
 import { isOpaqueId } from './finance-validation';
+import { accountPostings, classifyFlows, flowFields, isOrdinaryTransaction } from './ledger-events';
 import { projectLedger } from './ledger-projection';
 import { adjustmentDelta, parseIdr, sumIdr } from './money';
 import {
   adjustmentEventId, adjustmentReference, applyAuditPayload, canonicalOperation, operationDate,
-  paymentReference, replayOperationAudit, sameOperation,
+  paymentReference, replayOperationAudit, sameOperation, transactionReference,
 } from './operation-audit';
 import type { ConfirmedBaseline } from './baseline';
 import type { FinanceResult } from './finance-validation';
 import type { LedgerInput, LedgerIssue, LedgerProjection } from './ledger-projection';
 import type {
-  AdjustmentReference, AdjustmentSnapshot, BalanceConfirmation, FinanceOperation, OperationAuditEntry, PaymentReference,
+  AdjustmentReference, AdjustmentSnapshot, BalanceConfirmation, FinanceOperation, OperationAuditEntry, PaymentReference, TransactionChange, TransactionReference,
 } from './operation-audit';
 
 export type {
   AdjustmentReference, AdjustmentSnapshot, BalanceConfirmation, FinanceOperation, OperationAuditEntry,
-  OperationPayload, PaymentReference, RepaymentSplit,
+  OperationPayload, PaymentReference, RepaymentSplit, TransactionChange, TransactionReference,
 } from './operation-audit';
 
 type ConfirmedLedger = Extract<LedgerProjection, { cashStatus: 'confirmed' }>;
@@ -233,6 +234,26 @@ function reviewState(snapshot: AdjustmentSnapshot): OperationResult<Replayed> {
   return state;
 }
 
+export { transactionEventId } from './operation-audit';
+
+export function readAuditedTransactions(snapshot: AdjustmentSnapshot) {
+  const state = replayOperationAudit(snapshot);
+  if (!state.ok) return state;
+  return { ok: true, value: [...state.value.replay.events.values()].filter(isOrdinaryTransaction) } as const;
+}
+
+export function reviewTransactionRecord(snapshot: AdjustmentSnapshot, recordId: string): OperationResult<Readonly<{
+  expectedVersion: number;
+  target: TransactionReference;
+}>> {
+  const reviewed = reviewState(snapshot);
+  if (!reviewed.ok) return reviewed;
+  const target = transactionReference(reviewed.value.replay, recordId);
+  if (!target.ok) return failure(target.error);
+  if (target.value.event.date < snapshot.baseline.date) return failure({ code: 'outside_baseline', field: 'date' });
+  return { ok: true, value: { expectedVersion: snapshot.version, target: target.value } };
+}
+
 /** Review the active revision that may be replaced or cancelled. */
 export function reviewAdjustmentRecord(snapshot: AdjustmentSnapshot, recordId: string): OperationResult<Readonly<{
   expectedVersion: number;
@@ -284,16 +305,62 @@ function verifyEffect(
   ))) return failure({ code: 'reconciliation_mismatch', field: 'operationEffects' });
 }
 
+
+function verifyTransactionEffect(before: ConfirmedLedger, after: ConfirmedLedger, payload: TransactionChange) {
+  const old = payload.target.event.date <= after.asOf ? payload.target.event : undefined;
+  const next = payload.kind === 'correct_transaction' && payload.replacement.date <= after.asOf
+    ? payload.replacement : undefined;
+  const expected = new Map<string, bigint>();
+  for (const posting of old ? accountPostings(old) : []) expected.set(posting.accountId, -posting.delta);
+  for (const { accountId, delta } of next ? accountPostings(next) : []) {
+    expected.set(accountId, (expected.get(accountId) ?? 0n) + delta);
+  }
+  const oldFlows = old ? classifyFlows(old) : {};
+  const nextFlows = next ? classifyFlows(next) : {};
+  const oldBalances = new Map(before.balances.accounts.map(row => [row.accountId, row.balance]));
+  const amountsMatch = after.balances.accounts.length === oldBalances.size && after.balances.accounts.every(row => {
+    const previous = oldBalances.get(row.accountId);
+    return previous !== undefined && BigInt(row.balance) - BigInt(previous) === (expected.get(row.accountId) ?? 0n);
+  });
+  const flowsMatch = flowFields.every(field =>
+    BigInt(after.flows[field]) - BigInt(before.flows[field]) === (nextFlows[field] ?? 0n) - (oldFlows[field] ?? 0n));
+  const countsMatch = after.counts.transactions - before.counts.transactions === Number(!!next) - Number(!!old) &&
+    after.counts.adjustments === before.counts.adjustments;
+  if (!amountsMatch || !flowsMatch || !countsMatch) {
+    return failure({ code: 'reconciliation_mismatch', field: 'operationEffects', date: after.asOf });
+  }
+}
+
 function verifyCandidate(
   snapshot: AdjustmentSnapshot, baseline: ConfirmedBaseline, state: Replayed, current: ConfirmedLedger,
-  atDate: ConfirmedLedger, receipt: OperationAuditEntry,
+  previousInput: LedgerInput, atDate: ConfirmedLedger, receipt: OperationAuditEntry,
 ): OperationResult<FinanceOperationResult> {
   const candidate = { ...snapshot, baseline, version: receipt.resultingVersion,
     audit: [...state.entries.values(), receipt] };
   // Candidate events include the audit overlay. The source array remains unchanged.
   const input = ledgerInput(candidate, state);
-  const result = completeLedger(candidate, projectLedger({ ...input, validateFlowHistoryFrom: receipt.effectiveOn }));
+  const { payload } = receipt;
+  const from = payload.kind === 'correct_transaction' && payload.replacement.date < receipt.effectiveOn
+    ? payload.replacement.date : receipt.effectiveOn;
+  const result = completeLedger(candidate, projectLedger({ ...input, validateFlowHistoryFrom: from }));
   if (!result.ok) return result;
+  if (payload.kind === 'correct_transaction' || payload.kind === 'cancel_transaction') {
+    const issue = verifyTransactionEffect(current, result.value, payload);
+    if (issue) return issue;
+    const touchedDates = new Set([receipt.effectiveOn]);
+    if (payload.kind === 'correct_transaction') touchedDates.add(payload.replacement.date);
+    touchedDates.delete(snapshot.today);
+    for (const asOf of touchedDates) {
+      const before = asOf === atDate.asOf ? { ok: true as const, value: atDate }
+        : completeLedger(snapshot, projectLedger({ ...previousInput, asOf }));
+      if (!before.ok) return before;
+      const after = completeLedger(candidate, projectLedger({ ...input, asOf }));
+      if (!after.ok) return after;
+      const mismatch = verifyTransactionEffect(before.value, after.value, payload);
+      if (mismatch) return mismatch;
+    }
+    return { ok: true, value: { status: 'applied', snapshot: candidate, receipt } };
+  }
   const issue = verifyEffect(current, result.value, receipt);
   if (issue) return issue;
   if (receipt.effectiveOn !== snapshot.today) {
@@ -329,6 +396,13 @@ export function applyFinanceOperation(snapshot: AdjustmentSnapshot, input: Finan
   if (!current.ok) return current;
   const { payload } = operation;
   const effectiveOn = operationDate(payload);
+  if ((payload.kind === 'correct_transaction' || payload.kind === 'cancel_transaction') &&
+    state.value.replay.events.has(operation.operationId)) return failure({ code: 'operation_conflict', field: 'operationId' });
+  if (payload.kind === 'correct_transaction') {
+    const nextWindow = classifyDateCoverage(payload.replacement.date, snapshot.baseline.date, snapshot.today);
+    if (!nextWindow.ok) return failure(nextWindow.error);
+    if (nextWindow.value !== 'covered') return failure({ code: nextWindow.value, field: 'date' });
+  }
   const window = classifyDateCoverage(effectiveOn, snapshot.baseline.date, snapshot.today);
   if (!window.ok) return failure(window.error);
   if (window.value !== 'covered') return failure({ code: window.value, field: 'effectiveOn' });
@@ -364,7 +438,7 @@ export function applyFinanceOperation(snapshot: AdjustmentSnapshot, input: Finan
   if (!Number.isSafeInteger(resultingVersion)) return failure({ code: 'version_overflow', field: 'version' });
   const outcome = applyAuditPayload(state.value.replay, operation);
   if (!outcome.ok) return failure(outcome.error);
-  return verifyCandidate(snapshot, baseline, state.value, current.value, atDate.value, {
+  return verifyCandidate(snapshot, baseline, state.value, current.value, ledger, atDate.value, {
     ...operation, ...outcome.value, effectiveOn, resultingVersion,
   });
 }

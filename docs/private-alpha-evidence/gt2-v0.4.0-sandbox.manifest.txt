@@ -1,0 +1,13 @@
+SHA-256                                                          Bytes  Path
+a892ac3dcb27f0324c904893c3bf7bf749ed75a6655adf8957588804edff9a27      464  404.html
+8ef868b3eeed0d579db523b35e215412e42b995d0ab81d19e6d3c654e8fed509      350  _headers
+4f2ce47af77a0bb9ec3dbd2e81bab7eb97fbcfcd94e47fa63510bb4271b09113    50832  assets/google-sans-flex.woff2
+deff6fdddc5f33f4c4368749a553e8c1eb78168590bd5082638f6c88e5b940a1    26765  assets/index-CTPaNmZz.css
+6476d666773a102c41c4912a3b51505ae2fab0ab78d581752f9bbc66a857ed41   345531  assets/index-D72ePNdZ.js
+fac09034d1d7465caa4f240457a8514b25b8e1e87e7fc7b48457df2fce397cf9    28958  assets/solar.svg
+28f105b2b13d90f2f4de956b71911460cd479c15c757ff9e586bcb2ddd795a3b      728  index.html
+d557539df68e771cc1eedcc91d13f70fca930e508d11eedcafa4b15db49e3744    17023  licenses/CC-BY-4.0.txt
+7168a081fbcea8dbe975e3a015c4e340761b3b4ddf8de0c8a818543f773a29e0     4350  licenses/OFL.txt
+da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93     1088  licenses/REACT-MIT.txt
+06232e8f48b749327cff6fa101a8b3542491baa660e08bec80925c362b6c4804     1485  licenses/THIRD_PARTY_NOTICES.txt
+3357d187785346cd63cd38a7237ff6246aae45d698860737b10b913e15c2c9d1     1585  licenses/TRADEMARKS.txt

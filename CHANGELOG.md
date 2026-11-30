@@ -1,5 +1,9 @@
 # Changelog
 
+## Private Alpha v0.4.0 · draft tahap A
+
+K05, bukti kelengkapan revisi, serialisasi kanonis, recovery dan penyimpanan mock lokal. Siapkan usulan schema dan QA dummy untuk review. [Tahap A–C](docs/PRIVATE_ALPHA_STAGE_A.md)
+
 ## Native Sandbox v0.3.2 · draft Transaction Experience
 
 Separator ribuan langsung di seluruh kolom rupiah, kategori bawaan dan kustom, catatan, serta riwayat dengan pencarian dan filter. [Verifikasi dan batas](docs/NATIVE_SANDBOX_032_VERIFIKASI.md)

@@ -42,6 +42,10 @@ export function issueMessage({ code, field }: PreviewIssue) {
     case 'stale_version':
       return 'Data pratinjau berubah. Buka ulang form atau tinjau kembali sebelum menyimpan.';
     case 'stale_preview': return 'Catatan saldo berubah. Periksa kembali sebelum menyimpan.';
+    case 'invalid_audit':
+      return field === 'reason' ? 'Isi alasan perubahan (maksimal 120 karakter).' : 'Bukti audit tidak valid.';
+    case 'inactive_record': return 'Transaksi ini sudah dibatalkan atau diganti.';
+    case 'invalid_reference': return 'Referensi transaksi tidak dapat diverifikasi.';
     case 'operation_conflict':
     case 'duplicate_id': return 'ID ini sudah digunakan. Tutup dan buka kembali formulir.';
     case 'partial_cash':

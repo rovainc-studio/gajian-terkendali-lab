@@ -7,17 +7,18 @@ import type { BalancePreview, OperationAuditEntry } from '../../engineering/m3_1
 import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
 import { MAX_NOTE_LENGTH } from './controller';
 import { defaultCategory } from './categories';
-import type { PreviewIssue, PreviewController, ReviewedAdjustment, TransactionCommand, TransactionDraft, TransactionKind } from './controller';
+import type { PreviewIssue, PreviewController, ReviewedAdjustment, ReviewedTransaction, TransactionCommand, TransactionDraft, TransactionKind } from './controller';
 import { issueMessage, money, transactionTypes } from './presentation';
 
 type FormProps = { controller: PreviewController; onClose: () => void; notice?: ReactNode };
-type EntryProps = FormProps & {
-  command: TransactionCommand;
-  onSaved: () => void;
-};
+type EntryProps = FormProps & { onSaved: () => void } & (
+  | { command: TransactionCommand; revision?: never }
+  | { command?: never; revision: ReviewedTransaction }
+);
 
-export function TransactionForm({ controller, command, onClose, onSaved, notice }: EntryProps) {
-  const [draft, setDraft] = useState(command.draft);
+export function TransactionForm({ controller, command, revision, onClose, onSaved, notice }: EntryProps) {
+  const [draft, setDraft] = useState(revision ? revision.draft : command.draft);
+  const [reason, setReason] = useState('');
   const [error, setError] = useState<PreviewIssue>();
   const saving = useRef(false);
   const { today, baseline, categories } = controller.snapshot;
@@ -33,7 +34,7 @@ export function TransactionForm({ controller, command, onClose, onSaved, notice 
     const next = { ...draft, [field]: value };
     if (field === 'kind' && next.kind !== draft.kind) next.categoryId = defaultCategory(next.kind);
     setDraft(next);
-    controller.updateTransactionDraft(next);
+    if (!revision) controller.updateTransactionDraft(next);
     setError(undefined);
   }
 
@@ -41,7 +42,7 @@ export function TransactionForm({ controller, command, onClose, onSaved, notice 
     event.preventDefault();
     if (saving.current) return;
     saving.current = true;
-    const result = controller.post({ ...command, draft });
+    const result = revision ? controller.changeTransaction(revision, reason, draft) : controller.post({ ...command, draft });
     if (result.ok) onSaved();
     else {
       setError(result.error);
@@ -49,11 +50,12 @@ export function TransactionForm({ controller, command, onClose, onSaved, notice 
     }
   }
 
-  return <Dialog title="Catat transaksi" drawer onClose={onClose} initialFocus="[name=amount]">
+  return <Dialog title={revision ? "Koreksi transaksi" : "Catat transaksi"} drawer onClose={onClose} initialFocus="[name=amount]">
     {notice}
-    <p className="muted">Gunakan nominal contoh dalam rupiah bulat.</p>
+    <p className="muted">{revision ? 'Simpan transaksi pengganti. Transaksi semula dan alasan perubahan tetap tercatat.'
+      : 'Gunakan nominal contoh dalam rupiah bulat.'}</p>
     <form className="entry-form" noValidate onSubmit={submit}>
-      <fieldset>
+      <fieldset disabled={!!revision}>
         <legend>Jenis transaksi</legend>
         <div className="segments">
           {(Object.keys(transactionTypes) as TransactionKind[]).map(kind => <label className="segment" key={kind}>
@@ -86,19 +88,59 @@ export function TransactionForm({ controller, command, onClose, onSaved, notice 
         <Select label="Kategori transaksi" value={draft.categoryId} disabled={transfer} error={fieldError('categoryId')}
           onChange={event => change('categoryId', event.target.value)}>
           <option value="">Pilih kategori</option>
-          {categories.filter(category => category.kind === draft.kind && (!category.archived || category.id === draft.categoryId))
-            .map(category => <option key={category.id} value={category.id} disabled={category.archived}>
-              {category.name}{category.archived ? ' (diarsipkan)' : ''}
+          {categories.filter(category => category.kind === draft.kind && (!category.archived || category.id === draft.categoryId || category.id === revision?.details.category.id))
+            .map(category => <option key={category.id} value={category.id} disabled={category.archived && category.id !== revision?.details.category.id}>
+              {category.id === revision?.details.category.id ? revision.details.category.name : category.name}{category.archived ? ' (diarsipkan)' : ''}
             </option>)}
         </Select>
         <Input label="Catatan transaksi (opsional)" maxLength={MAX_NOTE_LENGTH} autoComplete="off"
           value={draft.note} error={fieldError('note')} onChange={event => change('note', event.target.value)} />
       </div>
       {transfer && <p className="muted">Rekening tujuan menerima nominal penuh. Biaya tambahan dibebankan ke rekening asal.</p>}
+      {revision && <Input label="Alasan koreksi" value={reason} maxLength={MAX_NOTE_LENGTH} autoComplete="off"
+        error={fieldError('reason')} onChange={event => { setReason(event.target.value); setError(undefined); }} />}
       {error && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
       <div className="modal-actions">
-        <Button onClick={onClose}>Tutup dan simpan draf</Button>
-        <Button type="submit" variant="primary">Simpan transaksi</Button>
+        <Button onClick={onClose}>{revision ? 'Tutup' : 'Tutup dan simpan draf'}</Button>
+        <Button type="submit" variant="primary">{revision ? 'Simpan koreksi' : 'Simpan transaksi'}</Button>
+      </div>
+    </form>
+  </Dialog>;
+}
+
+export function CancellationForm({ controller, revision, onClose, onSaved, notice }: FormProps & {
+  revision: ReviewedTransaction; onSaved: () => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<PreviewIssue>();
+  const saving = useRef(false);
+  const event = revision.target.event;
+  const nominal = event.kind === 'transfer' ? event.sent : event.amount;
+
+  function submit(submission: FormEvent) {
+    submission.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
+    const result = controller.changeTransaction(revision, reason);
+    if (result.ok) onSaved();
+    else {
+      setError(result.error);
+      saving.current = false;
+    }
+  }
+
+  return <Dialog title="Batalkan transaksi" drawer onClose={onClose} initialFocus="[name=reason]">
+    {notice}
+    <p>{transactionTypes[event.kind]} · {money(nominal)} · {event.date}</p>
+    <p className="muted">Saldo dan arus kas akan dihitung ulang. Transaksi asli dan alasan pembatalan tetap ada di riwayat.</p>
+    <form className="entry-form" noValidate onSubmit={submit}>
+      <Input name="reason" label="Alasan pembatalan" value={reason} maxLength={MAX_NOTE_LENGTH}
+        error={error?.field === 'reason' ? issueMessage(error) : undefined} autoComplete="off"
+        onChange={change => { setReason(change.target.value); setError(undefined); }} />
+      {error && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
+      <div className="modal-actions">
+        <Button onClick={onClose}>Tutup</Button>
+        <Button type="submit" variant="primary">Konfirmasi pembatalan</Button>
       </div>
     </form>
   </Dialog>;
