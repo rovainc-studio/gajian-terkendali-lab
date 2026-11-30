@@ -394,6 +394,52 @@ async function exerciseHistory(page) {
   });
 }
 
+async function exerciseK05(page) {
+  const sheet = dialog(page);
+  await page.getByRole('link', { name: 'Riwayat', exact: true }).click();
+  await heading(page, 'Riwayat transaksi').waitFor();
+  const original = page.locator('.native-activity li').filter({ hasText: 'Operasional → Dana cadangan' })
+    .filter({ hasText: 'Rp10.000' });
+  await button(original, 'Koreksi').click();
+  await verifySandboxNotice(sheet);
+  const amount = sheet.getByLabel('Nominal (Rp)');
+  const fee = sheet.getByLabel('Biaya aktual (opsional)');
+  assert.equal(await amount.inputValue(), '10.000');
+  assert.equal(await fee.inputValue(), '1.000');
+  await amount.fill('12000');
+  await fee.fill('1500');
+  await button(sheet, 'Simpan koreksi').click();
+  assert.match(await sheet.getByRole('alert').innerText(), /Isi alasan/);
+  await sheet.getByLabel('Alasan koreksi').fill('Biaya contoh dikoreksi');
+  await button(sheet, 'Simpan koreksi').click();
+  await sheet.waitFor({ state: 'hidden' });
+  assert.equal(await button(original, 'Koreksi').count(), 0);
+  await original.getByText('Jejak perubahan', { exact: true }).click();
+  assert.match(await original.innerText(), /Diganti oleh.*Biaya contoh dikoreksi/);
+  const replacement = page.locator('.native-activity li').filter({ hasText: 'Pengganti' })
+    .filter({ hasText: 'Operasional → Dana cadangan' });
+  assert.match(await replacement.innerText(), /Rp12[.]000.*Rp1[.]500/s);
+
+  const expense = page.locator('.native-activity li').filter({ hasText: 'Bukti sintetis langka' });
+  await button(expense, 'Batalkan').click();
+  await verifySandboxNotice(sheet);
+  await sheet.getByLabel('Alasan pembatalan').fill('Duplikat uji');
+  await button(sheet, 'Konfirmasi pembatalan').evaluate(node => { node.click(); node.click(); });
+  await sheet.waitFor({ state: 'hidden' });
+  await page.getByLabel('Status transaksi').selectOption('cancelled');
+  assert.equal(await page.locator('.native-activity li').count(), 1);
+  await expense.getByText('Jejak perubahan', { exact: true }).click();
+  assert.match(await expense.innerText(), /Duplikat uji/);
+  assert.equal(await button(expense, 'Batalkan').count(), 0);
+  await page.getByRole('link', { name: 'Ringkasan', exact: true }).click();
+  await heading(page, 'Ringkasan').waitFor();
+  await expectMoney(page, { 'cash-total': 'Rp133.500', income: 'Rp50.000', expenses: 'Rp33.500', reconciliation: 'Rp0' });
+  if (!sandbox) {
+    await button(page, 'Simpan contoh').click();
+    await page.getByText(/Simpanan contoh terverifikasi/).waitFor();
+  }
+}
+
 async function adjust(page, value, reason) {
   await button(page, 'Sesuaikan saldo Operasional').click();
   const sheet = dialog(page);
@@ -530,7 +576,10 @@ async function exerciseViewport(width, height, dark) {
   }
 
   await manageAccounts(page, startDate, width === 390);
-  if (width === 390) await exerciseHistory(page);
+  if (width === 390) {
+    await exerciseHistory(page);
+    await exerciseK05(page);
+  }
   else {
     await page.getByRole('link', { name: 'Riwayat', exact: true }).click();
     await heading(page, 'Riwayat transaksi').waitFor();
@@ -548,7 +597,7 @@ async function exerciseViewport(width, height, dark) {
   await newTab.close();
   await button(page, 'Reset').click();
   await page.keyboard.press('Escape');
-  await expectMoney(page, { 'cash-total': width === 390 ? '−Rp999.866.000' : 'Rp134.000' });
+  await expectMoney(page, { 'cash-total': width === 390 ? 'Rp133.500' : 'Rp134.000' });
   await button(page, 'Reset').click();
   await button(dialog(page), 'Reset pratinjau').click();
   await heading(page, initialHeading).waitFor();
@@ -556,6 +605,18 @@ async function exerciseViewport(width, height, dark) {
   assert.equal(await page.getByLabel('Tabungan · saldo awal (Rp)').count(), 0);
   assert.equal(await theme(page).getAttribute('aria-pressed'), 'false');
   await isolation(page);
+  if (width === 390 && !sandbox) {
+    await button(page, 'Buka simpanan contoh').click();
+    await heading(page, 'Ringkasan').waitFor();
+    await expectMoney(page, { 'cash-total': 'Rp133.500', expenses: 'Rp33.500', reconciliation: 'Rp0' });
+    await page.getByRole('link', { name: 'Riwayat', exact: true }).click();
+    await heading(page, 'Riwayat transaksi').waitFor();
+    await page.getByLabel('Status transaksi').selectOption('cancelled');
+    assert.equal(await page.getByText('Bukti sintetis langka', { exact: true }).count(), 1);
+    await button(page, 'Reset').click();
+    await button(dialog(page), 'Reset pratinjau').click();
+    await heading(page, initialHeading).waitFor();
+  }
   await page.getByLabel('Operasional · saldo awal (Rp)').fill('-1000000001');
   assert.equal(await page.getByLabel('Operasional · saldo awal (Rp)').inputValue(), '-1.000.000.001');
   await button(page, 'Konfirmasi saldo awal').click();
@@ -571,7 +632,7 @@ async function exerciseViewport(width, height, dark) {
   await context.close();
   console.log(dark ? 'Gelap' : 'Terang', width + '×' + height,
     '· setup, transaksi, penyesuaian, kelola rekening, transfer, fokus, reset, isolasi lulus',
-    width === 390 ? '· input rupiah, kategori, histori dan filter lulus' : '· tata letak riwayat lulus');
+    width === 390 ? '· input rupiah, kategori, histori, filter dan K05 lulus' : '· tata letak riwayat lulus');
 }
 
 try {

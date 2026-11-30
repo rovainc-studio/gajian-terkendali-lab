@@ -39,6 +39,14 @@ export type LedgerEvent = EventHeader & (
   | Readonly<{ kind: 'allocation'; amount: string }>
 );
 
+export type OrdinaryTransaction = Extract<LedgerEvent, { kind: 'expense' | 'transfer' }> |
+  (Extract<LedgerEvent, { kind: 'income' | 'fee' }> & { kind: 'income' });
+export type PostedTransaction = OrdinaryTransaction & { status: 'posted' };
+
+export function isOrdinaryTransaction(event: LedgerEvent): event is OrdinaryTransaction {
+  return event.kind === 'income' || event.kind === 'expense' || event.kind === 'transfer';
+}
+
 export type EventIssueCode = DateErrorCode | MoneyErrorCode | 'invalid_id' | 'duplicate_id' |
   'invalid_status' | 'invalid_kind' | 'unknown_account' | 'account_not_open' | 'account_archived' |
   'same_account' | 'received_exceeds_sent' | 'cash_fact_conflict' | 'invalid_allocation_reference' |

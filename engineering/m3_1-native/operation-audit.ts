@@ -4,7 +4,8 @@ import { adjustmentDelta, parseIdr, sumIdr } from './money';
 import type { Account } from './account-registry';
 import type { Baseline, HistorySnapshot } from './baseline';
 import type { FinanceResult } from './finance-validation';
-import type { LedgerEvent } from './ledger-events';
+import { accountPostings, isOrdinaryTransaction, validateLedgerEvent } from './ledger-events';
+import type { LedgerEvent, PostedTransaction } from './ledger-events';
 
 export type AdjustmentEvent = Extract<LedgerEvent, { kind: 'adjustment' }>;
 type ObservedPayment = Extract<LedgerEvent, { kind: 'observed_repayment' }>;
@@ -37,7 +38,13 @@ export type PaymentReference = Readonly<{
   replaces: string | null;
 }>;
 
+export type TransactionReference = Readonly<{ originalId: string; event: PostedTransaction }>;
+export type TransactionChange =
+  | Readonly<{ kind: 'cancel_transaction'; target: TransactionReference }>
+  | Readonly<{ kind: 'correct_transaction'; target: TransactionReference; replacement: PostedTransaction }>;
+
 export type OperationPayload =
+  | TransactionChange
   | BalanceConfirmation
   | Readonly<{ kind: 'correct_adjustment'; target: AdjustmentReference; replacementDelta: string }>
   | Readonly<{ kind: 'cancel_adjustment'; target: AdjustmentReference }>
@@ -67,7 +74,7 @@ type AuditEffects = Readonly<{
   cashDelta: string;
   openingDelta: string;
   adjustmentFlowDelta: string;
-  transactionCountDelta: 0;
+  transactionCountDelta: 0 | -1;
   adjustmentCountDelta: -1 | 0 | 1;
   repaymentClassificationDelta?: Readonly<{
     principal: string; financingFees: string; unclassifiedOutflow: string;
@@ -99,6 +106,8 @@ export function operationDate(payload: OperationPayload): string {
   switch (payload.kind) {
     case 'correct_adjustment':
     case 'cancel_adjustment': return payload.target.effectiveOn;
+    case 'cancel_transaction':
+    case 'correct_transaction': return payload.target.event.date;
     case 'confirm_allocation': return payload.payment.effectiveOn;
     default: return payload.effectiveOn;
   }
@@ -114,6 +123,29 @@ function readSplit(split: RepaymentSplit, debit: string): FinanceResult<Repaymen
   if (total.value !== debit) return financeFailure('allocation_mismatch', 'allocation');
   const { principal, interest, admin, penalty } = split;
   return { ok: true, value: { principal, interest, admin, penalty } };
+}
+
+export const transactionEventId = (operationId: string) => 'transaction.' + operationId;
+
+function readTransaction(event: PostedTransaction): FinanceResult<PostedTransaction> {
+  if (!event || !isOrdinaryTransaction(event) || event.status !== 'posted') return financeFailure('invalid_reference', 'transaction');
+  if (!isOpaqueId(event.id) || !isOpaqueId(event.account)) return financeFailure('invalid_id', 'transaction');
+  const date = parseBusinessDate(event.date);
+  if (!date.ok) return financeFailure(date.error.code, 'date');
+  const amount = parseIdr(event.kind === 'transfer' ? event.sent : event.amount, 'positive');
+  if (!amount.ok) return financeFailure(amount.error.code, 'amount');
+  const header = { id: event.id, date: date.value, status: 'posted', account: event.account } as const;
+  if (event.kind === 'income') return { ok: true, value: { ...header, kind: event.kind, amount: amount.value } };
+  const fee = event.fee === undefined ? undefined : parseIdr(event.fee, 'nonnegative');
+  if (fee && !fee.ok) return financeFailure(fee.error.code, 'fee');
+  const feeField = fee ? { fee: fee.value } : {};
+  if (event.kind === 'expense') return { ok: true, value: { ...header, kind: event.kind, amount: amount.value, ...feeField } };
+  if (!isOpaqueId(event.destination)) return financeFailure('invalid_id', 'destination');
+  if ((event.received !== undefined && event.received !== amount.value) || event.observedDebit !== undefined) {
+    return financeFailure('invalid_reference', 'transfer');
+  }
+  return { ok: true, value: { ...header, kind: event.kind, destination: event.destination, sent: amount.value,
+    ...(event.received === undefined ? {} : { received: amount.value }), ...feeField } };
 }
 
 function readPayload(payload: OperationPayload): FinanceResult<OperationPayload> {
@@ -146,6 +178,18 @@ function readPayload(payload: OperationPayload): FinanceResult<OperationPayload>
       return { ok: true, value: {
         kind: payload.kind, target: canonicalTarget, replacementDelta: replacement.value,
       } };
+    }
+    case 'cancel_transaction':
+    case 'correct_transaction': {
+      if (!isOpaqueId(payload.target?.originalId)) return financeFailure('invalid_reference', 'target');
+      const event = readTransaction(payload.target.event);
+      if (!event.ok) return event;
+      const target = { originalId: payload.target.originalId, event: event.value };
+      if (payload.kind === 'cancel_transaction') return { ok: true, value: { kind: payload.kind, target } };
+      const next = readTransaction(payload.replacement);
+      if (!next.ok) return next;
+      if (next.value.kind !== event.value.kind) return financeFailure('invalid_type', 'replacement.kind');
+      return { ok: true, value: { kind: payload.kind, target, replacement: next.value } };
     }
     case 'confirm_allocation': {
       const payment = payload.payment;
@@ -185,6 +229,8 @@ export function canonicalOperation(input: FinanceOperation): FinanceResult<Canon
   if (!reason) return financeFailure('invalid_audit', 'reason');
   const payload = readPayload(input.payload);
   if (!payload.ok) return payload;
+  if (payload.value.kind === 'correct_transaction' &&
+    payload.value.replacement.id !== transactionEventId(operationId)) return financeFailure('invalid_id', 'replacement.id');
   const day = parseBusinessDate(operationDate(payload.value));
   if (!day.ok) return financeFailure(day.error.code, 'effectiveOn');
   return { ok: true, value: { operationId, actorId, recordedAt: new Date(input.recordedAt).toISOString(),
@@ -210,11 +256,21 @@ export function sameOperation(entry: OperationAuditEntry, operation: CanonicalOp
 type Replay = {
   events: Map<string, LedgerEvent>;
   adjustmentRoots: Map<string, string>;
+  transactionRoots: Map<string, string>;
   allocationVersions: Map<string, string>;
 };
 
 function isEffective(event: LedgerEvent): boolean {
   return event.status === 'posted' || event.status === 'imported';
+}
+
+export function transactionReference(replay: Replay, recordId: string): FinanceResult<TransactionReference> {
+  const event = replay.events.get(recordId);
+  if (!event || !isOrdinaryTransaction(event)) return financeFailure('invalid_reference', 'target');
+  if (event.status !== 'posted') return financeFailure('inactive_record', 'target');
+  const canonical = readTransaction({ ...event, status: event.status });
+  if (!canonical.ok) return canonical;
+  return { ok: true, value: { originalId: replay.transactionRoots.get(recordId) ?? recordId, event: canonical.value } };
 }
 
 export function adjustmentReference(replay: Replay, recordId: string): FinanceResult<AdjustmentReference> {
@@ -270,6 +326,27 @@ export function applyAuditPayload(replay: Replay, operation: CanonicalOperation)
   const { operationId, payload } = operation;
   const id = adjustmentEventId(operationId);
   switch (payload.kind) {
+    case 'correct_transaction':
+    case 'cancel_transaction': {
+      const current = transactionReference(replay, payload.target.event.id);
+      if (!current.ok) return current;
+      if (!sameFacts(payload.target, current.value)) return financeFailure('stale_preview', 'target');
+      const { event, originalId } = current.value;
+      const replacement = payload.kind === 'correct_transaction' ? payload.replacement : undefined;
+      if (replacement && replay.events.has(replacement.id)) return financeFailure('duplicate_id', 'replacement.id');
+      const cash = (row: PostedTransaction) => accountPostings(row).reduce((total, posting) => total + posting.delta, 0n);
+      replay.events.set(event.id, { ...event, status: 'cancelled' });
+      if (replacement) {
+        replay.events.set(replacement.id, replacement);
+        replay.transactionRoots.set(replacement.id, originalId);
+      }
+      return { ok: true, value: {
+        references: { accountId: event.account, originalRecordId: originalId, previousRecordId: event.id,
+          resultingRecordId: replacement?.id ?? null },
+        effects: { ...zeroEffects, cashDelta: ((replacement ? cash(replacement) : 0n) - cash(event)).toString(),
+          transactionCountDelta: replacement ? 0 : -1 },
+      } };
+    }
     case 'revise_opening':
       return { ok: true, value: {
         references: { accountId: payload.accountId, originalRecordId: null, previousRecordId: null, resultingRecordId: operationId },
@@ -346,7 +423,7 @@ export function replayOperationAudit(snapshot: AdjustmentSnapshot): FinanceResul
 }>> {
   if (!validVersion(snapshot.version)) return financeFailure('invalid_audit', 'version');
   if (!Array.isArray(snapshot.audit) || !Array.isArray(snapshot.events)) return financeFailure('invalid_audit', 'audit');
-  const replay: Replay = { events: new Map(), adjustmentRoots: new Map(), allocationVersions: new Map() };
+  const replay: Replay = { events: new Map(), adjustmentRoots: new Map(), transactionRoots: new Map(), allocationVersions: new Map() };
   for (const event of snapshot.events) {
     if (!isOpaqueId(event?.id)) return financeFailure('invalid_id', 'events');
     if (replay.events.has(event.id)) return financeFailure('duplicate_id', 'events');
@@ -371,6 +448,8 @@ export function replayOperationAudit(snapshot: AdjustmentSnapshot): FinanceResul
   let lastVersion = 0;
   let lastOpeningVersion = 0;
   let hasDatedHistory = false;
+  const accounts = new Map(Array.isArray(snapshot.accounts)
+    ? snapshot.accounts.filter(account => account?.id).map(account => [account.id, account]) : []);
   for (const entry of ordered) {
     const operation = canonicalOperation(entry);
     if (!operation.ok || !sameOperation(entry, operation.value) ||
@@ -383,6 +462,15 @@ export function replayOperationAudit(snapshot: AdjustmentSnapshot): FinanceResul
     const payload = operation.value.payload;
     if ((payload.kind === 'revise_opening' || payload.kind === 'reconcile_balance') && payload.delta === '0') {
       return financeFailure('invalid_audit', 'delta');
+    }
+    if (payload.kind === 'cancel_transaction' || payload.kind === 'correct_transaction') {
+      if (replay.events.has(entry.operationId) || validateLedgerEvent(payload.target.event, accounts, snapshot.today)) {
+        return financeFailure('invalid_audit', 'transaction');
+      }
+      if (payload.kind === 'correct_transaction' && (payload.replacement.date < baseline.date ||
+        validateLedgerEvent(payload.replacement, accounts, snapshot.today))) {
+        return financeFailure('invalid_audit', 'replacement');
+      }
     }
     const revision = byOperation.get(entry.operationId);
     if (payload.kind === 'revise_opening') {

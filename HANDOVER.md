@@ -108,3 +108,9 @@ Draft Issue #26 pada basis `dfc8978`. Pembukaan memakai tanggal bisnis setelah b
 ## GT2 Native Sandbox v0.3.2 — Transaction Experience
 
 Draft di atas `cf0c54d` memperbaiki input nominal dan menambah metadata kategori/catatan serta Riwayat di sandbox sintetis. [Amendemen, pengujian dan rollback](docs/NATIVE_SANDBOX_032_VERIFIKASI.md)
+
+## GT2 v0.4.0 — Private Alpha tahap A
+
+Draft Issue #29 berbasis `9149146`. Pemilik melaporkan Safari iPhone sandbox v0.3.2 lulus 11/11 smoke check. Bukti ini laporan pemilik. QC header/hash live dan ID deployment masih terbuka. Overlap tanggal dan tata letak filter ditunda. [QC pemilik PR #28](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/28#issuecomment-7286048203)
+
+Tahap A menyediakan K05, bukti kelengkapan, round-trip dan recovery dengan penyimpanan mock in-memory. Review usulan schema, trust boundary bukti kepala tahan lama dan penanganan penulis bersaing sebelum menyetujui tahap B dummy. Tahap C memerlukan bukti B dan izin origin/OAuth/deployment terpisah. [Rencana, batas, dan log](docs/PRIVATE_ALPHA_STAGE_A.md)

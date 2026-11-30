@@ -1,22 +1,27 @@
+import { SCHEMA, canonicalJson, revision, verifyArchive } from './alpha/archive';
+import type { Archive, Mutation, Revision } from './alpha/archive';
+import type { StoredAlpha } from './alpha/memory-adapter';
 import { normalizeRupiahInput } from './rupiah-input';
 import { openAccount, readAccountRegistry, renameAccount, setAccountVisibility } from '../../engineering/m3_1-native/account-registry';
 import type { Account, AccountType } from '../../engineering/m3_1-native/account-registry';
 import {
   applyFinanceOperation, previewBalanceAdjustment, projectAdjustmentLedger,
+  readAuditedTransactions, reviewTransactionRecord, transactionEventId,
 } from '../../engineering/m3_1-native/adjustment-engine';
 import type {
-  AdjustmentSnapshot, BalanceConfirmation, BalanceRequest, FinanceOperation,
+  AdjustmentSnapshot, BalanceConfirmation, BalanceRequest, FinanceOperation, OperationAuditEntry, TransactionReference,
 } from '../../engineering/m3_1-native/adjustment-engine';
 import {
   confirmBaseline, createBaselineDraft, markCommittedHistory, openAccountAfterBaseline, updateBaselineDraft,
 } from '../../engineering/m3_1-native/baseline';
 import { addCalendarDays, classifyDateCoverage, resolveBusinessDate } from '../../engineering/m3_1-native/business-date';
 import { isOpaqueId } from '../../engineering/m3_1-native/finance-validation';
-import type { LedgerEvent, LedgerIssue, LedgerProjection } from '../../engineering/m3_1-native/ledger-projection';
+import type { LedgerIssue, LedgerProjection } from '../../engineering/m3_1-native/ledger-projection';
+import type { OrdinaryTransaction, PostedTransaction } from '../../engineering/m3_1-native/ledger-events';
 import { parseIdr } from '../../engineering/m3_1-native/money';
 
-import { ADMIN_CATEGORY, canArchive, defaultCategory, initialCategories, normalizeCategoryName, validCategoryStyle } from './categories';
-import type { Category, CategoryKind, CategoryStyle } from './categories';
+import { ADMIN_CATEGORY, applyCategoryCommand, defaultCategory, initialCategories } from './categories';
+import type { Category, CategoryCommand } from './categories';
 
 const actorId = 'aktor-sintetis';
 const zone = 'Asia/Jakarta';
@@ -26,8 +31,6 @@ export type PreviewIssue = LedgerIssue | Readonly<{ code: CategoryIssue; field: 
 const failure = <Code extends PreviewIssue['code']>(code: Code, field: string) => ({ ok: false, error: { code, field } } as const);
 
 export type TransactionKind = 'income' | 'expense' | 'transfer';
-export type TransactionEvent = Extract<LedgerEvent, { kind: 'expense' | 'transfer' }> |
-  (Extract<LedgerEvent, { amount: string; kind: 'income' | 'fee' }> & { kind: 'income' });
 export type TransactionDraft = Readonly<{
   kind: TransactionKind;
   date: string;
@@ -40,16 +43,25 @@ export type TransactionDraft = Readonly<{
 }>;
 export const MAX_NOTE_LENGTH = 120;
 export type TransactionDetails = Readonly<{ category: Category; feeCategory?: Category; note: string }>;
-export type TransactionRecord = Readonly<{ event: TransactionEvent; details: TransactionDetails }>;
-type PreviewSnapshot = AdjustmentSnapshot & Readonly<{
+export type TransactionRecord = Readonly<{
+  event: OrdinaryTransaction;
+  details: TransactionDetails;
+  changedBy?: OperationAuditEntry;
+  replacementOf?: OperationAuditEntry;
+}>;
+export type ReviewedTransaction = Readonly<{
+  operationId: string;
+  recordedAt: string;
+  expectedVersion: number;
+  target: TransactionReference;
+  draft: TransactionDraft;
+  details: TransactionDetails;
+}>;
+export type PreviewSnapshot = AdjustmentSnapshot & Readonly<{
   categories: readonly Category[];
   transactionDetails: ReadonlyMap<string, TransactionDetails>;
 }>;
-export type CategoryCommand = Readonly<{ expectedVersion: number }> & (
-  | Readonly<{ action: 'create'; kind: CategoryKind; style: CategoryStyle }>
-  | Readonly<{ action: 'edit'; id: string; style: CategoryStyle }>
-  | Readonly<{ action: 'archive' | 'restore'; id: string }>
-);
+export type { CategoryCommand } from './categories';
 export type TransactionCommand = Readonly<{ id: string; expectedVersion: number; draft: TransactionDraft }>;
 export type AccountCommand = Readonly<{ expectedVersion: number }> & (
   | Readonly<{ kind: 'open'; label: string; type: AccountType }>
@@ -58,8 +70,44 @@ export type AccountCommand = Readonly<{ expectedVersion: number }> & (
 );
 export type ReviewedAdjustment = Omit<FinanceOperation, 'payload'> & { payload: BalanceConfirmation };
 
+function readTransactionDraft(id: string, draft: TransactionDraft) {
+  const amount = parseIdr(draft.amount, 'positive');
+  if (!amount.ok) return failure(amount.error.code, 'amount');
+  const fee = parseIdr(draft.kind === 'income' || draft.fee === '' ? '0' : draft.fee, 'nonnegative');
+  if (!fee.ok) return failure(fee.error.code, 'fee');
+  const header = { id, account: draft.account, date: draft.date, status: 'posted' } as const;
+  let event: PostedTransaction;
+  switch (draft.kind) {
+    case 'income': event = { ...header, kind: 'income', amount: amount.value }; break;
+    case 'expense': event = { ...header, kind: 'expense', amount: amount.value, fee: fee.value }; break;
+    case 'transfer': event = {
+      ...header, kind: 'transfer', sent: amount.value, received: amount.value, fee: fee.value,
+      destination: draft.destination,
+    }; break;
+  }
+  const note = draft.note.trim();
+  if (note.length > MAX_NOTE_LENGTH) return failure('invalid_note', 'note');
+  return success({ event, categoryId: draft.categoryId, note });
+}
+
+function readTransactionDetails(
+  source: PreviewSnapshot, draft: { event: PostedTransaction; categoryId: string; note: string },
+  previous?: TransactionDetails,
+) {
+  const { event, categoryId, note } = draft;
+  const preserved = previous?.category.id === categoryId ? previous.category : undefined;
+  const category = preserved ?? source.categories.find(row => row.id === categoryId && row.kind === event.kind);
+  if (!category || category.kind !== event.kind) return failure('invalid_category', 'categoryId');
+  if (category.archived && !preserved) return failure('archived_category', 'categoryId');
+  const hasFee = event.kind !== 'income' && !!event.fee && event.fee !== '0';
+  const feeCategory = hasFee ? previous?.feeCategory ?? source.categories.find(row => row.id === ADMIN_CATEGORY) : undefined;
+  if (hasFee && !feeCategory) return failure('invalid_category', 'fee');
+  return success({ category, feeCategory, note });
+}
+
 export class PreviewController {
-  private sequence = 0;
+  private datasetId: string = crypto.randomUUID();
+  private revisions: Revision[];
   private ids = new Set<string>();
   private source: PreviewSnapshot;
   private setupAccounts: readonly Account[];
@@ -69,6 +117,7 @@ export class PreviewController {
 
   constructor(private readonly clock: () => Date) {
     this.source = this.initialSnapshot(0);
+    this.revisions = [revision(this.source, null, null)];
     this.setupAccounts = this.source.accounts;
     this.setupDate = this.source.today;
   }
@@ -89,7 +138,7 @@ export class PreviewController {
   }
 
   newId() {
-    return 'preview-' + ++this.sequence;
+    return 'preview-' + crypto.randomUUID();
   }
 
   get snapshot(): PreviewSnapshot {
@@ -109,8 +158,29 @@ export class PreviewController {
     return projectAdjustmentLedger(this.snapshot);
   }
 
+  exportArchive(): Archive {
+    return { schema: SCHEMA, datasetId: this.datasetId, revisions: structuredClone(this.revisions) };
+  }
+
+  async restore(stored: StoredAlpha) {
+    const current = this.source;
+    const { archive, snapshot } = await verifyArchive(stored.raw, stored.witness);
+    if (this.source !== current) throw new Error('Pratinjau berubah saat membuka data contoh.');
+    this.datasetId = archive.datasetId;
+    this.revisions = [...archive.revisions];
+    this.source = snapshot;
+    this.setupAccounts = snapshot.accounts;
+    this.setupDate = snapshot.baseline.date;
+    this.openings = {};
+    this.entryDraft = undefined;
+    this.ids = new Set([...this.revisions.map(row => row.id), ...snapshot.events.map(event => event.id),
+      ...snapshot.transactionDetails.keys()]);
+  }
+
   reset() {
     this.source = this.initialSnapshot(this.source.version + 1);
+    this.datasetId = crypto.randomUUID();
+    this.revisions = [revision(this.source, null, null)];
     this.setupAccounts = this.source.accounts;
     this.setupDate = this.source.today;
     this.openings = {};
@@ -167,18 +237,84 @@ export class PreviewController {
       operationId, actorId, recordedAt, today, expectedVersion: draft.value.version, payload: draft.value,
     });
     if (!baseline.ok) return baseline;
-    const result = this.publish({ ...source, today, accounts, baseline: baseline.value, version: source.version + 1 });
+    const result = this.publish({ ...source, today, accounts, baseline: baseline.value, version: source.version + 1 },
+      { kind: 'baseline', id: operationId, payload: { date, accounts, balances: baseline.value.confirmation.balances, expectedVersion } });
     if (result.ok) this.ids.add(operationId);
     return result;
   }
 
   get transactions(): readonly TransactionRecord[] {
-    // Reverse commit order first so stable date sort preserves newest commit among equal dates.
-    return this.source.events.slice().reverse().flatMap(event => {
-      const details = this.source.transactionDetails.get(event.id);
-      if (!details || event.kind !== 'income' && event.kind !== 'expense' && event.kind !== 'transfer') return [];
-      return [{ event: event as TransactionEvent, details }];
+    const audited = readAuditedTransactions(this.snapshot);
+    if (!audited.ok) return [];
+    const events = new Map(audited.value.map(event => [event.id, event]));
+    const outgoing = new Map<string, OperationAuditEntry>();
+    const incoming = new Map<string, OperationAuditEntry>();
+    for (const receipt of this.source.audit) {
+      if (receipt.payload.kind !== 'cancel_transaction' && receipt.payload.kind !== 'correct_transaction') continue;
+      outgoing.set(receipt.payload.target.event.id, receipt);
+      if (receipt.payload.kind === 'correct_transaction') incoming.set(receipt.payload.replacement.id, receipt);
+    }
+    // Metadata is inserted in commit order. Stable date sort keeps newest commit first among equal dates.
+    return [...this.source.transactionDetails].reverse().flatMap(([id, details]) => {
+      const event = events.get(id);
+      return event ? [{ event, details, changedBy: outgoing.get(id), replacementOf: incoming.get(id) }] : [];
     }).sort((a, b) => b.event.date.localeCompare(a.event.date));
+  }
+
+  startTransactionChange(recordId: string) {
+    const review = reviewTransactionRecord(this.snapshot, recordId);
+    if (!review.ok) return review;
+    const details = this.source.transactionDetails.get(recordId);
+    if (!details) return failure('invalid_reference', 'target');
+    const { target } = review.value;
+    const { event } = target;
+    const draft: TransactionDraft = {
+      kind: event.kind, account: event.account, date: event.date,
+      destination: event.kind === 'transfer' ? event.destination : '',
+      amount: event.kind === 'transfer' ? event.sent : event.amount,
+      fee: event.kind === 'income' ? '' : event.fee ?? '',
+      categoryId: details.category.id, note: details.note,
+    };
+    return success({ ...review.value, operationId: this.newId(), recordedAt: this.currentTime().recordedAt, details, draft });
+  }
+
+  changeTransaction(review: ReviewedTransaction, reason: string, draft?: TransactionDraft) {
+    if (!reason.trim() || reason.trim().length > MAX_NOTE_LENGTH) return failure('invalid_audit', 'reason');
+    const source = this.snapshot;
+    const { operationId, expectedVersion, target, recordedAt } = review;
+    const replacement = draft ? readTransactionDraft(transactionEventId(operationId), draft) : undefined;
+    if (replacement && !replacement.ok) return replacement;
+    const input = replacement?.value;
+    const existing = source.audit.find(row => row.operationId === operationId);
+    if (!existing && expectedVersion !== source.version) return failure('stale_version', 'expectedVersion');
+    const originalDetails = source.transactionDetails.get(target.event.id);
+    if (!originalDetails) return failure('invalid_reference', 'target');
+    let details: TransactionDetails | undefined;
+    if (input) {
+      if (existing) {
+        const previous = source.transactionDetails.get(input.event.id);
+        if (previous?.category.id !== input.categoryId || previous.note !== input.note) {
+          return failure('operation_conflict', 'operationId');
+        }
+      } else {
+        const resolved = readTransactionDetails(source, input, originalDetails);
+        if (!resolved.ok) return resolved;
+        details = resolved.value;
+      }
+    }
+    const operation: FinanceOperation = { operationId, expectedVersion, actorId, recordedAt, reason, payload: input
+      ? { kind: 'correct_transaction', target, replacement: input.event }
+      : { kind: 'cancel_transaction', target } };
+    const result = applyFinanceOperation(source, operation);
+    if (!result.ok || result.value.status !== 'applied') return result;
+    const transactionDetails = new Map(source.transactionDetails);
+    if (input && details) transactionDetails.set(input.event.id, details);
+    const published = this.publish({ ...source, ...result.value.snapshot, transactionDetails },
+      { kind: 'operation', id: operationId, payload: { command: operation, details } });
+    if (!published.ok) return published;
+    this.ids.add(operationId);
+    if (input) this.ids.add(input.event.id);
+    return success({ ...result.value, snapshot: this.snapshot });
   }
 
   manageCategory(command: CategoryCommand) {
@@ -186,34 +322,11 @@ export class PreviewController {
     if (source.version !== command.expectedVersion) return failure('stale_version', 'expectedVersion');
     const version = source.version + 1;
     if (!Number.isSafeInteger(version)) return failure('version_overflow', 'version');
-    const existing = command.action === 'create' ? undefined : source.categories.find(row => row.id === command.id);
-    if (command.action !== 'create' && !existing) return failure('invalid_category', 'categoryId');
-
-    if (command.action === 'create' || command.action === 'edit') {
-      const kind = command.action === 'create' ? command.kind : existing!.kind;
-      const { style } = command;
-      const name = style.name.trim();
-      if (!name || name.length > 60) return failure('invalid_label', 'categoryName');
-      if (kind !== 'expense' && kind !== 'income' || !validCategoryStyle(style) || (kind === 'income' && style.budgetGroup)) {
-        return failure('invalid_category_style', 'categoryStyle');
-      }
-      if (source.categories.some(row => row.id !== existing?.id && row.kind === kind &&
-        normalizeCategoryName(row.name) === normalizeCategoryName(name))) return failure('duplicate_label', 'categoryName');
-
-      if (existing?.origin === 'built-in' && (name !== existing.name || style.icon !== existing.icon || style.color !== existing.color)) {
-        return failure('invalid_category_style', 'categoryStyle');
-      }
-      const category: Category = { ...style, name, kind, id: existing?.id ?? this.newId(),
-        origin: existing?.origin ?? 'custom', archived: existing?.archived ?? false };
-      const categories = existing ? source.categories.map(row => row.id === existing.id ? category : row)
-        : [...source.categories, category];
-      return this.publish({ ...source, categories, version });
-    }
-
-    if (!existing || !canArchive(existing)) return failure('invalid_category', 'categoryId');
-    const categories = source.categories.map(row => row.id === existing.id
-      ? { ...row, archived: command.action === 'archive' } : row);
-    return this.publish({ ...source, categories, version });
+    const categoryId = command.action === 'create' ? this.newId() : command.id;
+    const result = applyCategoryCommand(source.categories, command, categoryId);
+    if (!result.ok) return result;
+    return this.publish({ ...source, categories: result.value, version },
+      { kind: 'category', id: this.newId(), payload: { ...command, categoryId } });
   }
 
   get accountOpening() {
@@ -230,17 +343,20 @@ export class PreviewController {
     if (!Number.isSafeInteger(version)) return failure('version_overflow', 'version');
 
     if (command.kind === 'open') {
+      const id = this.newId();
       const result = openAccountAfterBaseline(accounts, baseline, {
-        id: this.newId(), label: command.label, type: command.type,
+        id, label: command.label, type: command.type,
         openedOn: today, today, expectedVersion: baseline.version,
       });
-      return result.ok ? this.publish({ ...source, ...result.value, version }) : result;
+      return result.ok ? this.publish({ ...source, ...result.value, version },
+        { kind: 'account', id: this.newId(), payload: { ...command, accountId: id } }) : result;
     }
 
     const result = command.kind === 'rename'
       ? renameAccount(accounts, command.id, command.label, today)
       : setAccountVisibility(accounts, { accountId: command.id, hidden: command.hidden, effectiveOn: today, today });
-    return result.ok ? this.publish({ ...source, accounts: result.value, version }) : result;
+    return result.ok ? this.publish({ ...source, accounts: result.value, version },
+      { kind: 'account', id: this.newId(), payload: { ...command, accountId: command.id } }) : result;
   }
 
   transactionAccounts(date: string) {
@@ -266,26 +382,13 @@ export class PreviewController {
 
   post({ id, expectedVersion, draft }: TransactionCommand) {
     const source = this.snapshot;
-    const amount = parseIdr(draft.amount, 'positive');
-    if (!amount.ok) return failure(amount.error.code, 'amount');
-    const fee = parseIdr(draft.kind === 'income' || draft.fee === '' ? '0' : draft.fee, 'nonnegative');
-    if (!fee.ok) return failure(fee.error.code, 'fee');
-    const header = { id, account: draft.account, date: draft.date, status: 'posted' } as const;
-    let event: TransactionEvent;
-    switch (draft.kind) {
-      case 'income': event = { ...header, kind: 'income', amount: amount.value }; break;
-      case 'expense': event = { ...header, kind: 'expense', amount: amount.value, fee: fee.value }; break;
-      case 'transfer': event = {
-        ...header, kind: 'transfer', sent: amount.value, received: amount.value, fee: fee.value,
-        destination: draft.destination,
-      }; break;
-    }
-    const note = draft.note.trim();
-    if (note.length > MAX_NOTE_LENGTH) return failure('invalid_note', 'note');
+    const parsed = readTransactionDraft(id, draft);
+    if (!parsed.ok) return parsed;
+    const { event, note } = parsed.value;
     const existing = source.events.find(row => row.id === id);
     if (existing) {
       const details = source.transactionDetails.get(id);
-      return JSON.stringify(existing) === JSON.stringify(event) && details?.category.id === draft.categoryId && details.note === note
+      return canonicalJson(existing) === canonicalJson(event) && details?.category.id === draft.categoryId && details.note === note
         ? success('replayed' as const) : failure('operation_conflict', 'id');
     }
     if (!isOpaqueId(id)) return failure('invalid_id', 'id');
@@ -296,17 +399,14 @@ export class PreviewController {
     if (!window.ok) return window;
     if (window.value !== 'covered') return failure(window.value, 'date');
 
-    const category = source.categories.find(row => row.id === draft.categoryId && row.kind === draft.kind);
-    if (!category) return failure('invalid_category', 'categoryId');
-    if (category.archived) return failure('archived_category', 'categoryId');
-
+    const details = readTransactionDetails(source, parsed.value);
+    if (!details.ok) return details;
     const baseline = markCommittedHistory(source.baseline, { id, status: 'posted' });
     if (!baseline.ok) return baseline;
-    const feeCategory = fee.value !== '0' ? source.categories.find(row => row.id === ADMIN_CATEGORY) : undefined;
-    if (fee.value !== '0' && !feeCategory) return failure('invalid_category', 'fee');
-    const transactionDetails = new Map(source.transactionDetails).set(id, { category, feeCategory, note });
+    const transactionDetails = new Map(source.transactionDetails).set(id, details.value);
     const result = this.publish({ ...source, baseline: baseline.value, events: [...source.events, event],
-      transactionDetails, version: source.version + 1 });
+      transactionDetails, version: source.version + 1 },
+    { kind: 'post', id, payload: { expectedVersion, event, details: details.value } });
     if (!result.ok) return result;
     this.ids.add(id);
     this.entryDraft = undefined;
@@ -326,7 +426,8 @@ export class PreviewController {
     const result = applyFinanceOperation(this.snapshot, review);
     if (!result.ok) return result;
     if (result.value.status === 'applied') {
-      const published = this.publish({ ...this.source, ...result.value.snapshot });
+      const published = this.publish({ ...this.source, ...result.value.snapshot },
+        { kind: 'operation', id: review.operationId, payload: { command: review } });
       if (!published.ok) return published;
       this.ids.add(review.operationId);
     }
@@ -338,7 +439,8 @@ export class PreviewController {
       expectedVersion, payload, reason };
   }
 
-  private publish(candidate: PreviewSnapshot) {
+  private publish(candidate: PreviewSnapshot, mutation: Mutation) {
+    if (!Number.isSafeInteger(candidate.version)) return failure('version_overflow', 'version');
     const result = projectAdjustmentLedger(candidate);
     if (!result.ok) return result;
     const projection: LedgerProjection = result.value;
@@ -347,6 +449,8 @@ export class PreviewController {
         : failure(projection.cashStatus === 'partial' ? 'partial_cash'
           : projection.cashStatus === 'invalid' ? 'invalid_events' : projection.cashStatus, 'cashStatus');
     }
+    const entry = revision(candidate, this.source.version, mutation);
+    this.revisions.push(entry);
     this.source = candidate;
     return success(projection);
   }

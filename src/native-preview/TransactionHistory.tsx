@@ -12,13 +12,16 @@ function accountName(accounts: readonly Account[], id: string) {
   return accounts.find(account => account.id === id)?.label ?? 'Rekening tidak tersedia';
 }
 
-export function TransactionList({ rows, accounts, categories }: {
+type OnRevision = (id: string, action: 'correct' | 'cancel') => void;
+
+export function TransactionList({ rows, accounts, categories, onRevision }: {
   rows: readonly TransactionRecord[];
   accounts: readonly Account[];
   categories: readonly Category[];
+  onRevision?: OnRevision;
 }) {
   const archived = new Set(categories.filter(category => category.archived).map(category => category.id));
-  return <ul className="transaction-list native-activity">{rows.map(({ event, details }) => {
+  return <ul className="transaction-list native-activity">{rows.map(({ event, details, changedBy, replacementOf }) => {
     const { category, feeCategory, note } = details;
     const fee = event.kind !== 'income' && event.fee && event.fee !== '0' ? event.fee : undefined;
     const amount = event.kind === 'transfer' ? event.sent : event.amount;
@@ -27,12 +30,27 @@ export function TransactionList({ rows, accounts, categories }: {
         <div className="transaction-badges">
           <span className={'type-chip ' + event.kind}>{transactionTypes[event.kind]}</span>
           <CategoryBadge category={category} />
+          {changedBy && <small className="muted">{changedBy.references.resultingRecordId ? 'Diganti' : 'Dibatalkan'}</small>}
+          {replacementOf && <small className="muted">Pengganti</small>}
           {archived.has(category.id) && <small className="muted">Diarsipkan</small>}
         </div>
         <div className="activity-account">
           {accountName(accounts, event.account)}{event.kind === 'transfer' && <> → {accountName(accounts, event.destination)}</>}
         </div>
         {note && <p className="muted transaction-note">{note}</p>}
+        {onRevision && <>
+          <small>ID {event.id}</small>
+          {(changedBy || replacementOf) && <details>
+            <summary>Jejak perubahan</summary>
+            {replacementOf && <p className="transaction-note">Mengganti {replacementOf.references.previousRecordId} · Asal {replacementOf.references.originalRecordId} · {replacementOf.reason} · <time dateTime={replacementOf.recordedAt}>{replacementOf.recordedAt}</time> · Operasi {replacementOf.operationId}</p>}
+            {changedBy && <p className="transaction-note">{changedBy.references.resultingRecordId
+              ? 'Diganti oleh ' + changedBy.references.resultingRecordId : 'Dibatalkan'} · {changedBy.reason} · <time dateTime={changedBy.recordedAt}>{changedBy.recordedAt}</time> · Operasi {changedBy.operationId}</p>}
+          </details>}
+          {event.status === 'posted' && <div className="transaction-badges">
+            <Button variant="quiet" onClick={() => onRevision(event.id, 'correct')}>Koreksi</Button>
+            <Button variant="quiet" onClick={() => onRevision(event.id, 'cancel')}>Batalkan</Button>
+          </div>}
+        </>}
       </div>
       <div className="numeric">
         <strong>{event.kind === 'income' ? '+' : event.kind === 'expense' ? '−' : ''}{money(amount)}</strong>
@@ -43,11 +61,12 @@ export function TransactionList({ rows, accounts, categories }: {
   })}</ul>;
 }
 
-const initialFilters = { query: '', kind: '', account: '', category: '', from: '', to: '' };
+const initialFilters = { query: '', kind: '', account: '', category: '', from: '', to: '', status: '' };
 
-export function TransactionHistory({ controller, onCategory }: {
+export function TransactionHistory({ controller, onCategory, onRevision }: {
   controller: PreviewController;
   onCategory: (category?: Category) => void;
+  onRevision: OnRevision;
 }) {
   const [filters, setFilters] = useState(initialFilters);
   const { accounts, categories } = controller.snapshot;
@@ -55,13 +74,14 @@ export function TransactionHistory({ controller, onCategory }: {
   const invalidRange = (filters.from !== '' && !parseBusinessDate(filters.from).ok)
     || (filters.to !== '' && !parseBusinessDate(filters.to).ok)
     || (filters.from !== '' && filters.to !== '' && filters.from > filters.to);
-  const rows = invalidRange ? [] : controller.transactions.filter(({ event, details }) => {
+  const rows = invalidRange ? [] : controller.transactions.filter(({ event, details, changedBy, replacementOf }) => {
     const destination = event.kind === 'transfer' ? event.destination : undefined;
     return (!filters.kind || event.kind === filters.kind)
+      && (!filters.status || filters.status === (changedBy?.references.resultingRecordId ? 'replaced' : event.status))
       && (!filters.account || event.account === filters.account || destination === filters.account)
       && (!filters.category || details.category.id === filters.category || details.feeCategory?.id === filters.category)
       && (!filters.from || event.date >= filters.from) && (!filters.to || event.date <= filters.to)
-      && (!query || [details.note, details.category.name, details.feeCategory?.name ?? '', transactionTypes[event.kind],
+      && (!query || [event.id, changedBy?.reason ?? '', replacementOf?.reason ?? '', details.note, details.category.name, details.feeCategory?.name ?? '', transactionTypes[event.kind],
         accountName(accounts, event.account), destination ? accountName(accounts, destination) : '']
         .some(text => text.normalize('NFC').toLocaleLowerCase('id-ID').includes(query)));
   });
@@ -93,6 +113,12 @@ export function TransactionHistory({ controller, onCategory }: {
             {category.name} · {transactionTypes[category.kind]}{category.archived ? ' (diarsipkan)' : ''}
           </option>)}
         </Select>
+        <Select label="Status transaksi" value={filters.status} onChange={event => change('status', event.target.value)}>
+          <option value="">Semua status</option>
+          <option value="posted">Tercatat</option>
+          <option value="replaced">Diganti</option>
+          <option value="cancelled">Dibatalkan</option>
+        </Select>
         <Input type="date" label="Dari tanggal" value={filters.from} onChange={event => change('from', event.target.value)} />
         <Input type="date" label="Sampai tanggal" value={filters.to} onChange={event => change('to', event.target.value)}
           error={invalidRange ? 'Masukkan rentang tanggal yang sah. Tanggal akhir harus sama atau setelah tanggal awal.' : undefined} />
@@ -103,7 +129,7 @@ export function TransactionHistory({ controller, onCategory }: {
         <h2>Transaksi</h2>
         <p className="muted" role="status">{rows.length} transaksi</p>
       </div>
-      {rows.length ? <TransactionList rows={rows} accounts={accounts} categories={categories} />
+      {rows.length ? <TransactionList rows={rows} accounts={accounts} categories={categories} onRevision={onRevision} />
         : <Empty title="Tidak ada transaksi">{invalidRange ? 'Periksa rentang tanggal.' : 'Catat transaksi atau sesuaikan filter.'}</Empty>}
     </Card>
     <Card className="native-panel">

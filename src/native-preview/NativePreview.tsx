@@ -4,11 +4,12 @@ import { Button, Card, Dialog, Empty, Feedback, Icon, Input, Select } from '../m
 import type { Account, AccountAtDate, AccountType } from '../../engineering/m3_1-native/account-registry';
 import type { OperationAuditEntry } from '../../engineering/m3_1-native/adjustment-engine';
 import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
-import type { PreviewController, TransactionCommand } from './controller';
+import type { PreviewController, ReviewedTransaction, TransactionCommand } from './controller';
+import { MockControls } from './alpha/MockControls';
 import { CurrencyInput } from './CurrencyInput';
 import { AccountForm } from './AccountForm';
 import type { AccountEditor } from './AccountForm';
-import { AdjustmentForm, TransactionForm } from './FinanceForms';
+import { AdjustmentForm, CancellationForm, TransactionForm } from './FinanceForms';
 import { CategoryForm } from './CategoryForm';
 import type { CategoryEditor } from './CategoryForm';
 import { TransactionHistory, TransactionList } from './TransactionHistory';
@@ -154,7 +155,7 @@ function Dashboard({ controller, onAdjust, onManage }: Props & {
   const registry = controller.registry;
   const result = controller.projection;
   const projection = result.ok && result.value.cashStatus === 'confirmed' ? result.value : undefined;
-  const recent = controller.transactions.slice(0, 10);
+  const recent = controller.transactions.filter(row => row.event.status === 'posted').slice(0, 10);
   const rows = registry.ok ? registry.value.accounts : [];
   const visible = rows.filter(row => row.status === 'active');
   const hidden = rows.filter(row => row.status === 'hidden');
@@ -254,6 +255,8 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
   const [dark, setDark] = useState(false);
   const [reset, setReset] = useState(false);
   const [notice, setNotice] = useState('');
+  const [revision, setRevision] = useState<{ action: 'correct' | 'cancel'; review: ReviewedTransaction }>();
+  const [revisionError, setRevisionError] = useState('');
   const [entry, setEntry] = useState<TransactionCommand>();
   const [adjusting, setAdjusting] = useState<Account>();
   const [accountEditor, setAccountEditor] = useState<AccountEditor>();
@@ -290,6 +293,8 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
     controller.reset();
     setDark(false);
     setEntry(undefined);
+    setRevision(undefined);
+    setRevisionError('');
     setAdjusting(undefined);
     setAccountEditor(undefined);
     setCategoryEditor(undefined);
@@ -304,7 +309,7 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
     <aside className="sidebar">
       <Brand />
       <Navigation history={history} enabled={enabled} onEntry={openEntry} />
-      <p className="sidebar-foot muted">Native Finance Preview v0.3.2</p>
+      <p className="sidebar-foot muted">Native Finance Preview v0.4.0</p>
     </aside>
     <div className="workspace">
       <header className="topbar">
@@ -328,7 +333,15 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
           </Button></div>}
         </header>
         {notice && <div className="native-notice"><Feedback tone="success">{notice}</Feedback></div>}
+        {revisionError && <Feedback tone="error">{revisionError}</Feedback>}
         {history ? <TransactionHistory controller={controller}
+          onRevision={(id, action) => {
+            const result = controller.startTransactionChange(id);
+            if (result.ok) {
+              setRevisionError('');
+              setRevision({ action, review: result.value });
+            } else setRevisionError(issueMessage(result.error));
+          }}
           onCategory={category => setCategoryEditor({ category, expectedVersion: controller.snapshot.version })} />
           : enabled ? <Dashboard controller={controller} onAdjust={setAdjusting}
           onManage={row => setAccountEditor({ row, expectedVersion: controller.snapshot.version })} />
@@ -343,11 +356,21 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
           <p className="muted">Buka Riwayat untuk mencari transaksi, memfilter tanggal dan mengelola kategori contoh.</p>
           <p className="muted">Gunakan data sintetis saja. Reset, muat ulang, atau buka tab baru untuk memulai dari setup awal.</p>
         </Card>}
+        {!sandbox && <MockControls controller={controller} onOpened={() => {
+          setSetupKey(value => value + 1);
+          setNotice('Data contoh dibuka kembali.');
+        }} />}
       </main>
     </div>
     <Navigation mobile history={history} enabled={enabled} onEntry={openEntry} />
     {entry && <TransactionForm notice={sandboxNotice} controller={controller} command={entry} onClose={() => setEntry(undefined)}
       onSaved={() => { setEntry(undefined); setNotice('Transaksi terkonfirmasi di pratinjau.'); }} />}
+    {revision?.action === 'correct' && <TransactionForm notice={sandboxNotice} controller={controller}
+      revision={revision.review} onClose={() => setRevision(undefined)}
+      onSaved={() => { setRevision(undefined); setNotice('Koreksi tersimpan. Transaksi asli tetap di riwayat.'); }} />}
+    {revision?.action === 'cancel' && <CancellationForm notice={sandboxNotice} controller={controller}
+      revision={revision.review} onClose={() => setRevision(undefined)}
+      onSaved={() => { setRevision(undefined); setNotice('Transaksi dibatalkan. Saldo dihitung ulang.'); }} />}
     {adjusting && <AdjustmentForm notice={sandboxNotice} account={adjusting} controller={controller} onClose={() => setAdjusting(undefined)}
       onSaved={() => { setAdjusting(undefined); setNotice('Perubahan saldo terkonfirmasi. Bukti audit tersedia di rekening.'); }} />}
     {accountEditor && <AccountForm controller={controller} editor={accountEditor} notice={sandboxNotice}
