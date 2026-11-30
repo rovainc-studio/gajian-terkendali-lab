@@ -118,3 +118,7 @@ Tahap A menyediakan K05, bukti kelengkapan, round-trip dan recovery dengan penyi
 ## GT2 v0.4.0 — Private Alpha tahap B
 
 Draft berbasis `bc5cefd` menyiapkan preflight Drive/Sheets baca-saja, layout native-only, perencana batch dan harness konflik dua perangkat. Guard metadata menahan batch yang bertabrakan dalam simulasi. Jika guard dihapus, batch usang bisa masuk dan witness independen harus menahannya. Tahap B dummy aktual menunggu izin dan persetujuan rancangan witness. [Implementasi, bukti dan uji dummy](docs/PRIVATE_ALPHA_STAGE_B.md)
+
+## GT2 Private Alpha — layout incremental
+
+Basis `7b9516f`. Layout 2 menyimpan genesa dan satu intent per mutasi. Harness lokal mencakup guard permanen, konflik dua sesi, checkpoint, backup, recovery dan uji 100–10.000 mutasi. Persetujuan layout serta batas kepercayaan alpha owner-only tetap satu keputusan. [Bukti dan syarat uji dummy](docs/PRIVATE_ALPHA_INCREMENTAL.md)

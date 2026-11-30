@@ -259,3 +259,7 @@ Tahap A menguji kontrak lokal. Sebelum implementasi tulis persisten, pemilik men
 ## Usulan gate Private Alpha v0.4.0 — tahap B
 
 Otorisasi Issue #29 mencakup preflight dummy baca-saja, skema native-only, rencana batch dan uji mock. Layout 1 mengikat file milik akun M1 pada dataset dummy dan memvalidasi arsip serta witness independen. Guard `developerMetadata` deterministik dalam batch yang sama adalah hipotesis pengaman konflik. Uji runtime dummy, otoritas witness tahan lama, dan persetujuan skema tetap menjadi gate sebelum jalur tulis persisten. [Otorisasi](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/29#issuecomment-7286747768) · [Skema, bukti dan batas](../PRIVATE_ALPHA_STAGE_B.md)
+
+## Usulan amendemen Private Alpha — layout 2 dan kepercayaan owner-only
+
+Layout 2 menyimpan genesa dan mutasi immutable, replay K01–K05, hash berantai, dan guard permanen dalam batch yang sama dengan append serta update head. Pengujian hanya lokal. Opsi alpha owner-only mengusulkan checkpoint monoton perangkat dan backup yang dikuasai pemilik. Pemangkasan setelah prefix yang tidak pernah dipastikan tetap mungkin. Gate witness independen dan aktivasi tulis tetap berlaku sampai persetujuan eksplisit. [Usulan, bukti dan langkah uji dummy](../PRIVATE_ALPHA_INCREMENTAL.md)
