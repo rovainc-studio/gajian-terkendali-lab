@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — GT2 v0.3.0 · Native Finance Preview
+
+Tambahkan preview sintetis opt-in di Vite loopback dengan setup saldo awal bertanda, Ringkasan dari Native Finance Engine, Catat tiga jenis transaksi, penyesuaian berpratinjau dan bukti audit, toggle matahari/bulan, serta reset. Implementasi `0c75f29` berbasis merge PR #22 `b9d6a55`. Lulus 395 tes Vitest, delapan kombinasi Chromium, dan regresi M1/M2. Build produksi identik dengan basis. [Cara menjalankan, bukti, dan batas](docs/NATIVE_PREVIEW_VERIFIKASI.md)
+
 ## 2026-11-29 — M3.1 Native Sprint 04 · Adjustment & Audit Engine
 
 Tambahkan pratinjau saldo awal dan berjalan, penyesuaian berdelta tetap, koreksi dan pembatalan berjejak, replay audit in-memory, serta revisi alokasi pembayaran tanpa menambah debit kas. Kandidat memakai histori lengkap eksplisit dan diproyeksikan ulang termasuk pada batas arsip historis. Implementasi `617c96b` berbasis merge PR #20 `bcde8ae`. Lulus 321 tes native per zona, 377 tes total, 56 regresi M1/M2, Chromium, oracle independen, typecheck dan build identik dengan basis. Rollback melalui penutupan PR atau PR revert setelah merge yang disetujui. [Draft PR #21](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/21) · [API dan bukti](engineering/m3_1-native/README.md#sprint-04--adjustment--audit-engine)

@@ -1,0 +1,300 @@
+import { useLayoutEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Button, Card, Dialog, Empty, Feedback, Icon, Input, Select } from '../m2/ui';
+import type { Account, AccountType } from '../../engineering/m3_1-native/account-registry';
+import type { OperationAuditEntry } from '../../engineering/m3_1-native/adjustment-engine';
+import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
+import type { PreviewController, TransactionCommand, TransactionEvent } from './controller';
+import { AdjustmentForm, TransactionForm } from './FinanceForms';
+import { accountTypes, issueMessage, money, transactionTypes } from './presentation';
+
+type Props = { controller: PreviewController };
+const previewLabel = 'Pratinjau lokal · data sintetis';
+
+function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
+  return <Button className="theme-toggle" variant="secondary" aria-label="Tema gelap" aria-pressed={dark} onClick={onToggle}>
+    <svg className="theme-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <g className="theme-sun">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" />
+      </g>
+      <path className="theme-moon" d="M20.2 15.1A8.7 8.7 0 0 1 8.9 3.8a8.7 8.7 0 1 0 11.3 11.3Z" />
+    </svg>
+  </Button>;
+}
+
+function Brand({ mobile = false }: { mobile?: boolean }) {
+  return <a className={mobile ? 'mobile-brand' : 'identity'} href="#ringkasan">
+    <span className="brand-mark" aria-hidden="true">GT</span>
+    <strong>Gajian Terkendali</strong>
+  </a>;
+}
+
+const navLinks = [
+  { href: '#ringkasan', title: 'Ringkasan', icon: 'home-2' },
+  { href: '#rekening', title: 'Rekening', icon: 'wallet' },
+  { href: '#panduan', title: 'Panduan', icon: 'book' },
+];
+
+function Navigation({ mobile = false, enabled, onEntry }: { mobile?: boolean; enabled: boolean; onEntry: () => void }) {
+  return <nav className={mobile ? 'bottom-nav' : 'nav-group'} aria-label={mobile ? 'Navigasi seluler' : 'Navigasi utama'}>
+    {navLinks.map(({ href, title, icon }) => <a className="nav-link" key={href} href={href}>
+      <Icon name={icon + '-broken'} />{title}
+    </a>)}
+    {mobile && <Button className="nav-link mobile-entry" variant="quiet" disabled={!enabled} onClick={onEntry}>
+      <Icon name="add-circle-bold-duotone" />Catat
+    </Button>}
+  </nav>;
+}
+
+function Setup({ controller, onConfirmed }: Props & { onConfirmed: () => void }) {
+  const [label, setLabel] = useState('');
+  const [type, setType] = useState<AccountType>('savings');
+  const [accountError, setAccountError] = useState<LedgerIssue>();
+  const [error, setError] = useState<LedgerIssue>();
+  const [, redraw] = useState(0);
+  const { date, accounts, openings } = controller.setup;
+  const { today, version } = controller.snapshot;
+
+  function update() {
+    setError(undefined);
+    redraw(value => value + 1);
+  }
+
+  function add(event: FormEvent) {
+    event.preventDefault();
+    const result = controller.addAccount(label, type);
+    if (result.ok) {
+      setLabel('');
+      setAccountError(undefined);
+      update();
+    } else setAccountError(result.error);
+  }
+
+  function confirm(event: FormEvent) {
+    event.preventDefault();
+    const result = controller.confirmSetup(version);
+    if (result.ok) onConfirmed();
+    else setError(result.error);
+  }
+
+  return <div className="native-setup">
+    <Card className="native-panel">
+      <h2 id="rekening">Rekening dan saldo awal</h2>
+      <p className="muted">Tentukan tanggal mulai dan isi saldo masing-masing rekening pada awal hari. Ketik 0 untuk saldo nol atau awali dengan tanda minus untuk saldo negatif.</p>
+      <form className="entry-form" noValidate onSubmit={confirm}>
+        <Input label="Tanggal saldo awal" type="date" min="1900-01-01" max={today} value={date}
+          error={error && ['date', 'openedOn', 'baseline'].includes(error.field) ? issueMessage(error) : undefined}
+          onChange={event => { controller.setSetupDate(event.target.value); update(); }} />
+        <div className="opening-rows">
+          {accounts.map(account => <div className="opening-row" key={account.id}>
+            <Input label={account.label + ' · saldo awal (Rp)'} value={openings[account.id] ?? ''}
+              error={error?.accountId === account.id ? issueMessage(error) : undefined}
+              onChange={event => { controller.setOpening(account.id, event.target.value); update(); }} />
+            <Button variant="quiet" className="square" aria-label={'Hapus ' + account.label} onClick={() => {
+              controller.removeAccount(account.id);
+              setAccountError(undefined);
+              update();
+            }}><Icon name="close-circle-bold-duotone" /></Button>
+          </div>)}
+        </div>
+        {error && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
+        <div><Button variant="primary" type="submit">Konfirmasi saldo awal</Button></div>
+      </form>
+    </Card>
+    <Card className="native-panel">
+      <h2>Tambah rekening contoh</h2>
+      <form className="entry-form" noValidate onSubmit={add}>
+        <Input label="Nama rekening" maxLength={60} value={label} placeholder="Contoh: Tabungan"
+          error={accountError?.field === 'label' ? issueMessage(accountError) : undefined}
+          onChange={event => { setLabel(event.target.value); setAccountError(undefined); }} />
+        <Select label="Jenis rekening" value={type} onChange={event => setType(event.target.value as AccountType)}>
+          <option value="operational">Operasional</option>
+          <option value="savings">Tabungan</option>
+        </Select>
+        {accountError && <Feedback tone="validation">{issueMessage(accountError)}</Feedback>}
+        <div><Button type="submit"><Icon name="add-circle-bold-duotone" />Tambah rekening</Button></div>
+      </form>
+    </Card>
+  </div>;
+}
+
+function AuditReceipt({ receipt }: { receipt: OperationAuditEntry }) {
+  const { payload } = receipt;
+  if (payload.kind !== 'revise_opening' && payload.kind !== 'reconcile_balance') return null;
+  return <details className="audit-receipt">
+    <summary>{payload.kind === 'revise_opening' ? 'Perubahan saldo awal' : 'Penyesuaian saldo berjalan'} · {receipt.effectiveOn}</summary>
+    <dl className="receipt-lines">
+      <div><dt>Saldo sebelum → sesudah</dt><dd>{money(payload.recorded)} → {money(payload.observed)}</dd></div>
+      <div><dt>Selisih</dt><dd>{money(payload.delta, true)}</dd></div>
+      <div><dt>Alasan</dt><dd>{receipt.reason}</dd></div>
+      <div><dt>Referensi audit</dt><dd>{receipt.operationId}{receipt.references.resultingRecordId ? ' / ' + receipt.references.resultingRecordId : ''}</dd></div>
+      <div><dt>Versi dan pencatat</dt><dd>{receipt.expectedVersion} → {receipt.resultingVersion} · {receipt.actorId}</dd></div>
+      <div><dt>Waktu pencatatan (UTC)</dt><dd><time dateTime={receipt.recordedAt}>{receipt.recordedAt}</time></dd></div>
+    </dl>
+  </details>;
+}
+
+function Dashboard({ controller, onAdjust }: Props & { onAdjust: (account: Account) => void }) {
+  const { baseline, events, audit, today } = controller.snapshot;
+  const registry = controller.registry;
+  const result = controller.projection;
+  const projection = result.ok && result.value.cashStatus === 'confirmed' ? result.value : undefined;
+  const describeAccount = (id: string) => registry.ok
+    ? registry.value.accounts.find(row => row.account.id === id)?.account.label ?? 'Rekening tidak tersedia'
+    : 'Rekening tidak tersedia';
+  const recent = events.filter((event): event is TransactionEvent =>
+    event.status === 'posted' && (event.kind === 'income' || event.kind === 'expense' || event.kind === 'transfer'))
+    .slice(-5).reverse();
+
+  return <div className="native-dashboard">
+    <div className="native-summary">
+      <Card className="metric hero-metric">
+        <div className="metric-label"><h2>Total kas tercatat</h2><Icon name="wallet-bold-duotone" /></div>
+        <strong className="metric-value" data-testid="cash-total">{projection ? money(projection.balances.tracked) : 'Belum terkonfirmasi'}</strong>
+        <p>Posisi akhir hari · {today} · Asia/Jakarta</p>
+      </Card>
+      {projection && <Card className="native-panel balance-overview">
+        <h2>Saldo menurut jenis</h2>
+        <dl className="receipt-lines">
+          <div><dt>Operasional</dt><dd data-testid="operational">{money(projection.balances.operational)}</dd></div>
+          <div><dt>Tabungan</dt><dd data-testid="savings">{money(projection.balances.savings)}</dd></div>
+        </dl>
+        <div className="cash-check"><Icon name="check-circle-bold-duotone" /> Selisih rekonsiliasi <strong data-testid="reconciliation">{money(projection.reconciliation.difference)}</strong></div>
+      </Card>}
+    </div>
+    {!projection && <Feedback tone="pending">Saldo belum terkonfirmasi. {result.ok
+      ? (result.value.cashStatus === 'partial' ? 'Riwayat belum lengkap.' : 'Periksa cakupan dan catatan saldo.')
+      : issueMessage(result.error)}</Feedback>}
+    <div className="native-dashboard-columns">
+      <div className="native-stack">
+        <Card className="native-panel">
+          <header className="section-head">
+            <h2 id="rekening">Rekening</h2>
+            {registry.ok && <span className="muted">{registry.value.activeCount} aktif</span>}
+          </header>
+          {registry.ok && <ul className="native-accounts">
+            {registry.value.accounts.map(({ account }) => {
+              const balance = projection?.balances.accounts.find(row => row.accountId === account.id);
+              const receipts = audit.filter(receipt => receipt.references.accountId === account.id).slice().reverse();
+              return <li key={account.id}>
+                <div className="native-account">
+                  <span className="account-icon"><Icon name="wallet-broken" /></span>
+                  <div className="account-name"><h3>{account.label}</h3><p className="muted">{accountTypes[account.type]}</p></div>
+                  <strong className="numeric">{balance ? money(balance.balance) : 'Belum terkonfirmasi'}</strong>
+                  <Button variant="secondary" aria-label={'Sesuaikan saldo ' + account.label} disabled={!balance}
+                    onClick={() => onAdjust(account)}>Sesuaikan saldo</Button>
+                </div>
+                {receipts.map(receipt => <AuditReceipt key={receipt.operationId} receipt={receipt} />)}
+              </li>;
+            })}
+          </ul>}
+        </Card>
+        <Card className="native-panel">
+          <h2>Transaksi terbaru</h2>
+          {recent.length === 0 ? <Empty title="Belum ada transaksi">Pilih Catat untuk menambahkan transaksi contoh pertama.</Empty>
+            : <ul className="transaction-list native-activity">{recent.map(event => <li key={event.id}>
+              <div><span className={'type-chip ' + event.kind}>{transactionTypes[event.kind]}</span><div className="activity-account">
+                {describeAccount(event.account)}{event.kind === 'transfer' && <> → {describeAccount(event.destination)}</>}
+              </div></div>
+              <div className="numeric">
+                <strong>{event.kind === 'income' ? '+' : event.kind === 'expense' ? '−' : ''}{money(event.kind === 'transfer' ? event.sent : event.amount)}</strong>
+                <small><time dateTime={event.date}>{event.date}</time></small>
+                {event.kind !== 'income' && event.fee && event.fee !== '0' && <small>Biaya {money(event.fee)}</small>}
+              </div>
+            </li>)}</ul>}
+        </Card>
+      </div>
+      <Card className="native-panel native-flows">
+        <h2>Arus kas tercatat</h2>
+        <p className="muted">{baseline.date} s.d. {today}</p>
+        {projection ? <dl className="flow-list">
+          <div className="flow-row"><dt><Icon name="arrow-down-bold-duotone" />Pemasukan eksternal</dt><dd data-testid="income">{money(projection.flows.externalIncome)}</dd></div>
+          <div className="flow-row expense-flow"><dt><Icon name="arrow-up-bold-duotone" />Pengeluaran eksternal</dt><dd data-testid="expenses">{money(projection.flows.economicExpenses)}</dd></div>
+          <div className="flow-row adjustment-flow"><dt><Icon name="transfer-horizontal-bold-duotone" />Penyesuaian saldo</dt><dd data-testid="adjustments">{money(projection.flows.signedAdjustments, true)}</dd></div>
+        </dl> : <p className="muted">Belum terkonfirmasi.</p>}
+        <p className="native-footnote muted">Biaya aktual tercakup dalam pengeluaran. Pokok transfer tetap berada di antara rekening.</p>
+      </Card>
+    </div>
+  </div>;
+}
+
+export function NativePreview({ controller }: Props) {
+  const [dark, setDark] = useState(false);
+  const [reset, setReset] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [entry, setEntry] = useState<TransactionCommand>();
+  const [adjusting, setAdjusting] = useState<Account>();
+  const [setupKey, setSetupKey] = useState(0);
+  const enabled = controller.snapshot.baseline.status === 'confirmed';
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  }, [dark]);
+
+  function openEntry() {
+    setEntry(controller.startTransaction());
+  }
+
+  function resetPreview() {
+    controller.reset();
+    setDark(false);
+    setEntry(undefined);
+    setAdjusting(undefined);
+    setSetupKey(value => value + 1);
+    setReset(false);
+    setNotice('Pratinjau direset. Siapkan kembali rekening contoh.');
+  }
+
+  return <div className="shell native-shell">
+    <a className="skip-link" href="#ringkasan">Lewati ke konten</a>
+    <aside className="sidebar">
+      <Brand />
+      <Navigation enabled={enabled} onEntry={openEntry} />
+      <p className="sidebar-foot muted">Native Finance Preview v0.3.0</p>
+    </aside>
+    <div className="workspace">
+      <header className="topbar">
+        <Brand mobile />
+        <span className="desktop-location">Native Finance Preview</span>
+        <div className="top-tools">
+          <ThemeToggle dark={dark} onToggle={() => setDark(value => !value)} />
+          <Button variant="quiet" onClick={() => setReset(true)}>Reset</Button>
+        </div>
+      </header>
+      <main className="content native-content" id="ringkasan" tabIndex={-1}>
+        <header className="page-head">
+          <div>
+            <span className="demo-badge">{previewLabel}</span>
+            <h1 tabIndex={-1}>{enabled ? 'Ringkasan' : 'Siapkan saldo awal'}</h1>
+            <p className="muted">{enabled ? 'Saldo rekening dan arus kas sejak tanggal saldo awal.' : 'Saldo kas menunggu konfirmasi saldo awal.'}</p>
+          </div>
+          {enabled && <div className="page-actions"><Button className="desktop-entry" variant="primary" onClick={openEntry}>
+            <Icon name="add-circle-bold-duotone" />Catat
+          </Button></div>}
+        </header>
+        {notice && <div className="native-notice"><Feedback tone="success">{notice}</Feedback></div>}
+        {enabled ? <Dashboard controller={controller} onAdjust={setAdjusting} />
+          : <Setup key={setupKey} controller={controller} onConfirmed={() => {
+            setNotice('Saldo awal dikonfirmasi.');
+            requestAnimationFrame(() => document.querySelector<HTMLElement>('.page-head h1')?.focus());
+          }} />}
+        <Card className="native-panel native-guide">
+          <h2 id="panduan">Panduan singkat</h2>
+          <p className="muted">Isi saldo awal, lalu pilih Catat untuk memasukkan pemasukan, pengeluaran, atau transfer contoh. Gunakan Sesuaikan saldo untuk meninjau selisih pada rekening.</p>
+          <p className="muted">Gunakan data sintetis saja. Reset, muat ulang, atau buka tab baru untuk memulai dari setup awal.</p>
+        </Card>
+      </main>
+    </div>
+    <Navigation mobile enabled={enabled} onEntry={openEntry} />
+    {entry && <TransactionForm controller={controller} command={entry} onClose={() => setEntry(undefined)}
+      onSaved={() => { setEntry(undefined); setNotice('Transaksi terkonfirmasi di pratinjau.'); }} />}
+    {adjusting && <AdjustmentForm account={adjusting} controller={controller} onClose={() => setAdjusting(undefined)}
+      onSaved={() => { setAdjusting(undefined); setNotice('Perubahan saldo terkonfirmasi. Bukti audit tersedia di rekening.'); }} />}
+    {reset && <Dialog title="Reset pratinjau?" onClose={() => setReset(false)} initialFocus="[data-cancel-reset]">
+      <p className="muted">Rekening contoh, transaksi, penyesuaian, draf, dan pilihan tema di halaman ini akan direset.</p>
+      <div className="modal-actions"><Button data-cancel-reset onClick={() => setReset(false)}>Batal</Button>
+        <Button variant="primary" onClick={resetPreview}>Reset pratinjau</Button></div>
+    </Dialog>}
+  </div>;
+}

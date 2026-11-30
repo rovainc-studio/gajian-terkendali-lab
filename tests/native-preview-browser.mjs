@@ -1,0 +1,330 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { get } from 'node:http';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+
+const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
+const { chromium } = tools('playwright-core');
+const { AxeBuilder } = tools('@axe-core/playwright');
+
+const origin = process.env.GT_NATIVE_ORIGIN ?? 'http://127.0.0.1:5173';
+const offOrigin = process.env.GT_DEFAULT_ORIGIN ?? 'http://127.0.0.1:5174';
+const prodOrigin = process.env.GT_PROD_ORIGIN ?? 'http://127.0.0.1:5175';
+const route = '/native-preview.html';
+const directory = process.env.GT_SCREENSHOTS ?? 'docs/native-preview-evidence';
+const viewports = [[320, 640], [390, 844], [768, 1024], [1440, 1000]];
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium' });
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true });
+const dialog = page => page.getByRole('dialog');
+const entry = page => button(page, 'Catat');
+const theme = page => button(page, 'Tema gelap');
+const initialHeading = 'Siapkan saldo awal';
+
+async function monitor(context) {
+  const requests = [];
+  const sockets = [];
+  const failures = [];
+  const setCookies = [];
+  await context.route('**/*', request => {
+    const url = new URL(request.request().url());
+    requests.push(url.href);
+    return url.origin === origin ? request.continue() : request.abort('blockedbyclient');
+  });
+  context.on('response', response => {
+    if (response.headers()['set-cookie']) setCookies.push(response.url());
+    if (response.status() >= 400) failures.push(response.url() + ' ' + response.status());
+  });
+  context.on('page', page => {
+    page.on('pageerror', error => failures.push(error.message));
+    page.on('websocket', socket => sockets.push(socket.url()));
+    page.on('console', message => {
+      if (message.type() === 'error') failures.push(message.text());
+    });
+  });
+  await context.addInitScript(expectedOrigin => {
+    if (location.origin !== expectedOrigin) return;
+    const accesses = [];
+    const local = window.localStorage;
+    const session = window.sessionStorage;
+    const themeKey = 'gt-lab-theme';
+    const rowsKey = 'gt-lab-m2-demo-v1';
+    local.setItem(themeKey, 'dark');
+    session.setItem(rowsKey, 'sentinel-m2');
+    const originalGet = Storage.prototype.getItem;
+    for (const key of ['localStorage', 'sessionStorage', 'indexedDB', 'caches', 'cookieStore']) {
+      const value = window[key];
+      Object.defineProperty(window, key, { get() { accesses.push(key); return value; } });
+    }
+    for (const key of ['getItem', 'setItem', 'removeItem', 'clear', 'key']) {
+      const method = Storage.prototype[key];
+      Storage.prototype[key] = function (...args) {
+        accesses.push('Storage.' + key);
+        return method.apply(this, args);
+      };
+    }
+    const cookies = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+    Object.defineProperty(document, 'cookie', {
+      get() { accesses.push('cookie read'); return cookies.get.call(document); },
+      set(value) { accesses.push('cookie write'); cookies.set.call(document, value); },
+    });
+    Object.defineProperty(window, '__previewEvidence', { value: () => ({
+      accesses,
+      theme: originalGet.call(local, themeKey),
+      rows: originalGet.call(session, rowsKey),
+      storageCounts: [local.length, session.length],
+      cookies: cookies.get.call(document),
+    }) });
+  }, origin);
+
+  return async page => {
+    assert.deepEqual(await page.evaluate(() => window.__previewEvidence()), {
+      accesses: [], theme: 'dark', rows: 'sentinel-m2', storageCounts: [1, 1], cookies: '',
+    });
+    assert.deepEqual(await context.cookies(), []);
+    assert.deepEqual(setCookies, []);
+    assert.deepEqual(failures, []);
+    assert.deepEqual(sockets, []);
+    assert.deepEqual(requests.filter(url => new URL(url).origin !== origin), []);
+    assert.deepEqual(requests.filter(url => /\/src\/(?:App\.|main\.|google\/|finance\/|m2\/(?:demo|Dashboard|QuickEntry|Shell)\b)/.test(url)), []);
+  };
+}
+
+async function geometry(page) {
+  const problems = await page.evaluate(() => {
+    const root = document.documentElement;
+    const drawer = document.querySelector('dialog[open]');
+    const scope = drawer ?? document.querySelector('main');
+    const overflow = (node) => node.scrollWidth > node.clientWidth + 1;
+    return {
+      pageOverflow: overflow(root),
+      drawerOverflow: drawer ? overflow(drawer) : false,
+      controls: [...scope.querySelectorAll('input[type="date"], button, .metric-value, dd')]
+        .filter(node => node.clientWidth && overflow(node)).map(node => node.textContent || node.outerHTML),
+    };
+  });
+  assert.deepEqual(problems, { pageOverflow: false, drawerOverflow: false, controls: [] });
+}
+
+async function axe(page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  assert.deepEqual(violations.map(({ id, nodes }) => [id, nodes.map(node => node.target)]), []);
+}
+
+async function expectMoney(page, values) {
+  for (const [id, value] of Object.entries(values)) {
+    assert.equal(await page.getByTestId(id).textContent(), value, id);
+  }
+}
+
+async function post(page, kind, amount, options = {}) {
+  await entry(page).click();
+  const sheet = dialog(page);
+  assert.equal(await sheet.getByLabel('Nominal (Rp)').evaluate(node => node === document.activeElement), true);
+  await sheet.getByRole('radio', { name: kind, exact: true }).check();
+  await sheet.getByLabel('Nominal (Rp)').fill(amount);
+  if (kind === 'Transfer') {
+    await sheet.getByLabel('Rekening tujuan').selectOption({ label: 'Tabungan' });
+    await sheet.getByLabel('Biaya aktual (opsional)').fill(options.fee ?? '');
+  }
+  if (options.date) await sheet.getByLabel('Tanggal transaksi').fill(options.date);
+  await geometry(page);
+  if (options.double) {
+    await button(sheet, 'Simpan transaksi').evaluate(node => { node.click(); node.click(); });
+  } else await button(sheet, 'Simpan transaksi').click();
+  await sheet.waitFor({ state: 'hidden' });
+  assert.equal(await entry(page).evaluate(node => node === document.activeElement), true);
+}
+
+async function adjust(page, value, reason) {
+  await button(page, 'Sesuaikan saldo Operasional').click();
+  const sheet = dialog(page);
+  assert.equal(await sheet.getByLabel('Saldo teramati (Rp)').inputValue(), '');
+  await sheet.getByLabel('Saldo teramati (Rp)').fill(value);
+  await sheet.getByLabel('Alasan penyesuaian').fill(reason);
+  await button(sheet, 'Tinjau perubahan').click();
+  assert.equal(await sheet.getByRole('heading', { name: 'Periksa perubahan' })
+    .evaluate(node => node === document.activeElement), true);
+  await geometry(page);
+  return sheet;
+}
+
+async function exerciseViewport(width, height, dark) {
+  const context = await browser.newContext({ viewport: { width, height }, locale: 'id-ID', hasTouch: width <= 768 });
+  const isolation = await monitor(context);
+  const page = await context.newPage();
+  const response = await page.goto(origin + route);
+  assert.equal(response.status(), 200);
+  assert.equal(response.headers()['cache-control'], 'no-store');
+  await heading(page, initialHeading).waitFor();
+  assert.equal(await page.getByText('Pratinjau lokal · data sintetis').count(), 1);
+  assert.equal(await page.getByTestId('cash-total').count(), 0);
+  assert.equal(await theme(page).getAttribute('aria-pressed'), 'false');
+  if (width <= 768) await theme(page).tap();
+  else await theme(page).click();
+  assert.equal(await theme(page).getAttribute('aria-pressed'), 'true');
+  if (!dark) await theme(page).press('Space');
+  assert.equal(await theme(page).getAttribute('aria-pressed'), String(dark));
+  await geometry(page);
+
+  if (width === 390) await axe(page);
+  await button(page, 'Konfirmasi saldo awal').click();
+  assert.equal(await page.getByRole('alert').count(), 1);
+  await page.getByLabel('Nama rekening').fill('Tabungan');
+  await button(page, 'Tambah rekening').click();
+  const startDate = '2026-01-02';
+  await page.getByLabel('Tanggal saldo awal').fill(startDate);
+  await page.getByLabel('Operasional · saldo awal (Rp)').fill(width === 390 ? '99000' : '100000');
+  await page.getByLabel('Tabungan · saldo awal (Rp)').fill('20000');
+  await button(page, 'Konfirmasi saldo awal').click();
+  await heading(page, 'Ringkasan').waitFor();
+  await expectMoney(page, { 'cash-total': width === 390 ? 'Rp119.000' : 'Rp120.000' });
+
+  if (width === 390) {
+    const opening = await adjust(page, '101000', 'Contoh revisi saldo awal');
+    assert.match(await opening.innerText(), /Perubahan saldo awal/);
+    assert.equal(await opening.getByLabel('Tanggal saldo').getAttribute('readonly'), '');
+    assert.match(await opening.innerText(), /Total saldo awal.*Rp119\.000\s*→\s*Rp121\.000/s);
+    await page.keyboard.press('Escape');
+    assert.equal(await button(page, 'Sesuaikan saldo Operasional').evaluate(node => node === document.activeElement), true);
+    await expectMoney(page, { 'cash-total': 'Rp119.000' });
+    const openingReview = await adjust(page, '100000', 'Contoh revisi saldo awal');
+    await button(openingReview, 'Simpan perubahan').click();
+    await openingReview.waitFor({ state: 'hidden' });
+    await expectMoney(page, { 'cash-total': 'Rp120.000' });
+    assert.match(await page.locator('.audit-receipt summary').textContent(), /Perubahan saldo awal/);
+  }
+
+  await post(page, 'Pemasukan', '50000', { double: true });
+  await post(page, 'Pengeluaran', '30000');
+  await post(page, 'Transfer', '40000', { fee: '2000' });
+  await expectMoney(page, {
+    'cash-total': 'Rp138.000', operational: 'Rp78.000', savings: 'Rp60.000',
+    income: 'Rp50.000', expenses: 'Rp32.000', reconciliation: 'Rp0',
+  });
+
+  await entry(page).focus();
+  await page.keyboard.press('Enter');
+  const sheet = dialog(page);
+  const dateField = sheet.getByLabel('Tanggal transaksi');
+  await dateField.fill('2026-01-01');
+  await sheet.getByLabel('Nominal (Rp)').fill('1000');
+  await button(sheet, 'Simpan transaksi').click();
+  assert.match(await sheet.getByRole('alert').innerText(), /setelah tanggal saldo awal/);
+  assert.equal(await sheet.getByLabel('Nominal (Rp)').inputValue(), '1.000');
+  if (width === 320) {
+    await page.setViewportSize({ width: 320, height: 340 });
+    await dateField.focus();
+    await dateField.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    const fieldRect = await dateField.boundingBox();
+    assert.ok(fieldRect.y >= 0 && fieldRect.y + fieldRect.height <= 340);
+    assert.equal(await dateField.evaluate(node => node === document.activeElement), true);
+    await dateField.evaluate(node => node.showPicker());
+    await page.keyboard.press('Escape');
+    await geometry(page);
+    await page.setViewportSize({ width, height });
+  }
+  if (await sheet.isVisible()) await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden' });
+  assert.equal(await entry(page).evaluate(node => node === document.activeElement), true);
+  await entry(page).click();
+  assert.equal(await sheet.getByLabel('Nominal (Rp)').inputValue(), '1.000');
+  await button(sheet, 'Tutup dan simpan draf').click();
+  await expectMoney(page, { 'cash-total': 'Rp138.000' });
+
+  const matches = await adjust(page, '78000', 'Saldo contoh sudah cocok');
+  assert.match(await matches.innerText(), /Saldo sudah cocok/);
+  assert.equal(await button(matches, 'Simpan perubahan').count(), 0);
+  await button(matches, 'Batal').click();
+
+  const review = await adjust(page, '75000', 'Selisih kas contoh');
+  assert.match(await review.innerText(), /Rp78\.000[\s\S]*Rp75\.000[\s\S]*−Rp3\.000[\s\S]*Rp138\.000\s*→\s*Rp135\.000/);
+  if (width === 390 && dark) {
+    await page.screenshot({ path: resolve(directory, 'mobile-adjustment-dark.png') });
+    await axe(page);
+  }
+  await button(review, 'Simpan perubahan').evaluate(node => { node.click(); node.click(); });
+  await review.waitFor({ state: 'hidden' });
+  assert.equal(await button(page, 'Sesuaikan saldo Operasional').evaluate(node => node === document.activeElement), true);
+  await expectMoney(page, { 'cash-total': 'Rp135.000', operational: 'Rp75.000', savings: 'Rp60.000',
+    income: 'Rp50.000', expenses: 'Rp32.000', adjustments: '−Rp3.000', reconciliation: 'Rp0' });
+  const runningReceipt = page.locator('.audit-receipt').filter({ hasText: 'Penyesuaian saldo berjalan' });
+  await runningReceipt.locator('summary').click();
+  assert.match(await runningReceipt.innerText(), /Selisih kas contoh[\s\S]+aktor-sintetis[\s\S]+UTC/);
+  assert.equal(await runningReceipt.count(), 1);
+  await runningReceipt.locator('summary').click();
+  await geometry(page);
+  if (width === 1440 || width === 390) {
+    await axe(page);
+    await page.evaluate(() => scrollTo(0, 0));
+    const name = (width === 390 ? 'mobile' : 'desktop') + (dark ? '-dark' : '-light');
+    await page.screenshot({ path: resolve(directory, name + '.png'), fullPage: true });
+  }
+
+  await isolation(page);
+  const newTab = await context.newPage();
+  await newTab.goto(origin + route);
+  await heading(newTab, initialHeading).waitFor();
+  assert.equal(await theme(newTab).getAttribute('aria-pressed'), 'false');
+  await isolation(newTab);
+  await newTab.close();
+  await button(page, 'Reset').click();
+  await page.keyboard.press('Escape');
+  await expectMoney(page, { 'cash-total': 'Rp135.000' });
+  await button(page, 'Reset').click();
+  await button(dialog(page), 'Reset pratinjau').click();
+  await heading(page, initialHeading).waitFor();
+  assert.equal(await page.getByLabel('Operasional · saldo awal (Rp)').inputValue(), '');
+  assert.equal(await page.getByLabel('Tabungan · saldo awal (Rp)').count(), 0);
+  assert.equal(await theme(page).getAttribute('aria-pressed'), 'false');
+  await isolation(page);
+  await page.getByLabel('Operasional · saldo awal (Rp)').fill('-1.234');
+  await button(page, 'Konfirmasi saldo awal').click();
+  await expectMoney(page, { 'cash-total': '−Rp1.234' });
+  await page.reload();
+  await heading(page, initialHeading).waitFor();
+  assert.equal(await page.getByLabel('Operasional · saldo awal (Rp)').inputValue(), '');
+  await isolation(page);
+  await context.close();
+  console.log(dark ? 'Gelap' : 'Terang', width + '×' + height,
+    '· setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus');
+}
+
+try {
+  await mkdir(directory, { recursive: true });
+  const off = await fetch(offOrigin + route);
+  const nonLoopback = await new Promise((resolveStatus, reject) => {
+    get(origin + route, { headers: { Host: '192.0.2.8' } }, response => {
+      response.resume();
+      resolveStatus(response.statusCode);
+    }).on('error', reject);
+  });
+  const production = await fetch(prodOrigin + route);
+  assert.equal(off.status, 404);
+  assert.equal(nonLoopback, 404);
+  const productionHtml = await production.text();
+  assert.equal(productionHtml, await (await fetch(prodOrigin)).text());
+  assert.doesNotMatch(productionHtml, /native-preview|Native Finance Preview/);
+  console.log('Chromium', browser.version(), '· opt-in mati/host non-loopback → 404 · URL produksi → shell M2');
+
+  for (const dark of [false, true]) {
+    for (const [width, height] of viewports) await exerciseViewport(width, height, dark);
+  }
+
+  const page = await browser.newPage();
+  await page.goto(origin + route);
+  await heading(page, initialHeading).waitFor();
+  assert.equal(await page.locator('.theme-moon').evaluate(node => getComputedStyle(node).transitionDuration), '0.25s, 0.18s');
+  await theme(page).click();
+  assert.ok(await page.locator('.theme-moon').evaluate(node => node.getAnimations().length));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await theme(page).press('Enter');
+  assert.equal(await theme(page).getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator('.theme-moon').evaluate(node => getComputedStyle(node).transitionDuration), '0s');
+  console.log('Tema · sentuh, klik, Space/Enter, animasi aktif dan reduced motion lulus');
+  await page.close();
+} finally {
+  await browser.close();
+}

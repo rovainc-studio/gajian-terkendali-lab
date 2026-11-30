@@ -1,0 +1,114 @@
+Native Finance Preview v0.3.0 · implementasi 0c75f29 · basis b9d6a55
+v24.22.3
+11.19.1
+
+Typecheck, build, diff -rq dist, Vitest
+
+
+> gajian-terkendali-lab@0.2.2 typecheck
+> tsc --noEmit
+
+
+> gajian-terkendali-lab@0.2.2 build
+> tsc --noEmit && vite build
+
+vite v8.4.0 building client environment for production...
+transforming...
+✓ 30 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.45 kB │ gzip:  0.29 kB
+dist/assets/style-2dg98zo2.css    3.28 kB │ gzip:  1.24 kB
+dist/assets/shell-D8kL9lcQ.css   21.39 kB │ gzip:  5.62 kB
+dist/assets/ledger-BxmjYz4T.js    1.17 kB │ gzip:  0.64 kB
+dist/assets/App-C87GnIfI.js       8.60 kB │ gzip:  3.01 kB
+dist/assets/Shell-pwUbMJEV.js    35.73 kB │ gzip: 11.18 kB
+dist/assets/index-CrOOYwKL.js   221.54 kB │ gzip: 69.52 kB
+
+✓ built in 201ms
+
+Berkas dist identik: 14
+
+> gajian-terkendali-lab@0.2.2 test
+> vitest run
+
+
+ RUN  v5.1.2 /workspace/gajian-terkendali-lab
+
+
+ Test Files  12 passed (12)
+      Tests  395 passed (395)
+   Start at  21:40:44
+   Duration  1.65s (tests 51%, transform 31%, import 16%, worker 2%)
+
+    Isolate  12 workers spawned · ~158ms startup each (spawn + environment, per file)
+             at least ~474ms faster with isolate: false — reuses workers across files instead of one per file
+
+
+Chrome · Native Finance Preview
+
+Chromium 156.0.8078.79 · opt-in mati/host non-loopback → 404 · URL produksi → shell M2
+Terang 320×640 · setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus
+Terang 390×844 · setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus
+Terang 768×1024 · setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus
+Terang 1440×1000 · setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus
+Gelap 320×640 · setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus
+Gelap 390×844 · setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus
+Gelap 768×1024 · setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus
+Gelap 1440×1000 · setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus
+Tema · sentuh, klik, Space/Enter, animasi aktif dan reduced motion lulus
+
+Bind non-loopback · hasil npm run dev:native -- --host 0.0.0.0 --port 5176 (exit 1)
+
+Error: Native Finance Preview requires a 127.0.0.1 bind.
+
+Regresi unit M1/M2 terpisah
+
+
+> gajian-terkendali-lab@0.2.2 test
+> vitest run tests/oauth.test.ts tests/sheets.test.ts tests/ledger.test.ts tests/spreadsheetReference.test.ts tests/demo.test.ts
+
+
+ RUN  v5.1.2 /workspace/gajian-terkendali-lab
+
+
+ Test Files  5 passed (5)
+      Tests  56 passed (56)
+   Start at  21:40:41
+   Duration  808ms (transform 57%, tests 20%, import 17%, worker 6%)
+
+
+Regresi browser M2 dari dist
+
+Chromium 156.0.8078.79 · build dist · outbound requests blocked
+light currency amount/fee, caret, paste, deletion, validation, integer storage, date geometry and simulated visual viewport OK
+dark currency amount/fee, caret, paste, deletion, validation, integer storage, date geometry and simulated visual viewport OK
+light 320x640 layout, nav, chart, entry, keyboard OK
+light 360x780 layout, nav, chart, entry, keyboard OK
+light contrast · 29 text, status, focus and chart pairs meet 4.5:1 or 3:1
+simulated safe-area top 23, bottom 27, left 19, right 20 px OK
+light 390x844 layout, nav, chart, entry, keyboard OK
+light 430x932 layout, nav, chart, entry, keyboard OK
+light 768x1024 layout, nav, chart, entry, keyboard OK
+light 1024x768 layout, nav, chart, entry, keyboard OK
+light 1280x800 layout, nav, chart, entry, keyboard OK
+light 1440x1000 layout, nav, chart, entry, keyboard OK
+light 1920x1080 layout, nav, chart, entry, keyboard OK
+dark 320x640 layout, nav, chart, entry, keyboard OK
+dark 360x780 layout, nav, chart, entry, keyboard OK
+dark contrast · 29 text, status, focus and chart pairs meet 4.5:1 or 3:1
+simulated safe-area top 23, bottom 27, left 19, right 20 px OK
+dark 390x844 layout, nav, chart, entry, keyboard OK
+dark 430x932 layout, nav, chart, entry, keyboard OK
+dark 768x1024 layout, nav, chart, entry, keyboard OK
+dark 1024x768 layout, nav, chart, entry, keyboard OK
+dark 1280x800 layout, nav, chart, entry, keyboard OK
+dark 1440x1000 layout, nav, chart, entry, keyboard OK
+dark 1920x1080 layout, nav, chart, entry, keyboard OK
+light 390 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
+dark 768 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
+dark 1440 saves, validation, recovery, large negative balance, theme, search, guide and M1 entry OK
+light normal motion · navigation, press, selection, drawer enter/exit, processing, check, bar/ring endpoints, cash interruption, exact totals, masked values OK · 1499979 → 1407399 → 1351179 → 799979
+light reduced motion · navigation, press, selection, drawer enter/exit, processing, check, bar/ring endpoints, cash interruption, exact totals, masked values OK · 1499979 → 899979 → 799979 → 799979
+dark normal motion · navigation, press, selection, drawer enter/exit, processing, check, bar/ring endpoints, cash interruption, exact totals, masked values OK · 1499979 → 1409139 → 1352799 → 799979
+dark reduced motion · navigation, press, selection, drawer enter/exit, processing, check, bar/ring endpoints, cash interruption, exact totals, masked values OK · 1499979 → 899979 → 799979 → 799979
