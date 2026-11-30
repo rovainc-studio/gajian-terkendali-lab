@@ -4,7 +4,7 @@ Build review berbasis `5632fc0` (merge PR #24). Sandbox memakai Native Finance P
 
 ## Buat ZIP yang diperiksa
 
-Gunakan checkout cabang PR, Node 24, npm dan Python 3.
+Untuk mereproduksi artefak v0.3.0, gunakan checkout commit `51ba725` (PR #25), Node 24, npm dan Python 3.
 
 ```sh
 npm ci

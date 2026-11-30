@@ -43,7 +43,7 @@
 .account-icon { display: grid; place-items: center; width: 2rem; height: 2rem; color: var(--success-fg); background: var(--tint); border-radius: .5rem; }
 .account-name h3 { overflow-wrap: anywhere; }
 .account-name p, .native-account .button { font-size: .85rem; }
-.native-account .button { grid-column: 2 / -1; justify-self: start; }
+.native-account-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: .35rem; }
 .audit-receipt { margin: 0 0 .65rem; padding-inline: .7rem; border-radius: .45rem; border: 1px solid var(--line); overflow-wrap: anywhere; }
 .audit-receipt summary { font-size: .85rem; }
 .audit-receipt .receipt-lines > div:last-child { border-bottom: 0; }
@@ -70,5 +70,5 @@
 }
 @media (min-width: 74rem) {
   .native-account { grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto; gap: .75rem; }
-  .native-account .button { grid-column: auto; justify-self: end; }
+  .native-account-actions { grid-column: auto; justify-content: end; }
 }

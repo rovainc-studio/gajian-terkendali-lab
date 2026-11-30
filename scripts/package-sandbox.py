@@ -20,6 +20,7 @@ FORBIDDEN_TEXT = re.compile(
     rb"(?:accounts|sheets|drive)\.google(?:apis)?\.com|-----BEGIN [A-Z ]*PRIVATE KEY-----"
 )
 MAX_FILE_BYTES = 25 * 1024 * 1024
+ARCHIVE_NAME = "gt2-v0.3.1-sandbox"
 
 
 def sha256(content):
@@ -56,7 +57,7 @@ def main(destination):
         raise SystemExit(f"Missing files: {sorted(FIXED - assets.keys())}")
 
     output.mkdir(parents=True, exist_ok=True)
-    artifact = output / "gt2-v0.3.0-sandbox.zip"
+    artifact = output / f"{ARCHIVE_NAME}.zip"
     with ZipFile(artifact, "w") as archive:
         for name, data in sorted(assets.items()):
             entry = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -65,11 +66,11 @@ def main(destination):
             archive.writestr(entry, data)
 
     rows = [f"{sha256(data)}  {len(data):>7}  {name}" for name, data in sorted(assets.items())]
-    (output / "gt2-v0.3.0-sandbox.manifest.txt").write_bytes(
+    (output / f"{ARCHIVE_NAME}.manifest.txt").write_bytes(
         ("SHA-256" + " " * 58 + "Bytes  Path\n" + "\n".join(rows) + "\n").encode()
     )
     checksum = f"{sha256(artifact.read_bytes())}  {artifact.name}\n"
-    (output / "gt2-v0.3.0-sandbox.sha256").write_bytes(checksum.encode())
+    (output / f"{ARCHIVE_NAME}.sha256").write_bytes(checksum.encode())
     print(checksum, end="")
 
 

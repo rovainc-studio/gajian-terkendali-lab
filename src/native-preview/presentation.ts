@@ -20,12 +20,13 @@ export function issueMessage({ code, field }: LedgerIssue) {
       return 'Isi setiap saldo awal. Ketik 0 jika saldo awalnya nol.';
     case 'invalid_label': return 'Isi nama rekening.';
     case 'duplicate_label': return 'Nama rekening sudah dipakai.';
-    case 'active_limit': return 'Batas setup adalah 50 rekening.';
+    case 'active_limit': return 'Batasnya 50 rekening aktif, termasuk rekening yang disembunyikan.';
     case 'missing_accounts': return 'Tambahkan setidaknya satu rekening.';
     case 'invalid_format': return 'Gunakan rupiah bulat tanpa pecahan atau eksponen.';
     case 'invalid_sign': return 'Nominal transaksi harus positif dan biaya minimal Rp0.';
     case 'overflow': return 'Nominal atau hasilnya melebihi batas rupiah yang didukung.';
     case 'same_account': return 'Rekening asal dan tujuan harus berbeda.';
+    case 'account_not_open': return 'Rekening belum dibuka pada tanggal yang dipilih.';
     case 'unknown_account': return 'Pilih rekening yang terdaftar.';
     case 'outside_baseline': return 'Tanggal harus pada atau setelah tanggal saldo awal.';
     case 'future': return 'Tanggal tidak boleh setelah hari bisnis ini.';
@@ -35,6 +36,7 @@ export function issueMessage({ code, field }: LedgerIssue) {
     case 'baseline_locked':
     case 'review_context': return 'Histori sudah tercatat. Buka kembali Sesuaikan saldo untuk meninjau saldo berjalan.';
     case 'stale_version':
+      return 'Data pratinjau berubah. Buka ulang form atau tinjau kembali sebelum menyimpan.';
     case 'stale_preview': return 'Catatan saldo berubah. Periksa kembali sebelum menyimpan.';
     case 'operation_conflict':
     case 'duplicate_id': return 'ID ini sudah digunakan. Tutup dan buka kembali formulir.';

@@ -1,4 +1,4 @@
-import { openAccount, readAccountRegistry } from '../../engineering/m3_1-native/account-registry';
+import { openAccount, readAccountRegistry, renameAccount, setAccountVisibility } from '../../engineering/m3_1-native/account-registry';
 import type { Account, AccountType } from '../../engineering/m3_1-native/account-registry';
 import {
   applyFinanceOperation, previewBalanceAdjustment, projectAdjustmentLedger,
@@ -7,9 +7,9 @@ import type {
   AdjustmentSnapshot, BalanceConfirmation, BalanceRequest, FinanceOperation,
 } from '../../engineering/m3_1-native/adjustment-engine';
 import {
-  confirmBaseline, createBaselineDraft, markCommittedHistory, updateBaselineDraft,
+  confirmBaseline, createBaselineDraft, markCommittedHistory, openAccountAfterBaseline, updateBaselineDraft,
 } from '../../engineering/m3_1-native/baseline';
-import { classifyDateCoverage, resolveBusinessDate } from '../../engineering/m3_1-native/business-date';
+import { addCalendarDays, classifyDateCoverage, resolveBusinessDate } from '../../engineering/m3_1-native/business-date';
 import { isOpaqueId } from '../../engineering/m3_1-native/finance-validation';
 import type { LedgerEvent, LedgerIssue, LedgerProjection } from '../../engineering/m3_1-native/ledger-projection';
 import { parseIdr } from '../../engineering/m3_1-native/money';
@@ -31,6 +31,11 @@ export type TransactionDraft = Readonly<{
   fee: string;
 }>;
 export type TransactionCommand = Readonly<{ id: string; expectedVersion: number; draft: TransactionDraft }>;
+export type AccountCommand = Readonly<{ expectedVersion: number }> & (
+  | Readonly<{ kind: 'open'; label: string; type: AccountType }>
+  | Readonly<{ kind: 'rename'; id: string; label: string }>
+  | Readonly<{ kind: 'visibility'; id: string; hidden: boolean }>
+);
 export type ReviewedAdjustment = Omit<FinanceOperation, 'payload'> & { payload: BalanceConfirmation };
 
 // A grouped Indonesian whole-rupiah value can be pasted without losing precision.
@@ -153,10 +158,47 @@ export class PreviewController {
     return result;
   }
 
+  get accountOpening() {
+    const { today, baseline } = this.snapshot;
+    return { today, earliest: addCalendarDays(baseline.date, 1) };
+  }
+
+  manageAccount(command: AccountCommand) {
+    const source = this.snapshot;
+    if (command.expectedVersion !== source.version) return failure('stale_version', 'expectedVersion');
+    const { baseline, today, accounts } = source;
+    if (baseline.status !== 'confirmed') return failure('missing', 'baseline');
+    const version = source.version + 1;
+    if (!Number.isSafeInteger(version)) return failure('version_overflow', 'version');
+
+    if (command.kind === 'open') {
+      const result = openAccountAfterBaseline(accounts, baseline, {
+        id: this.newId(), label: command.label, type: command.type,
+        openedOn: today, today, expectedVersion: baseline.version,
+      });
+      return result.ok ? this.publish({ ...source, ...result.value, version }) : result;
+    }
+
+    const result = command.kind === 'rename'
+      ? renameAccount(accounts, command.id, command.label, today)
+      : setAccountVisibility(accounts, { accountId: command.id, hidden: command.hidden, effectiveOn: today, today });
+    return result.ok ? this.publish({ ...source, accounts: result.value, version }) : result;
+  }
+
+  transactionAccounts(date: string) {
+    const { accounts, baseline, today } = this.snapshot;
+    const window = classifyDateCoverage(date, baseline.date, today);
+    if (!window.ok || window.value !== 'covered') return [];
+    const registry = readAccountRegistry(accounts, date);
+    return registry.ok ? registry.value.accounts.filter(row => row.status === 'active' || row.status === 'hidden') : [];
+  }
+
   startTransaction(): TransactionCommand | undefined {
-    const { baseline, accounts, today, version } = this.snapshot;
+    const { baseline, today, version } = this.snapshot;
     if (baseline.status !== 'confirmed') return;
-    this.entryDraft ??= { kind: 'expense', date: today, account: accounts[0].id, destination: '', amount: '', fee: '' };
+    const eligible = this.transactionAccounts(today);
+    const first = eligible.find(row => row.status === 'active') ?? eligible[0];
+    this.entryDraft ??= { kind: 'expense', date: today, account: first?.account.id ?? '', destination: '', amount: '', fee: '' };
     return { id: this.newId(), expectedVersion: version, draft: this.entryDraft };
   }
 
