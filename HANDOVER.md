@@ -114,3 +114,7 @@ Draft di atas `cf0c54d` memperbaiki input nominal dan menambah metadata kategori
 Draft Issue #29 berbasis `9149146`. Pemilik melaporkan Safari iPhone sandbox v0.3.2 lulus 11/11 smoke check. Bukti ini laporan pemilik. QC header/hash live dan ID deployment masih terbuka. Overlap tanggal dan tata letak filter ditunda. [QC pemilik PR #28](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/28#issuecomment-7286048203)
 
 Tahap A menyediakan K05, bukti kelengkapan, round-trip dan recovery dengan penyimpanan mock in-memory. Review usulan schema, trust boundary bukti kepala tahan lama dan penanganan penulis bersaing sebelum menyetujui tahap B dummy. Tahap C memerlukan bukti B dan izin origin/OAuth/deployment terpisah. [Rencana, batas, dan log](docs/PRIVATE_ALPHA_STAGE_A.md)
+
+## GT2 v0.4.0 — Private Alpha tahap B
+
+Draft berbasis `bc5cefd` menyiapkan preflight Drive/Sheets baca-saja, layout native-only, perencana batch dan harness konflik dua perangkat. Guard metadata menahan batch yang bertabrakan dalam simulasi. Jika guard dihapus, batch usang bisa masuk dan witness independen harus menahannya. Tahap B dummy aktual menunggu izin dan persetujuan rancangan witness. [Implementasi, bukti dan uji dummy](docs/PRIVATE_ALPHA_STAGE_B.md)
