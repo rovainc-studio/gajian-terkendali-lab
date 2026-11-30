@@ -96,3 +96,7 @@ Sebelum merge, rollback dengan menutup PR. Jika kelak merge disetujui, rollback 
 Implementasi `0c75f29` pada cabang `native-finance-preview-v0.3.0` berbasis merge PR #22 `b9d6a55`. Jalankan `npm ci` dan `npm run dev:native`, lalu buka `http://127.0.0.1:5173/native-preview.html`. Setup, saldo terkonfirmasi, transaksi, penyesuaian dan audit memakai Native Finance Engine dengan state sintetis dalam memori. [Otorisasi pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/22#issuecomment-7257296565)
 
 Typecheck, 395 tes Vitest, delapan kombinasi Chromium dan regresi M1/M2 lulus. Keempat belas berkas `dist` identik dengan basis. Safari iPhone fisik dan regresi Google live belum diuji pada tahap ini. Kelengkapan replay audit independen tetap menjadi gate penyimpanan persisten. Review implementasi di PR dan rollback sebelum merge dengan menutupnya. [Checklist, hasil, screenshot, dan batas](docs/NATIVE_PREVIEW_VERIFIKASI.md)
+
+## GT2 v0.3.0 — Sandbox Online
+
+Build statis `npm run build:sandbox` menghasilkan `dist-sandbox/` untuk QA iPhone setelah persetujuan deployment. Preview lokal tetap opt-in, dan 14 berkas `dist/` identik dengan basis `5632fc0`. [Verifikasi P0, manifest dan cara membuat ZIP](docs/SANDBOX_ONLINE_VERIFIKASI.md)

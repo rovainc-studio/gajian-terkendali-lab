@@ -11,6 +11,7 @@
     "dev:native": "vite --host 127.0.0.1 --strictPort --mode native-preview",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
+    "build:sandbox": "tsc --noEmit && vite build --config vite.sandbox.config.ts --mode sandbox",
     "preview": "vite preview",
     "test": "vitest run"
   },

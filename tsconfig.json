@@ -12,5 +12,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "engineering"]
+  "include": ["src", "tests", "engineering", "sandbox", "vite.sandbox.config.ts"]
 }
