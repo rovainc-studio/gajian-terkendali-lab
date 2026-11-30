@@ -1,5 +1,9 @@
 # Changelog
 
+## Private Alpha v0.4.0 · draft tahap B
+
+Preflight Google Sheets baca-saja, skema native-only, perencana batch dengan guard metadata dan harness dummy untuk konflik, kapasitas dan recovery. [Bukti dan persetujuan yang diperlukan](docs/PRIVATE_ALPHA_STAGE_B.md)
+
 ## Private Alpha v0.4.0 · draft tahap A
 
 K05, bukti kelengkapan revisi, serialisasi kanonis, recovery dan penyimpanan mock lokal. Siapkan usulan schema dan QA dummy untuk review. [Tahap A–C](docs/PRIVATE_ALPHA_STAGE_A.md)
