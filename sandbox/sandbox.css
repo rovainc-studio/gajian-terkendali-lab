@@ -1,0 +1,24 @@
+.sandbox-notice {
+  display: grid;
+  gap: .15rem;
+  padding: .55rem var(--gutter);
+  background: var(--pending-bg);
+  color: var(--pending-fg);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.workspace > .sandbox-notice {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
+}
+
+.modal .sandbox-notice {
+  margin-block: .35rem .65rem;
+  padding-inline: .65rem;
+  border-radius: .45rem;
+}
+
+.workspace > .sandbox-notice + .native-content h2[id] { scroll-margin-block-start: 6rem; }

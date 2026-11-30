@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { CurrencyInput } from '../m2/CurrencyInput';
 import { Button, Dialog, Feedback, Input, Select } from '../m2/ui';
 import type { Account } from '../../engineering/m3_1-native/account-registry';
@@ -8,13 +8,13 @@ import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projectio
 import type { PreviewController, ReviewedAdjustment, TransactionCommand, TransactionDraft, TransactionKind } from './controller';
 import { issueMessage, money, transactionTypes } from './presentation';
 
-type FormProps = { controller: PreviewController; onClose: () => void };
+type FormProps = { controller: PreviewController; onClose: () => void; notice?: ReactNode };
 type EntryProps = FormProps & {
   command: TransactionCommand;
   onSaved: () => void;
 };
 
-export function TransactionForm({ controller, command, onClose, onSaved }: EntryProps) {
+export function TransactionForm({ controller, command, onClose, onSaved, notice }: EntryProps) {
   const [draft, setDraft] = useState(command.draft);
   const [error, setError] = useState<LedgerIssue>();
   const saving = useRef(false);
@@ -42,6 +42,7 @@ export function TransactionForm({ controller, command, onClose, onSaved }: Entry
   }
 
   return <Dialog title="Catat transaksi" drawer onClose={onClose} initialFocus="[name=amount]">
+    {notice}
     <p className="muted">Gunakan nominal contoh dalam rupiah bulat.</p>
     <form className="entry-form" noValidate onSubmit={submit}>
       <fieldset>
@@ -83,7 +84,7 @@ export function TransactionForm({ controller, command, onClose, onSaved }: Entry
   </Dialog>;
 }
 
-export function AdjustmentForm({ account, controller, onClose, onSaved }: FormProps & {
+export function AdjustmentForm({ account, controller, onClose, onSaved, notice }: FormProps & {
   account: Account;
   onSaved: (receipt: OperationAuditEntry) => void;
 }) {
@@ -141,6 +142,7 @@ export function AdjustmentForm({ account, controller, onClose, onSaved }: FormPr
   }
 
   return <Dialog title="Sesuaikan saldo" drawer onClose={onClose} initialFocus="[name=observed]">
+    {notice}
     <p className="muted">{account.label} · {context === 'opening' ? 'Perubahan saldo awal' : 'Penyesuaian saldo berjalan'}</p>
     <form className="entry-form" noValidate onSubmit={submit}>
       <div className="form-grid">

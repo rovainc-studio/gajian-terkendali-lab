@@ -1,5 +1,9 @@
 # Changelog
 
+## Sandbox Online v0.3.0 · build siap review
+
+Tambah build statis terpisah dengan peringatan data sintetis, CSP, 404 dan aset berlisensi. [Hasil P0 dan paket review](docs/SANDBOX_ONLINE_VERIFIKASI.md)
+
 ## 2026-11-29 — GT2 v0.3.0 · Native Finance Preview
 
 Tambahkan preview sintetis opt-in di Vite loopback dengan setup saldo awal bertanda, Ringkasan dari Native Finance Engine, Catat tiga jenis transaksi, penyesuaian berpratinjau dan bukti audit, toggle matahari/bulan, serta reset. Implementasi `0c75f29` berbasis merge PR #22 `b9d6a55`. Lulus 395 tes Vitest, delapan kombinasi Chromium, dan regresi M1/M2. Build produksi identik dengan basis. [Cara menjalankan, bukti, dan batas](docs/NATIVE_PREVIEW_VERIFIKASI.md)

@@ -219,7 +219,11 @@ function Dashboard({ controller, onAdjust }: Props & { onAdjust: (account: Accou
   </div>;
 }
 
-export function NativePreview({ controller }: Props) {
+export function NativePreview({ controller, sandbox = false }: Props & { sandbox?: boolean }) {
+  const sandboxNotice = sandbox && <div className="sandbox-notice">
+    <strong>Sandbox online · data sintetis</strong>
+    <p>Jangan masukkan data keuangan asli atau informasi pribadi.</p>
+  </div>;
   const [dark, setDark] = useState(false);
   const [reset, setReset] = useState(false);
   const [notice, setNotice] = useState('');
@@ -262,10 +266,11 @@ export function NativePreview({ controller }: Props) {
           <Button variant="quiet" onClick={() => setReset(true)}>Reset</Button>
         </div>
       </header>
+      {sandboxNotice}
       <main className="content native-content" id="ringkasan" tabIndex={-1}>
         <header className="page-head">
           <div>
-            <span className="demo-badge">{previewLabel}</span>
+            {!sandbox && <span className="demo-badge">{previewLabel}</span>}
             <h1 tabIndex={-1}>{enabled ? 'Ringkasan' : 'Siapkan saldo awal'}</h1>
             <p className="muted">{enabled ? 'Saldo rekening dan arus kas sejak tanggal saldo awal.' : 'Saldo kas menunggu konfirmasi saldo awal.'}</p>
           </div>
@@ -287,11 +292,12 @@ export function NativePreview({ controller }: Props) {
       </main>
     </div>
     <Navigation mobile enabled={enabled} onEntry={openEntry} />
-    {entry && <TransactionForm controller={controller} command={entry} onClose={() => setEntry(undefined)}
+    {entry && <TransactionForm notice={sandboxNotice} controller={controller} command={entry} onClose={() => setEntry(undefined)}
       onSaved={() => { setEntry(undefined); setNotice('Transaksi terkonfirmasi di pratinjau.'); }} />}
-    {adjusting && <AdjustmentForm account={adjusting} controller={controller} onClose={() => setAdjusting(undefined)}
+    {adjusting && <AdjustmentForm notice={sandboxNotice} account={adjusting} controller={controller} onClose={() => setAdjusting(undefined)}
       onSaved={() => { setAdjusting(undefined); setNotice('Perubahan saldo terkonfirmasi. Bukti audit tersedia di rekening.'); }} />}
     {reset && <Dialog title="Reset pratinjau?" onClose={() => setReset(false)} initialFocus="[data-cancel-reset]">
+      {sandboxNotice}
       <p className="muted">Rekening contoh, transaksi, penyesuaian, draf, dan pilihan tema di halaman ini akan direset.</p>
       <div className="modal-actions"><Button data-cancel-reset onClick={() => setReset(false)}>Batal</Button>
         <Button variant="primary" onClick={resetPreview}>Reset pratinjau</Button></div>

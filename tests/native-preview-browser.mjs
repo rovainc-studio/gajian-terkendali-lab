@@ -3,16 +3,19 @@ import { mkdir } from 'node:fs/promises';
 import { get } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { startSandboxServer } from './sandbox-static-server.mjs';
 
 const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
 const { chromium } = tools('playwright-core');
 const { AxeBuilder } = tools('@axe-core/playwright');
 
-const origin = process.env.GT_NATIVE_ORIGIN ?? 'http://127.0.0.1:5173';
+const sandboxMode = process.argv.includes('--sandbox');
+const sandbox = sandboxMode ? await startSandboxServer() : undefined;
+const origin = sandbox?.origin ?? process.env.GT_NATIVE_ORIGIN ?? 'http://127.0.0.1:5173';
 const offOrigin = process.env.GT_DEFAULT_ORIGIN ?? 'http://127.0.0.1:5174';
 const prodOrigin = process.env.GT_PROD_ORIGIN ?? 'http://127.0.0.1:5175';
-const route = '/native-preview.html';
-const directory = process.env.GT_SCREENSHOTS ?? 'docs/native-preview-evidence';
+const route = sandboxMode ? '/' : '/native-preview.html';
+const directory = process.env.GT_SCREENSHOTS ?? (sandboxMode ? undefined : 'docs/native-preview-evidence');
 const viewports = [[320, 640], [390, 844], [768, 1024], [1440, 1000]];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium' });
 
@@ -22,18 +25,37 @@ const dialog = page => page.getByRole('dialog');
 const entry = page => button(page, 'Catat');
 const theme = page => button(page, 'Tema gelap');
 const initialHeading = 'Siapkan saldo awal';
+const warning = 'Jangan masukkan data keuangan asli atau informasi pribadi.';
+
+async function verifySandboxNotice(scope, page = false) {
+  if (!sandbox) return;
+  const notice = scope.locator('.sandbox-notice');
+  const box = await notice.boundingBox();
+  assert.ok(box && (!page || box.y >= 0), 'sandbox warning remains visible');
+  assert.match(await notice.innerText(), /Sandbox online · data sintetis/);
+  assert.equal(await notice.getByText(warning, { exact: true }).count(), 1);
+}
 
 async function monitor(context) {
   const requests = [];
   const sockets = [];
   const failures = [];
   const setCookies = [];
+  const unexpectedRequests = [];
+  const headersSeen = new Set();
   await context.route('**/*', request => {
     const url = new URL(request.request().url());
     requests.push(url.href);
+    const source = request.request();
+    if (sandbox && (!['GET', 'HEAD'].includes(source.method()) || source.postData() !== null ||
+      url.search || !sandbox.paths.has(url.pathname))) unexpectedRequests.push(url.href);
     return url.origin === origin ? request.continue() : request.abort('blockedbyclient');
   });
   context.on('response', response => {
+    if (sandbox && Object.entries(sandbox.headers).some(([key, value]) => response.headers()[key] !== value)) {
+      failures.push('Header mismatch: ' + response.url());
+    }
+    headersSeen.add(new URL(response.url()).pathname);
     if (response.headers()['set-cookie']) setCookies.push(response.url());
     if (response.status() >= 400) failures.push(response.url() + ' ' + response.status());
   });
@@ -47,6 +69,13 @@ async function monitor(context) {
   await context.addInitScript(expectedOrigin => {
     if (location.origin !== expectedOrigin) return;
     const accesses = [];
+    document.addEventListener('securitypolicyviolation', event => accesses.push('CSP ' + event.violatedDirective));
+    const worker = navigator.serviceWorker;
+    const beacon = navigator.sendBeacon.bind(navigator);
+    Object.defineProperties(navigator, {
+      serviceWorker: { get() { accesses.push('serviceWorker'); return worker; } },
+      sendBeacon: { value(...args) { accesses.push('sendBeacon'); return beacon(...args); } },
+    });
     const local = window.localStorage;
     const session = window.sessionStorage;
     const themeKey = 'gt-lab-theme';
@@ -85,6 +114,15 @@ async function monitor(context) {
     });
     assert.deepEqual(await context.cookies(), []);
     assert.deepEqual(setCookies, []);
+    assert.deepEqual(unexpectedRequests, []);
+    if (sandbox) {
+      assert.ok(headersSeen.has('/assets/google-sans-flex.woff2'));
+      assert.ok(headersSeen.has('/assets/solar.svg'));
+      assert.ok(await page.evaluate(async () => {
+        await document.fonts.ready;
+        return document.fonts.check('16px "Google Sans Flex"');
+      }));
+    }
     assert.deepEqual(failures, []);
     assert.deepEqual(sockets, []);
     assert.deepEqual(requests.filter(url => new URL(url).origin !== origin), []);
@@ -122,6 +160,7 @@ async function expectMoney(page, values) {
 async function post(page, kind, amount, options = {}) {
   await entry(page).click();
   const sheet = dialog(page);
+  await verifySandboxNotice(sheet);
   assert.equal(await sheet.getByLabel('Nominal (Rp)').evaluate(node => node === document.activeElement), true);
   await sheet.getByRole('radio', { name: kind, exact: true }).check();
   await sheet.getByLabel('Nominal (Rp)').fill(amount);
@@ -141,6 +180,7 @@ async function post(page, kind, amount, options = {}) {
 async function adjust(page, value, reason) {
   await button(page, 'Sesuaikan saldo Operasional').click();
   const sheet = dialog(page);
+  await verifySandboxNotice(sheet);
   assert.equal(await sheet.getByLabel('Saldo teramati (Rp)').inputValue(), '');
   await sheet.getByLabel('Saldo teramati (Rp)').fill(value);
   await sheet.getByLabel('Alasan penyesuaian').fill(reason);
@@ -159,7 +199,8 @@ async function exerciseViewport(width, height, dark) {
   assert.equal(response.status(), 200);
   assert.equal(response.headers()['cache-control'], 'no-store');
   await heading(page, initialHeading).waitFor();
-  assert.equal(await page.getByText('Pratinjau lokal · data sintetis').count(), 1);
+  if (sandbox) await verifySandboxNotice(page, true);
+  else assert.equal(await page.getByText('Pratinjau lokal · data sintetis').count(), 1);
   assert.equal(await page.getByTestId('cash-total').count(), 0);
   assert.equal(await theme(page).getAttribute('aria-pressed'), 'false');
   if (width <= 768) await theme(page).tap();
@@ -180,6 +221,11 @@ async function exerciseViewport(width, height, dark) {
   await page.getByLabel('Tabungan · saldo awal (Rp)').fill('20000');
   await button(page, 'Konfirmasi saldo awal').click();
   await heading(page, 'Ringkasan').waitFor();
+  if (sandbox) {
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await verifySandboxNotice(page, true);
+    await page.evaluate(() => scrollTo(0, 0));
+  }
   await expectMoney(page, { 'cash-total': width === 390 ? 'Rp119.000' : 'Rp120.000' });
 
   if (width === 390) {
@@ -242,7 +288,7 @@ async function exerciseViewport(width, height, dark) {
   const review = await adjust(page, '75000', 'Selisih kas contoh');
   assert.match(await review.innerText(), /Rp78\.000[\s\S]*Rp75\.000[\s\S]*−Rp3\.000[\s\S]*Rp138\.000\s*→\s*Rp135\.000/);
   if (width === 390 && dark) {
-    await page.screenshot({ path: resolve(directory, 'mobile-adjustment-dark.png') });
+    if (directory) await page.screenshot({ path: resolve(directory, 'mobile-adjustment-dark.png') });
     await axe(page);
   }
   await button(review, 'Simpan perubahan').evaluate(node => { node.click(); node.click(); });
@@ -260,7 +306,7 @@ async function exerciseViewport(width, height, dark) {
     await axe(page);
     await page.evaluate(() => scrollTo(0, 0));
     const name = (width === 390 ? 'mobile' : 'desktop') + (dark ? '-dark' : '-light');
-    await page.screenshot({ path: resolve(directory, name + '.png'), fullPage: true });
+    if (directory) await page.screenshot({ path: resolve(directory, name + '.png'), fullPage: true });
   }
 
   await isolation(page);
@@ -293,21 +339,45 @@ async function exerciseViewport(width, height, dark) {
 }
 
 try {
-  await mkdir(directory, { recursive: true });
-  const off = await fetch(offOrigin + route);
-  const nonLoopback = await new Promise((resolveStatus, reject) => {
-    get(origin + route, { headers: { Host: '192.0.2.8' } }, response => {
-      response.resume();
-      resolveStatus(response.statusCode);
-    }).on('error', reject);
-  });
-  const production = await fetch(prodOrigin + route);
-  assert.equal(off.status, 404);
-  assert.equal(nonLoopback, 404);
-  const productionHtml = await production.text();
-  assert.equal(productionHtml, await (await fetch(prodOrigin)).text());
-  assert.doesNotMatch(productionHtml, /native-preview|Native Finance Preview/);
-  console.log('Chromium', browser.version(), '· opt-in mati/host non-loopback → 404 · URL produksi → shell M2');
+  if (directory) await mkdir(directory, { recursive: true });
+  if (sandbox) {
+    for (const path of ['/tidak-ada', '/src/native-preview/main.tsx', '/native-preview.html', '/_headers']) {
+      const response = await fetch(origin + path);
+      assert.equal(response.status, 404);
+      assert.match(await response.text(), /Halaman tidak ditemukan/);
+    }
+    const probe = await browser.newPage();
+    await probe.goto(origin);
+    const blocked = await probe.evaluate(async () => {
+      const violation = new Promise(resolve => document.addEventListener('securitypolicyviolation',
+        event => resolve(event.effectiveDirective), { once: true }));
+      const outcome = await fetch('/licenses/OFL.txt').then(() => 'allowed', () => 'blocked');
+      return [outcome, outcome === 'blocked' ? await violation : null];
+    });
+    assert.deepEqual(blocked, ['blocked', 'connect-src']);
+    await probe.close();
+    console.log('Chromium', browser.version(), '· dist-sandbox · header persis sesuai kontrak · 404 statis · fetch diblokir CSP');
+  } else {
+    const off = await fetch(offOrigin + route);
+    const nonLoopback = await new Promise((resolveStatus, reject) => {
+      get(origin + route, { headers: { Host: '192.0.2.8' } }, response => {
+        response.resume();
+        resolveStatus(response.statusCode);
+      }).on('error', reject);
+    });
+    const production = await fetch(prodOrigin + route);
+    assert.equal(off.status, 404);
+    assert.equal(nonLoopback, 404);
+    const productionHtml = await production.text();
+    assert.equal(productionHtml, await (await fetch(prodOrigin)).text());
+    assert.doesNotMatch(productionHtml, /native-preview|Native Finance Preview/);
+    const unbuilt = await browser.newPage();
+    await unbuilt.goto(offOrigin + '/sandbox/index.html');
+    await unbuilt.getByText(warning, { exact: true }).waitFor();
+    assert.equal(await heading(unbuilt, initialHeading).count(), 0);
+    await unbuilt.close();
+    console.log('Chromium', browser.version(), '· opt-in mati/host non-loopback → 404 · sandbox dev tidak bootstrap · URL produksi → shell M2');
+  }
 
   for (const dark of [false, true]) {
     for (const [width, height] of viewports) await exerciseViewport(width, height, dark);
@@ -327,4 +397,5 @@ try {
   await page.close();
 } finally {
   await browser.close();
+  sandbox?.server.close();
 }
