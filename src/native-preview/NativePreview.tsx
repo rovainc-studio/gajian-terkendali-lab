@@ -1,10 +1,12 @@
 import { useLayoutEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, Card, Dialog, Empty, Feedback, Icon, Input, Select } from '../m2/ui';
-import type { Account, AccountType } from '../../engineering/m3_1-native/account-registry';
+import type { Account, AccountAtDate, AccountType } from '../../engineering/m3_1-native/account-registry';
 import type { OperationAuditEntry } from '../../engineering/m3_1-native/adjustment-engine';
 import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
 import type { PreviewController, TransactionCommand, TransactionEvent } from './controller';
+import { AccountForm } from './AccountForm';
+import type { AccountEditor } from './AccountForm';
 import { AdjustmentForm, TransactionForm } from './FinanceForms';
 import { accountTypes, issueMessage, money, transactionTypes } from './presentation';
 
@@ -135,7 +137,10 @@ function AuditReceipt({ receipt }: { receipt: OperationAuditEntry }) {
   </details>;
 }
 
-function Dashboard({ controller, onAdjust }: Props & { onAdjust: (account: Account) => void }) {
+function Dashboard({ controller, onAdjust, onManage }: Props & {
+  onAdjust: (account: Account) => void;
+  onManage: (row?: AccountAtDate) => void;
+}) {
   const { baseline, events, audit, today } = controller.snapshot;
   const registry = controller.registry;
   const result = controller.projection;
@@ -146,6 +151,39 @@ function Dashboard({ controller, onAdjust }: Props & { onAdjust: (account: Accou
   const recent = events.filter((event): event is TransactionEvent =>
     event.status === 'posted' && (event.kind === 'income' || event.kind === 'expense' || event.kind === 'transfer'))
     .slice(-5).reverse();
+
+  const rows = registry.ok ? registry.value.accounts : [];
+  const visible = rows.filter(row => row.status === 'active');
+  const hidden = rows.filter(row => row.status === 'hidden');
+
+  function accountList(accounts: AccountAtDate[]) {
+    return <ul className="native-accounts">
+      {accounts.map(row => {
+        const { account } = row;
+        const balance = projection?.balances.accounts.find(position => position.accountId === account.id);
+        const receipts = audit.filter(receipt => receipt.references.accountId === account.id).slice().reverse();
+        return <li key={account.id}>
+          <div className="native-account">
+            <span className="account-icon"><Icon name="wallet-broken" /></span>
+            <div className="account-name">
+              <h3>{account.label}</h3>
+              <p className="muted">{accountTypes[account.type]}{row.status === 'hidden' ? ' · Disembunyikan' : ''}</p>
+            </div>
+            <strong className="numeric">
+              {balance ? money(balance.balance) : 'Belum terkonfirmasi'}
+            </strong>
+            <div className="native-account-actions">
+              <Button variant="secondary" aria-label={'Sesuaikan saldo ' + account.label} disabled={!balance}
+                onClick={() => onAdjust(account)}>Sesuaikan saldo</Button>
+              <Button variant="quiet" aria-label={'Kelola rekening ' + account.label}
+                disabled={!projection} onClick={() => onManage(row)}>Kelola</Button>
+            </div>
+          </div>
+          {receipts.map(receipt => <AuditReceipt key={receipt.operationId} receipt={receipt} />)}
+        </li>;
+      })}
+    </ul>;
+  }
 
   return <div className="native-dashboard">
     <div className="native-summary">
@@ -170,25 +208,17 @@ function Dashboard({ controller, onAdjust }: Props & { onAdjust: (account: Accou
       <div className="native-stack">
         <Card className="native-panel">
           <header className="section-head">
-            <h2 id="rekening">Rekening</h2>
+            <h2 id="rekening" tabIndex={-1}>Rekening</h2>
             {registry.ok && <span className="muted">{registry.value.activeCount} aktif</span>}
+            <Button variant="secondary" disabled={!projection} onClick={() => onManage()}>
+              <Icon name="add-circle-bold-duotone" />Tambah rekening
+            </Button>
           </header>
-          {registry.ok && <ul className="native-accounts">
-            {registry.value.accounts.map(({ account }) => {
-              const balance = projection?.balances.accounts.find(row => row.accountId === account.id);
-              const receipts = audit.filter(receipt => receipt.references.accountId === account.id).slice().reverse();
-              return <li key={account.id}>
-                <div className="native-account">
-                  <span className="account-icon"><Icon name="wallet-broken" /></span>
-                  <div className="account-name"><h3>{account.label}</h3><p className="muted">{accountTypes[account.type]}</p></div>
-                  <strong className="numeric">{balance ? money(balance.balance) : 'Belum terkonfirmasi'}</strong>
-                  <Button variant="secondary" aria-label={'Sesuaikan saldo ' + account.label} disabled={!balance}
-                    onClick={() => onAdjust(account)}>Sesuaikan saldo</Button>
-                </div>
-                {receipts.map(receipt => <AuditReceipt key={receipt.operationId} receipt={receipt} />)}
-              </li>;
-            })}
-          </ul>}
+          {visible.length > 0 && accountList(visible)}
+          {hidden.length > 0 && <details className="audit-receipt">
+            <summary>Rekening disembunyikan ({hidden.length})</summary>
+            {accountList(hidden)}
+          </details>}
         </Card>
         <Card className="native-panel">
           <h2>Transaksi terbaru</h2>
@@ -229,6 +259,7 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
   const [notice, setNotice] = useState('');
   const [entry, setEntry] = useState<TransactionCommand>();
   const [adjusting, setAdjusting] = useState<Account>();
+  const [accountEditor, setAccountEditor] = useState<AccountEditor>();
   const [setupKey, setSetupKey] = useState(0);
   const enabled = controller.snapshot.baseline.status === 'confirmed';
 
@@ -245,6 +276,7 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
     setDark(false);
     setEntry(undefined);
     setAdjusting(undefined);
+    setAccountEditor(undefined);
     setSetupKey(value => value + 1);
     setReset(false);
     setNotice('Pratinjau direset. Siapkan kembali rekening contoh.');
@@ -255,7 +287,7 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
     <aside className="sidebar">
       <Brand />
       <Navigation enabled={enabled} onEntry={openEntry} />
-      <p className="sidebar-foot muted">Native Finance Preview v0.3.0</p>
+      <p className="sidebar-foot muted">Native Finance Preview v0.3.1</p>
     </aside>
     <div className="workspace">
       <header className="topbar">
@@ -279,7 +311,8 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
           </Button></div>}
         </header>
         {notice && <div className="native-notice"><Feedback tone="success">{notice}</Feedback></div>}
-        {enabled ? <Dashboard controller={controller} onAdjust={setAdjusting} />
+        {enabled ? <Dashboard controller={controller} onAdjust={setAdjusting}
+          onManage={row => setAccountEditor({ row, expectedVersion: controller.snapshot.version })} />
           : <Setup key={setupKey} controller={controller} onConfirmed={() => {
             setNotice('Saldo awal dikonfirmasi.');
             requestAnimationFrame(() => document.querySelector<HTMLElement>('.page-head h1')?.focus());
@@ -287,6 +320,7 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
         <Card className="native-panel native-guide">
           <h2 id="panduan">Panduan singkat</h2>
           <p className="muted">Isi saldo awal, lalu pilih Catat untuk memasukkan pemasukan, pengeluaran, atau transfer contoh. Gunakan Sesuaikan saldo untuk meninjau selisih pada rekening.</p>
+          <p className="muted">Tambah rekening saat setup atau mulai hari bisnis setelah tanggal saldo awal. Rekening tambahan mulai dari Rp0.</p>
           <p className="muted">Gunakan data sintetis saja. Reset, muat ulang, atau buka tab baru untuk memulai dari setup awal.</p>
         </Card>
       </main>
@@ -296,6 +330,12 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
       onSaved={() => { setEntry(undefined); setNotice('Transaksi terkonfirmasi di pratinjau.'); }} />}
     {adjusting && <AdjustmentForm notice={sandboxNotice} account={adjusting} controller={controller} onClose={() => setAdjusting(undefined)}
       onSaved={() => { setAdjusting(undefined); setNotice('Perubahan saldo terkonfirmasi. Bukti audit tersedia di rekening.'); }} />}
+    {accountEditor && <AccountForm controller={controller} editor={accountEditor} notice={sandboxNotice}
+      onClose={() => setAccountEditor(undefined)} onSaved={(message, moved) => {
+        setAccountEditor(undefined);
+        setNotice(message);
+        if (moved) requestAnimationFrame(() => document.getElementById('rekening')?.focus());
+      }} />}
     {reset && <Dialog title="Reset pratinjau?" onClose={() => setReset(false)} initialFocus="[data-cancel-reset]">
       {sandboxNotice}
       <p className="muted">Rekening contoh, transaksi, penyesuaian, draf, dan pilihan tema di halaman ini akan direset.</p>

@@ -18,7 +18,12 @@ export function TransactionForm({ controller, command, onClose, onSaved, notice 
   const [draft, setDraft] = useState(command.draft);
   const [error, setError] = useState<LedgerIssue>();
   const saving = useRef(false);
-  const { accounts, today, baseline } = controller.snapshot;
+  const { today, baseline } = controller.snapshot;
+  const accounts = controller.transactionAccounts(draft.date);
+  const accountValue = (id: string) => accounts.some(row => row.account.id === id) ? id : '';
+  const options = accounts.map(({ account, status }) => <option key={account.id} value={account.id}>
+    {account.label}{status === 'hidden' ? ' (disembunyikan)' : ''}
+  </option>);
   const transfer = draft.kind === 'transfer';
   const fieldError = (...fields: string[]) => error && fields.includes(error.field) ? issueMessage(error) : undefined;
 
@@ -59,15 +64,15 @@ export function TransactionForm({ controller, command, onClose, onSaved, notice 
           onValueChange={value => change('amount', value)} />
       </div>
       <div className="form-grid">
-        <Select label={transfer ? 'Rekening asal' : 'Rekening'} value={draft.account} error={fieldError('account')}
+        <Select label={transfer ? 'Rekening asal' : 'Rekening'} value={accountValue(draft.account)} error={fieldError('account')}
           onChange={event => change('account', event.target.value)}>
           <option value="">Pilih rekening</option>
-          {accounts.map(account => <option key={account.id} value={account.id}>{account.label}</option>)}
+          {options}
         </Select>
-        {transfer && <Select label="Rekening tujuan" value={draft.destination} error={fieldError('destination')}
+        {transfer && <Select label="Rekening tujuan" value={accountValue(draft.destination)} error={fieldError('destination')}
           onChange={event => change('destination', event.target.value)}>
           <option value="">Pilih rekening</option>
-          {accounts.map(account => <option key={account.id} value={account.id}>{account.label}</option>)}
+          {options}
         </Select>}
         <Input label="Tanggal transaksi" type="date" min={baseline.date} max={today} value={draft.date}
           error={fieldError('date', 'baseline', 'today')} onChange={event => change('date', event.target.value)} />
@@ -89,7 +94,7 @@ export function AdjustmentForm({ account, controller, onClose, onSaved, notice }
   onSaved: (receipt: OperationAuditEntry) => void;
 }) {
   const { baseline, today } = controller.snapshot;
-  const [context] = useState<'opening' | 'running'>(baseline.status === 'confirmed' && !baseline.firstCommittedHistory ? 'opening' : 'running');
+  const [context] = useState<'opening' | 'running'>(baseline.status === 'confirmed' && !baseline.firstCommittedHistory && account.openedOn <= baseline.date ? 'opening' : 'running');
   const [date, setDate] = useState(context === 'opening' ? baseline.date : today);
   const [observed, setObserved] = useState('');
   const [reason, setReason] = useState('');
@@ -149,7 +154,7 @@ export function AdjustmentForm({ account, controller, onClose, onSaved, notice }
         <Input label="Saldo teramati (Rp)" name="observed" value={observed}
           onChange={event => { setObserved(event.target.value); invalidateReview(); }}
           error={error?.field === 'observed' ? issueMessage(error) : undefined} />
-        <Input label="Tanggal saldo" type="date" readOnly={context === 'opening'} min={baseline.date} max={today} value={date}
+        <Input label="Tanggal saldo" type="date" readOnly={context === 'opening'} min={account.openedOn} max={today} value={date}
           onChange={event => { setDate(event.target.value); invalidateReview(); }} />
       </div>
       <Input label="Alasan penyesuaian" maxLength={120} value={reason}

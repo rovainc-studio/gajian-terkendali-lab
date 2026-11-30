@@ -215,3 +215,125 @@ describe('Native Finance Preview controller', () => {
     expect(controller.setup.accounts).toHaveLength(1);
   });
 });
+
+describe('Account management in the confirmed preview', () => {
+  it('rejects opening on the baseline day and admits it after Jakarta midnight', () => {
+    let instant = '2026-11-29T16:59:00.000Z';
+    const controller = new PreviewController(() => new Date(instant));
+    const command = { kind: 'open', label: 'Harian', type: 'operational' } as const;
+    expect(controller.manageAccount({ ...command, expectedVersion: 0 })).toMatchObject({ ok: false, error: { code: 'missing' } });
+    controller.setOpening(operational, '100000');
+    expect(controller.confirmSetup(0).ok).toBe(true);
+    const before = controller.snapshot;
+    const requested = { ...command, expectedVersion: before.version };
+    expect(controller.accountOpening.earliest).toEqual({ ok: true, value: today });
+    expect(controller.manageAccount(requested)).toMatchObject({ ok: false, error: { code: 'invalid_date_range', field: 'openedOn' } });
+    expect(controller.snapshot).toEqual(before);
+
+    instant = '2026-11-29T17:00:00.000Z';
+    expect(controller.manageAccount(requested).ok).toBe(true);
+    const after = controller.snapshot;
+    const opened = after.accounts.find(account => account.label === 'Harian')!;
+    expect(opened).toMatchObject({ openedOn: today, type: 'operational' });
+    expect(after.baseline).toMatchObject({
+      date: before.baseline.date, initialBalances: [{ accountId: operational, amount: '100000' }],
+      laterOpenings: [{ accountId: opened.id, amount: '0' }],
+      accountOpeningVersions: [{ accountId: opened.id, openedOn: today }],
+      firstCommittedHistory: null,
+    });
+    if (before.baseline.status !== 'confirmed' || after.baseline.status !== 'confirmed') throw new Error('Expected confirmation');
+    expect(after.baseline.confirmation).toEqual(before.baseline.confirmation);
+    expect(after.events).toEqual([]);
+    expect(after.audit).toEqual([]);
+    expect(confirmed(controller).balances.tracked).toBe('100000');
+    expect(controller.transactionAccounts(before.baseline.date).some(row => row.account.id === opened.id)).toBe(false);
+    expect(controller.previewAdjustment({ context: 'running', accountId: opened.id, observed: '0', effectiveOn: today }))
+      .toMatchObject({ status: 'already_matches', recorded: '0' });
+  });
+
+  it('rejects duplicate or blank labels and stale management without partial writes', () => {
+    const { controller, savings } = openFixture();
+    const before = controller.snapshot;
+    const expectedVersion = before.version;
+    expect(controller.manageAccount({ kind: 'open', expectedVersion, label: ' ', type: 'operational' }))
+      .toMatchObject({ ok: false, error: { code: 'invalid_label' } });
+    expect(controller.manageAccount({ kind: 'open', expectedVersion, label: '  tAbUnGaN ', type: 'operational' }))
+      .toMatchObject({ ok: false, error: { code: 'duplicate_label' } });
+    expect(controller.manageAccount({ kind: 'rename', expectedVersion, id: savings, label: 'Operasional' }))
+      .toMatchObject({ ok: false, error: { code: 'duplicate_label' } });
+    expect(controller.snapshot).toEqual(before);
+    expect(controller.manageAccount({ kind: 'rename', expectedVersion, id: savings, label: 'Cadangan' }).ok).toBe(true);
+    const renamed = controller.snapshot;
+    expect(controller.manageAccount({ kind: 'visibility', expectedVersion, id: savings, hidden: true }))
+      .toMatchObject({ ok: false, error: { code: 'stale_version' } });
+    expect(controller.manageAccount({ kind: 'open', expectedVersion, label: 'Bertabrakan', type: 'savings' }))
+      .toMatchObject({ ok: false, error: { code: 'stale_version' } });
+    expect(controller.snapshot).toEqual(renamed);
+  });
+
+  it('counts hidden accounts toward the post-setup 50-account cap', () => {
+    const controller = new PreviewController(now);
+    controller.setSetupDate(baseline);
+    for (let index = 1; index < 49; index++) {
+      expect(controller.addAccount('Contoh ' + index, 'savings').ok).toBe(true);
+    }
+    for (const account of controller.setup.accounts) controller.setOpening(account.id, '0');
+    expect(controller.confirmSetup(0).ok).toBe(true);
+    expect(controller.manageAccount({ kind: 'visibility', id: operational, hidden: true, expectedVersion: controller.snapshot.version }).ok).toBe(true);
+    expect(controller.manageAccount({ kind: 'open', label: 'Rekening 50', type: 'operational', expectedVersion: controller.snapshot.version }).ok).toBe(true);
+    const before = controller.snapshot;
+    expect(controller.registry).toMatchObject({ ok: true, value: { activeCount: 50 } });
+    expect(controller.manageAccount({ kind: 'open', label: 'Rekening 51', type: 'savings', expectedVersion: before.version }))
+      .toMatchObject({ ok: false, error: { code: 'active_limit' } });
+    expect(controller.snapshot).toEqual(before);
+    expect(confirmed(controller).balances.tracked).toBe('0');
+  });
+
+  it('keeps IDs, source events and adjustment receipts after rename and same-day hide/unhide', () => {
+    const { controller } = bookFixture();
+    const adjustment = review(controller, 'running', '75000');
+    expect(controller.adjust(adjustment).ok).toBe(true);
+    const booked = controller.snapshot;
+    const from = confirmed(controller);
+    const rename = controller.manageAccount({ kind: 'rename', expectedVersion: booked.version, id: operational, label: 'Harian' });
+    expect(rename.ok).toBe(true);
+    for (const [hidden, status] of [[true, 'hidden'], [false, 'active']] as const) {
+      expect(controller.manageAccount({ kind: 'visibility', id: operational, hidden, expectedVersion: controller.snapshot.version }).ok).toBe(true);
+      expect(controller.transactionAccounts(today)).toContainEqual(expect.objectContaining({
+        status, account: expect.objectContaining({ id: operational, label: 'Harian', openedOn: baseline }),
+      }));
+      expect(controller.registry).toMatchObject({ ok: true, value: { activeCount: 2 } });
+      expect(controller.snapshot.events).toEqual(booked.events);
+      expect(controller.snapshot.audit).toEqual(booked.audit);
+      expect(controller.snapshot.baseline).toEqual(booked.baseline);
+      expect(confirmed(controller)).toMatchObject({
+        balances: { operational: from.balances.operational, savings: from.balances.savings, tracked: from.balances.tracked },
+        flows: from.flows, reconciliation: from.reconciliation,
+      });
+    }
+    expect(controller.adjust(adjustment)).toMatchObject({ ok: true, value: { status: 'replayed' } });
+  });
+
+  it('posts a fee once to a later zero-opening account and rejects a transfer before opening', () => {
+    const { controller } = bookFixture();
+    expect(controller.manageAccount({ kind: 'open', label: 'Cadangan', type: 'savings', expectedVersion: controller.snapshot.version }).ok).toBe(true);
+    const destination = controller.snapshot.accounts.find(account => account.label === 'Cadangan')!.id;
+    expect(confirmed(controller).balances.accounts).toContainEqual(expect.objectContaining({ accountId: destination, balance: '0' }));
+    expect(controller.transactionAccounts(today)).toContainEqual(expect.objectContaining({ account: expect.objectContaining({ id: destination }) }));
+    expect(controller.transactionAccounts(baseline).some(row => row.account.id === destination)).toBe(false);
+
+    const before = controller.snapshot;
+    const transfer = { kind: 'transfer', destination, amount: '10000', fee: '1000' } as const;
+    expect(post(controller, { ...transfer, date: baseline })).toMatchObject({ ok: false, error: { code: 'account_not_open', field: 'destination' } });
+    expect(controller.snapshot).toEqual(before);
+    expect(post(controller, transfer).ok).toBe(true);
+    const result = confirmed(controller);
+    expect(result).toMatchObject({
+      balances: { operational: '67000', savings: '70000', tracked: '137000' },
+      flows: { externalIncome: '50000', economicExpenses: '33000', transactionFees: '3000' },
+      reconciliation: { byAccount: '137000', byExternalCash: '137000', difference: '0' },
+    });
+    expect(result.balances.accounts).toContainEqual(expect.objectContaining({ accountId: destination, balance: '10000' }));
+    expect(controller.snapshot.events).toHaveLength(before.events.length + 1);
+  });
+});

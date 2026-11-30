@@ -1,5 +1,9 @@
 # Changelog
 
+## Native Sandbox v0.3.1 · draft kelola rekening
+
+Tambah rekening Rp0 setelah tanggal baseline, ubah nama, dan sembunyikan/tampilkan kembali dengan ID serta histori tetap. [Bukti dan batas uji](docs/NATIVE_SANDBOX_031_VERIFIKASI.md)
+
 ## Sandbox Online v0.3.0 · build siap review
 
 Tambah build statis terpisah dengan peringatan data sintetis, CSP, 404 dan aset berlisensi. [Hasil P0 dan paket review](docs/SANDBOX_ONLINE_VERIFIKASI.md)

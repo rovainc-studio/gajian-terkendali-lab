@@ -100,3 +100,7 @@ Typecheck, 395 tes Vitest, delapan kombinasi Chromium dan regresi M1/M2 lulus. K
 ## GT2 v0.3.0 — Sandbox Online
 
 Build statis `npm run build:sandbox` menghasilkan `dist-sandbox/` untuk QA iPhone setelah persetujuan deployment. Preview lokal tetap opt-in, dan 14 berkas `dist/` identik dengan basis `5632fc0`. [Verifikasi P0, manifest dan cara membuat ZIP](docs/SANDBOX_ONLINE_VERIFIKASI.md)
+
+## GT2 Native Sandbox v0.3.1 — Kelola rekening
+
+Draft Issue #26 pada basis `dfc8978`. Pembukaan memakai tanggal bisnis setelah baseline dengan saldo Rp0. Rename dan visibilitas menjaga ID, saldo dan histori. [Pengujian, risiko dan rollback](docs/NATIVE_SANDBOX_031_VERIFIKASI.md)

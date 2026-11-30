@@ -177,6 +177,93 @@ async function post(page, kind, amount, options = {}) {
   assert.equal(await entry(page).evaluate(node => node === document.activeElement), true);
 }
 
+const accountRow = (page, name) => page.locator('.native-account')
+  .filter({ has: page.getByRole('heading', { name, exact: true, level: 3 }) });
+
+async function manageAccounts(page, startDate, checkValidation) {
+  const sheet = dialog(page);
+  const add = button(page, 'Tambah rekening');
+  for (const [name, type] of [['Kantong kerja', 'operational'], ['Dana baru', 'savings']]) {
+    await add.click();
+    await verifySandboxNotice(sheet);
+    assert.equal(await sheet.getByLabel('Nama rekening').evaluate(node => node === document.activeElement), true);
+    if (checkValidation && name === 'Kantong kerja') {
+      await button(sheet, 'Buka rekening').click();
+      assert.equal(await sheet.getByText('Isi nama rekening.', { exact: true }).count(), 1);
+      await sheet.getByLabel('Nama rekening').fill(' tabungan ');
+      await button(sheet, 'Buka rekening').click();
+      assert.equal(await sheet.getByText('Nama rekening sudah dipakai.', { exact: true }).count(), 1);
+    }
+    await sheet.getByLabel('Nama rekening').fill(name);
+    await sheet.getByLabel('Jenis rekening').selectOption(type);
+    await geometry(page);
+    if (checkValidation) {
+      await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+      await axe(page);
+    }
+    await button(sheet, 'Buka rekening').click();
+    await sheet.waitFor({ state: 'hidden' });
+    assert.equal(await add.evaluate(node => node === document.activeElement), true);
+    assert.equal(await accountRow(page, name).locator('strong').textContent(), 'Rp0');
+  }
+  assert.equal(await page.getByText('4 aktif', { exact: true }).count(), 1);
+  await expectMoney(page, { 'cash-total': 'Rp135.000', expenses: 'Rp32.000' });
+
+  await entry(page).click();
+  const date = sheet.getByLabel('Tanggal transaksi');
+  const today = await date.getAttribute('max');
+  await date.fill(startDate);
+  await sheet.getByRole('radio', { name: 'Transfer' }).check();
+  const source = sheet.getByLabel('Rekening asal');
+  const destination = sheet.getByLabel('Rekening tujuan');
+  assert.equal(await source.locator('option').count(), 3);
+  assert.equal(await destination.getByRole('option', { name: 'Dana baru', exact: true }).count(), 0);
+  await date.fill(today);
+  assert.equal(await source.getByRole('option', { name: 'Kantong kerja', exact: true }).count(), 1);
+  const option = destination.getByRole('option', { name: 'Dana baru', exact: true });
+  const id = await option.getAttribute('value');
+  await source.selectOption({ label: 'Operasional' });
+  await destination.selectOption(id);
+  await sheet.getByLabel('Nominal (Rp)').fill('10000');
+  await sheet.getByLabel('Biaya aktual (opsional)').fill('1000');
+  await button(sheet, 'Simpan transaksi').click();
+  await sheet.waitFor({ state: 'hidden' });
+  const expected = { 'cash-total': 'Rp134.000', operational: 'Rp64.000', savings: 'Rp70.000',
+    income: 'Rp50.000', expenses: 'Rp33.000', adjustments: '−Rp3.000', reconciliation: 'Rp0' };
+  await expectMoney(page, expected);
+  assert.equal(await accountRow(page, 'Dana baru').locator('strong').textContent(), 'Rp10.000');
+
+  await button(page, 'Kelola rekening Dana baru').click();
+  await verifySandboxNotice(sheet);
+  await sheet.getByLabel('Nama rekening').fill('Dana cadangan');
+  await button(sheet, 'Simpan nama').click();
+  await sheet.waitFor({ state: 'hidden' });
+  assert.equal(await page.getByText('Operasional → Dana cadangan', { exact: true }).count(), 1);
+  await button(page, 'Kelola rekening Dana cadangan').click();
+  await button(sheet, 'Sembunyikan rekening').click();
+  await sheet.waitFor({ state: 'hidden' });
+  assert.equal(await accountRow(page, 'Dana cadangan').isVisible(), false);
+  assert.equal(await page.getByText('4 aktif', { exact: true }).count(), 1);
+  await expectMoney(page, expected);
+
+  await entry(page).click();
+  await sheet.getByRole('radio', { name: 'Transfer' }).check();
+  assert.equal(await sheet.getByLabel('Rekening tujuan')
+    .getByRole('option', { name: 'Dana cadangan (disembunyikan)', exact: true }).getAttribute('value'), id);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden' });
+
+  await page.getByText('Rekening disembunyikan (1)', { exact: true }).click();
+  assert.equal(await accountRow(page, 'Dana cadangan').locator('strong').textContent(), 'Rp10.000');
+  await button(page, 'Kelola rekening Dana cadangan').click();
+  await button(sheet, 'Tampilkan kembali').click();
+  await sheet.waitFor({ state: 'hidden' });
+  assert.equal(await accountRow(page, 'Dana cadangan').isVisible(), true);
+  assert.equal(await page.getByText('Rekening disembunyikan (1)', { exact: true }).count(), 0);
+  await expectMoney(page, expected);
+  await geometry(page);
+}
+
 async function adjust(page, value, reason) {
   await button(page, 'Sesuaikan saldo Operasional').click();
   const sheet = dialog(page);
@@ -309,6 +396,7 @@ async function exerciseViewport(width, height, dark) {
     if (directory) await page.screenshot({ path: resolve(directory, name + '.png'), fullPage: true });
   }
 
+  await manageAccounts(page, startDate, width === 390);
   await isolation(page);
   const newTab = await context.newPage();
   await newTab.goto(origin + route);
@@ -318,7 +406,7 @@ async function exerciseViewport(width, height, dark) {
   await newTab.close();
   await button(page, 'Reset').click();
   await page.keyboard.press('Escape');
-  await expectMoney(page, { 'cash-total': 'Rp135.000' });
+  await expectMoney(page, { 'cash-total': 'Rp134.000' });
   await button(page, 'Reset').click();
   await button(dialog(page), 'Reset pratinjau').click();
   await heading(page, initialHeading).waitFor();
@@ -329,13 +417,17 @@ async function exerciseViewport(width, height, dark) {
   await page.getByLabel('Operasional · saldo awal (Rp)').fill('-1.234');
   await button(page, 'Konfirmasi saldo awal').click();
   await expectMoney(page, { 'cash-total': '−Rp1.234' });
+  await button(page, 'Tambah rekening').click();
+  assert.equal(await button(dialog(page), 'Buka rekening').isDisabled(), true);
+  assert.match(await dialog(page).innerText(), /bisa dibuka mulai \d{4}-\d{2}-\d{2}.*setelah tanggal saldo awal/);
+  await page.keyboard.press('Escape');
   await page.reload();
   await heading(page, initialHeading).waitFor();
   assert.equal(await page.getByLabel('Operasional · saldo awal (Rp)').inputValue(), '');
   await isolation(page);
   await context.close();
   console.log(dark ? 'Gelap' : 'Terang', width + '×' + height,
-    '· setup, transaksi, penyesuaian, fokus, reset, tab, reload, isolasi lulus');
+    '· setup, transaksi, penyesuaian, tambah/ubah/sembunyi, transfer baru, fokus, reset, isolasi lulus');
 }
 
 try {
