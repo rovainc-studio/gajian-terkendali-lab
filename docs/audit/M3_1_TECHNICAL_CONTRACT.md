@@ -188,3 +188,48 @@ Basis review `main` `a414bffa7adf35ac338cb90080d5474866bbe887` (merge PR #21). O
 ### Satu tugas implementasi untuk persetujuan
 
 **Bangun Native Finance Preview v0.3.0 sintetis lokal.** Setelah persetujuan eksplisit atas teks di atas, buka satu PR yang menghubungkan entrypoint dev opt-in, controller in-memory, setup rekening dan saldo awal, Ringkasan, Catat, Sesuaikan saldo dan toggle tema. Lampirkan cara menjalankan preview lokal, hasil checklist dan batas pengujian perangkat. Gunakan dependensi dan tooling yang sudah ada serta pertahankan jalur rilis. Target biaya Rp0. Review pekerjaan di PR itu. Rollback sebelum merge cukup dengan menutup PR. Gunakan `[CF-Pages-Skip]` pada commit PR dokumentasi dan pada pesan commit merge aktual jika pemilik kelak menyetujui merge dokumentasi. [Aturan Pages](../INFRASTRUCTURE.md#cost-quota-and-build-checkpoint--29-november-2026)
+
+## Usulan amendemen gate Sandbox Online v0.3.0
+
+Basis `main` `8d6a32d` (merge PR #23). Otorisasi saat ini hanya untuk evaluasi. Bootstrap v0.3.0 memeriksa mode dev dan loopback sebelum memuat `mount`. Jalur terpendek untuk iPhone fisik adalah menambah entrypoint build statis yang memakai `mount` yang sama, lalu memakai **Direct Upload** lewat dashboard pada proyek Pages Free terpisah. Repo tetap privat dan Cloudflare hanya menerima artefak yang lolos review. [Otorisasi evaluasi](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/23#issuecomment-7265226382) · [Bootstrap lokal](../../src/native-preview/main.tsx) · [Infrastruktur lab](../INFRASTRUCTURE.md) · [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/)
+
+### Teks persetujuan yang diusulkan
+
+> Saya menyetujui pengecualian terbatas untuk membuat dan menguji build statis Sandbox Online v0.3.0 guna QA Safari pada iPhone fisik. Artefak sintetis hanya boleh dipublikasikan setelah saya memberi persetujuan deployment terpisah untuk commit, artefak dan proyek Pages Free yang telah diperiksa. Saya memahami bahwa alamat sandbox dan kode JavaScript yang dikirim ke browser dapat diakses dan disalin publik. Data dan tema tetap di memori halaman. Larangan input data nyata, OAuth, Google Drive/Sheets, akses penyimpanan browser, dan telemetri finansial tetap berlaku. Native Preview lokal tetap opt-in loopback. Build rilis dan proyek live v0.2.2 tetap terpisah. Seluruh gate keamanan, kelengkapan audit, penyimpanan persisten, kapasitas runtime, kompatibilitas legacy, migrasi dan rilis komersial tetap berlaku. Merge memerlukan persetujuan tersendiri.
+
+### Lingkup implementasi setelah persetujuan
+
+- Tambah `sandbox/index.html` dan bootstrap build khusus yang memanggil `src/native-preview/mount.tsx`. Gunakan satu instance controller per halaman, engine, UI, CSS dan perilaku v0.3.0. Lewatkan label sandbox ke UI yang sama, dengan default lokal saat ini. Tampilkan **Sandbox online · data sintetis** dan **Jangan masukkan data keuangan asli atau informasi pribadi** sebelum formulir pertama dan selama penggunaan. Reset, muat ulang dan tab baru mengembalikan fixture awal. Pertahankan validasi, rekonsiliasi, pengunci histori, guard versi dan bukti audit.
+- Gunakan Node 24 dan lockfile saat ini. Tambah `npm run build:sandbox` yang menjalankan typecheck termasuk bootstrap sandbox, lalu `vite build --config vite.sandbox.config.ts`. Konfigurasi khusus memakai root `sandbox/`, satu input `index.html`, base `/`, output `dist-sandbox/`, `publicDir: false`, sourcemap dan module preload nonaktif. Salin hanya aset bersama yang diperlukan, yaitu `public/assets/{solar.svg,google-sans-flex.woff2}` ke `assets/` dan notis lisensi yang berlaku ke `licenses/`. Tambah `404.html` statis untuk path selain aset dan halaman utama. Simpan seluruh file Pages sandbox di luar `public/` agar build `dist/` tetap identik dengan basis. [Perilaku 404 Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/#not-found-behavior)
+- Cakupan runtime hanya mencakup HTML, JS, CSS, font dan ikon lokal. Isian sintetis tetap di memori dan tidak digunakan pada URL, log atau request. Artefak hanya mencakup hasil build, aset berlisensi, 404 dan konfigurasi header. Periksa manifest, jumlah/ukuran dan isi file sebelum upload. Keluarkan source mentah, sourcemap, konfigurasi lingkungan, kredensial, dokumen internal, tes, dan bundle M1/M2 app atau Google. Kode engine yang ikut dibundel tetap bisa diperiksa meski diminifikasi. Bila paparan bundle publik belum disetujui, lanjutkan QA melalui preview lokal.
+
+Masukkan aturan berikut sebagai `dist-sandbox/_headers` saat build sandbox. Validasi header aktual pada halaman dan aset serta cek dialog Safari berjalan dengan CSS eksternal dan pengaturan viewport melalui CSSOM. [Pages custom headers](https://developers.cloudflare.com/pages/configuration/headers/)
+
+```text
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex, nofollow
+```
+
+### Konfigurasi Pages Free dan penutupan
+
+| Pengaturan | Usulan |
+| --- | --- |
+| Proyek dan origin | Proyek Pages Free baru `gt2-native-sandbox` jika nama tersedia. Pemilik memakai URL HTTPS `pages.dev` yang ditampilkan dashboard dan memverifikasi nama proyek sebelum upload. Origin itu publik. `noindex` mengurangi pengindeksan, sementara akses tetap terbuka. |
+| Unggah | Setelah persetujuan deployment, pemilik membuka **Workers & Pages → Create application → Drag and drop**, memilih proyek baru dan mengunggah hanya isi `dist-sandbox/` dengan `index.html` dan `_headers` di root. Catat commit, SHA-256 artefak dan URL deployment. Gunakan deployment produksi milik proyek sandbox untuk alamat stabil. Mode Direct Upload bersifat manual, tanpa koneksi Git, build cloud, CI, variabel lingkungan, domain kustom, Functions/Workers, binding, analytics atau injeksi beacon. |
+| Biaya dan kuota | Direct Upload memakai hasil build lokal dan menghindari antrean build Pages. Batas build Free yang didokumentasikan adalah 500/bulan dan 1 berjalan bersamaan. Drag-and-drop dibatasi 1.000 file dan 25 MiB per file, dengan batas 100 proyek per akun. Request aset statis gratis dan tidak terbatas menurut dokumentasi. Inventaris akun, kuota tersisa, ketersediaan nama, serta fitur injeksi aktif perlu dikonfirmasi pemilik sebelum deployment. Target Rp0 dengan paket Free dan aset statis. |
+| Rollback dan penutupan | Hentikan QA bila pagar isolasi atau P0 gagal. Jika ada deployment sandbox produksi sebelumnya yang telah lolos, gunakan **Deployments → Rollback to this deployment** di proyek sandbox. Rollback mengganti alias aktif, sehingga URL deployment lama perlu diperiksa terpisah. Untuk upload pertama yang gagal, paparan artefak, atau akhir QA, minta pemilik menghapus **hanya proyek sandbox** dari Settings, lalu periksa URL utama dan URL unik yang tercatat telah berhenti menyajikan artefak. Salinan yang telah diunduh tetap di luar kendali. |
+
+[Sumber konfigurasi upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) · [Kuota Pages](https://developers.cloudflare.com/pages/platform/limits/) · [Harga request statis](https://developers.cloudflare.com/pages/functions/pricing/#static-asset-requests) · [Rollback](https://developers.cloudflare.com/pages/configuration/rollbacks/) · [Penutupan proyek](https://developers.cloudflare.com/api/resources/pages/subresources/projects/methods/delete/)
+
+### Checklist penerimaan
+
+- [ ] **P0 sebelum upload.** Typecheck, Vitest dan regresi browser M2 lulus. Bandingkan isi `dist/` byte demi byte dengan build basis `8d6a32d` dan periksa manifest sandbox. Jalankan alur browser terhadap artefak dengan header usulan. Periksa request, payload, CSP, cookie, local/session storage, IndexedDB, Cache API dan service worker. Target hanya GET/HEAD aset origin sandbox tanpa payload finansial dan nol akses penyimpanan/telemetri.
+- [ ] **P0 sesudah upload yang disetujui.** Verifikasi sertifikat, origin, label, peringatan, header dan hash aset yang disajikan. Periksa path asing menghasilkan 404 serta tidak ada skrip injeksi, koneksi eksternal atau pelanggaran CSP saat alur berjalan. Periksa proyek live v0.2.2 memakai deployment yang sama seperti sebelum upload.
+- [ ] **iPhone Safari · angka.** Catat model, versi iOS dan URL/commit. Konfirmasi saldo awal contoh Rp100.000 operasional dan Rp20.000 tabungan. Catat pemasukan Rp50.000, pengeluaran Rp30.000, dan transfer Rp40.000 dengan fee Rp2.000. Cek kas Rp138.000 dan selisih Rp0. Tinjau dan batalkan satu perubahan saldo, lalu konfirmasi saldo operasional Rp75.000. Cek bukti audit, kas Rp135.000 dan arus eksternal tetap.
+- [ ] **iPhone Safari · interaksi.** Uji buka, pilih dan batal picker tanggal di Catat dan Sesuaikan saldo. Cek keyboard angka, fokus, dan scroll tanpa overlap saat rotasi potret/lanskap dan saat bilah Safari terbuka/menciut. Coba dua tema dan Kurangi Gerakan. Pastikan Reset, reload dan tab baru kembali ke setup awal. Lampirkan bukti sintetis dan catat kegagalan. [Checklist Safari sebelumnya](../V0_2_2_VERIFIKASI.md#checklist-safari-di-iphone-fisik)
+
+Gunakan `[CF-Pages-Skip]` pada commit dokumentasi dan pada pesan merge aktual jika merge dokumentasi kelak disetujui. Persetujuan usulan ini, review implementasi, dan izin deployment merupakan keputusan pemilik yang terpisah.
