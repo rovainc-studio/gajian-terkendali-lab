@@ -1,5 +1,9 @@
 # Changelog
 
+## Private Alpha · Connected dummy
+
+Harness localhost dengan OAuth M1, commit dan readback layout 2, checkpoint lintas tab, pengujian konflik dan recovery pada file dummy baru. [Runbook dan bukti](docs/PRIVATE_ALPHA_CONNECTED.md)
+
 ## Private Alpha v0.4.0 · draft layout incremental
 
 Layout 2 dengan genesa dan mutasi immutable, compact guard, checkpoint mock dan recovery dari backup terverifikasi. [Usulan kontrak dan hasil uji](docs/PRIVATE_ALPHA_INCREMENTAL.md)

@@ -122,3 +122,7 @@ Draft berbasis `bc5cefd` menyiapkan preflight Drive/Sheets baca-saja, layout nat
 ## GT2 Private Alpha — layout incremental
 
 Basis `7b9516f`. Layout 2 menyimpan genesa dan satu intent per mutasi. Harness lokal mencakup guard permanen, konflik dua sesi, checkpoint, backup, recovery dan uji 100–10.000 mutasi. Persetujuan layout serta batas kepercayaan alpha owner-only tetap satu keputusan. [Bukti dan syarat uji dummy](docs/PRIVATE_ALPHA_INCREMENTAL.md)
+
+## GT2 Private Alpha Connected
+
+Basis `2406387`. Harness dummy opt-in di origin M1 localhost dengan transport layout 2 dan CAS checkpoint IndexedDB. Uji Sheets aktual memerlukan pop-up akun uji pemilik. [Satu urutan uji owner dan hasil lokal](docs/PRIVATE_ALPHA_CONNECTED.md)
