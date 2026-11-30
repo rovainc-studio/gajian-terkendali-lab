@@ -20,7 +20,7 @@ FORBIDDEN_TEXT = re.compile(
     rb"(?:accounts|sheets|drive)\.google(?:apis)?\.com|-----BEGIN [A-Z ]*PRIVATE KEY-----"
 )
 MAX_FILE_BYTES = 25 * 1024 * 1024
-ARCHIVE_NAME = "gt2-v0.3.1-sandbox"
+ARCHIVE_NAME = "gt2-v0.3.2-sandbox"
 
 
 def sha256(content):

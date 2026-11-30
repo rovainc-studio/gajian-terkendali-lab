@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectAdjustmentLedger } from '../engineering/m3_1-native/adjustment-engine';
+import { defaultCategory } from '../src/native-preview/categories';
 import { PreviewController } from '../src/native-preview/controller';
 import type { TransactionDraft } from '../src/native-preview/controller';
 
@@ -8,7 +9,7 @@ const baseline = '2026-11-28';
 const operational = 'rekening-awal';
 const now = () => new Date('2026-11-29T17:05:00.000Z');
 const baseDraft: TransactionDraft = {
-  kind: 'income', account: operational, date: today, destination: '', amount: '50000', fee: '',
+  kind: 'income', account: operational, date: today, destination: '', amount: '50000', fee: '', categoryId: defaultCategory('income'), note: '',
 };
 
 function openFixture(controller = new PreviewController(now)) {
@@ -23,7 +24,7 @@ function openFixture(controller = new PreviewController(now)) {
 
 function post(controller: PreviewController, change: Partial<TransactionDraft> = {}) {
   return controller.post({
-    id: controller.newId(), expectedVersion: controller.snapshot.version, draft: { ...baseDraft, ...change },
+    id: controller.newId(), expectedVersion: controller.snapshot.version, draft: { ...baseDraft, categoryId: defaultCategory(change.kind ?? baseDraft.kind), ...change },
   });
 }
 
@@ -335,5 +336,97 @@ describe('Account management in the confirmed preview', () => {
     });
     expect(result.balances.accounts).toContainEqual(expect.objectContaining({ accountId: destination, balance: '10000' }));
     expect(controller.snapshot.events).toHaveLength(before.events.length + 1);
+  });
+});
+
+describe('Transaction category metadata', () => {
+  const style = { name: 'Contoh Khusus', icon: 'book', color: 'lilac', budgetGroup: 'needs' } as const;
+
+  it('keeps the documented legacy inventory and the K03 additions', () => {
+    const { controller } = openFixture();
+    const categories = controller.snapshot.categories;
+    expect(categories.filter(row => row.kind === 'income').map(row => row.name)).toEqual([
+      'Gaji', 'Freelance', 'Bonus', 'Hadiah', 'Lainnya',
+    ]);
+    expect(categories.filter(row => row.kind === 'expense').map(row => row.name)).toEqual([
+      'Jajan', 'Makan', 'Transportasi', 'Belanja', 'Kebutuhan Rumah', 'Kebutuhan Anak', 'Cicilan',
+      'Internet', 'Listrik', 'Sedekah', 'Kesehatan', 'Pendidikan', 'Hiburan', 'Biaya Admin', 'Lainnya',
+    ]);
+    expect(categories.filter(row => row.kind === 'transfer').map(row => row.name)).toEqual(['Transfer Internal']);
+    expect(new Set(categories.map(row => row.id)).size).toBe(categories.length);
+  });
+
+  it('validates names per kind, keeps archived IDs reserved and rejects stale category writes', () => {
+    const { controller } = openFixture();
+    const before = controller.snapshot;
+    expect(controller.manageCategory({ action: 'create', kind: 'expense', expectedVersion: before.version,
+      style: { ...style, name: '  mAKAn ' } })).toMatchObject({ ok: false, error: { code: 'duplicate_label' } });
+    expect(controller.manageCategory({ action: 'create', kind: 'expense', expectedVersion: before.version,
+      style: { ...style, name: ' ' } })).toMatchObject({ ok: false, error: { code: 'invalid_label' } });
+    expect(controller.manageCategory({ action: 'archive', expectedVersion: before.version, id: defaultCategory('expense') }))
+      .toMatchObject({ ok: false });
+    expect(controller.snapshot).toEqual(before);
+    expect(controller.manageCategory({ action: 'create', kind: 'income', expectedVersion: before.version,
+      style: { ...style, name: 'Makan', budgetGroup: '' } }).ok).toBe(true);
+    expect(controller.manageCategory({ action: 'archive', expectedVersion: before.version, id: 'expense-food' }))
+      .toMatchObject({ ok: false, error: { code: 'stale_version' } });
+    expect(controller.manageCategory({ action: 'archive', expectedVersion: controller.snapshot.version, id: 'expense-food' }).ok).toBe(true);
+    expect(controller.manageCategory({ action: 'create', kind: 'expense', expectedVersion: controller.snapshot.version,
+      style: { ...style, name: 'Makan' } })).toMatchObject({ ok: false, error: { code: 'duplicate_label' } });
+  });
+
+  it('snapshots the label, icon, color and budget mapping for past records and preserves audit through category edits', () => {
+    const { controller } = bookFixture();
+    const adjustment = review(controller, 'running', '75000');
+    expect(controller.adjust(adjustment).ok).toBe(true);
+    expect(controller.manageCategory({ action: 'create', kind: 'expense', expectedVersion: controller.snapshot.version, style }).ok).toBe(true);
+    const id = controller.snapshot.categories.at(-1)!.id;
+    const draft: TransactionDraft = { ...baseDraft, kind: 'expense', categoryId: id, note: '  Bukti sintetis  ', amount: '5000' };
+    const command = { id: controller.newId(), expectedVersion: controller.snapshot.version, draft };
+    expect(controller.post(command).ok).toBe(true);
+    const recorded = controller.snapshot;
+    expect(controller.manageCategory({ action: 'edit', expectedVersion: recorded.version, id,
+      style: { ...style, name: 'Nama Baru', icon: 'shield', color: 'sage', budgetGroup: 'wants' } }).ok).toBe(true);
+    expect(post(controller, { ...draft, amount: '1000', note: 'Setelah perubahan' }).ok).toBe(true);
+    expect(controller.manageCategory({ action: 'archive', expectedVersion: controller.snapshot.version, id }).ok).toBe(true);
+
+    const archived = controller.snapshot;
+    expect(post(controller, draft)).toMatchObject({ ok: false, error: { code: 'archived_category' } });
+    expect(controller.post(command)).toMatchObject({ ok: true, value: 'replayed' });
+    expect(controller.post({ ...command, draft: { ...draft, note: 'Catatan berbeda' } }))
+      .toMatchObject({ ok: false, error: { code: 'operation_conflict' } });
+    expect(controller.post({ ...command, draft: { ...draft, categoryId: 'expense-food' } }))
+      .toMatchObject({ ok: false, error: { code: 'operation_conflict' } });
+    expect(controller.snapshot).toEqual(archived);
+    expect(controller.snapshot.audit).toEqual(recorded.audit);
+    expect(controller.transactions.slice(0, 2).map(row => row.details)).toMatchObject([
+      { category: { id, name: 'Nama Baru', icon: 'shield', color: 'sage', budgetGroup: 'wants' } },
+      { category: { id, ...style }, note: 'Bukti sintetis' },
+    ]);
+    expect(confirmed(controller)).toMatchObject({ balances: { tracked: '129000' },
+      flows: { economicExpenses: '38000', signedAdjustments: '-3000' }, reconciliation: { difference: '0' } });
+    expect(controller.manageCategory({ action: 'restore', expectedVersion: archived.version, id }).ok).toBe(true);
+    expect(controller.snapshot.categories.find(row => row.id === id)).toMatchObject({ archived: false });
+  });
+
+  it('rejects wrong categories or overlong notes atomically and posts a billion-rupiah amount exactly', () => {
+    const { controller, savings } = openFixture();
+    const before = controller.snapshot;
+    expect(post(controller, { categoryId: 'expense-food' })).toMatchObject({ ok: false, error: { code: 'invalid_category' } });
+    expect(post(controller, { note: 'x'.repeat(121) })).toMatchObject({ ok: false, error: { code: 'invalid_note' } });
+    expect(controller.snapshot).toEqual(before);
+    expect(post(controller, { amount: '1000000001', categoryId: 'income-salary' }).ok).toBe(true);
+    expect(post(controller, { kind: 'transfer', destination: savings, amount: '500000000', fee: '10000000' }).ok).toBe(true);
+    expect(confirmed(controller)).toMatchObject({
+      balances: { tracked: '990120001', operational: '490100001', savings: '500020000' },
+      flows: { economicExpenses: '10000000', externalIncome: '1000000001' },
+      reconciliation: { difference: '0' },
+    });
+    expect(controller.transactions[0].details).toMatchObject({
+      category: { id: 'transfer-internal' }, feeCategory: { id: 'expense-admin', budgetGroup: '' },
+    });
+    controller.reset();
+    expect(controller.transactions).toEqual([]);
+    expect(controller.snapshot.transactionDetails.size).toBe(0);
   });
 });

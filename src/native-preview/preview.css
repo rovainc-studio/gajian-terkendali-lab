@@ -72,3 +72,24 @@
   .native-account { grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto; gap: .75rem; }
   .native-account-actions { grid-column: auto; justify-content: end; }
 }
+
+.native-shell .bottom-nav.has-history { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.transaction-badges { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.transaction-badges .type-chip { overflow-wrap: anywhere; }
+.transaction-note { overflow-wrap: anywhere; white-space: pre-wrap; }
+.category-sage { color: var(--success-fg); background: var(--success-bg); }
+.category-clay { color: var(--clay-fg); background: var(--clay-bg); }
+.category-lilac { color: var(--lilac-fg); background: var(--lilac-bg); }
+.category-neutral { color: var(--text); background: var(--track); }
+.category-row {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+  align-items: center;
+  padding-block: .35rem;
+  overflow-wrap: anywhere;
+}
+.category-row p { font-size: .85rem; }
+@media (min-width: 62rem) {
+  .history-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
