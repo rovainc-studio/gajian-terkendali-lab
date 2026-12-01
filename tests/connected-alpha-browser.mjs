@@ -1,11 +1,37 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { extname, resolve } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
 
 const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
 const { chromium } = tools('playwright-core');
-const origin = 'http://localhost:5173';
+const hosted = process.env.GT_ALPHA_BROWSER_ORIGIN;
+const origin = hosted || 'http://localhost:5173';
+const entryPath = hosted ? '/' : '/connected-alpha.html';
+const previewAlias = hosted ? 'https://preview.' + new URL(origin).hostname : undefined;
+const insecureOrigin = hosted ? 'http://' + new URL(origin).hostname : undefined;
+const hostedOrigins = hosted ? new Set([origin, previewAlias, insecureOrigin]) : new Set();
+const staticFiles = new Map();
+const served = new Set();
+const staticTypes = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+const staticHeaders = {};
+if (hosted) {
+  const root = resolve('dist-alpha');
+  const rules = await readFile(resolve(root, '_headers'), 'utf8');
+  assert.equal(rules, await readFile('alpha/_headers', 'utf8'));
+  const [pattern, ...fields] = rules.trimEnd().split('\n');
+  assert.equal(pattern, '/*');
+  for (const field of fields) {
+    const colon = field.indexOf(':');
+    staticHeaders[field.slice(0, colon).trim().toLowerCase()] = field.slice(colon + 1).trim();
+  }
+  for (const name of await readdir(root, { recursive: true })) {
+    if (extname(name) in staticTypes) staticFiles.set('/' + name, await readFile(resolve(root, name)));
+  }
+}
 const google = new Set(['https://accounts.google.com', 'https://www.googleapis.com', 'https://sheets.googleapis.com']);
 const drive = 'https://www.googleapis.com';
 const files = new Map();
@@ -22,7 +48,7 @@ const gis = `window.google = { accounts: { oauth2: { initTokenClient(config) {
   if (config.scope !== 'https://www.googleapis.com/auth/drive.file' || config.include_granted_scopes !== false)
     throw Error('scope mismatch');
   return { requestAccessToken() { config.callback({
-    scope: config.scope, expires_in: 3600, access_token: window.syntheticOtherAccount ? 'fake-other' : 'fake-owner'
+    scope: config.scope, expires_in: window.syntheticExpiry ?? 3600, access_token: window.syntheticOtherAccount ? 'fake-other' : 'fake-owner'
   }); } };
 } } } };`;
 
@@ -66,9 +92,23 @@ function requests(file, body) {
 }
 
 async function attach(context) {
+  if (hosted) await context.addInitScript(() => {
+    window.cspViolations = [];
+    document.addEventListener('securitypolicyviolation', event => window.cspViolations.push(event.violatedDirective));
+  });
   await context.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
+    if (hostedOrigins.has(url.origin)) {
+      assert.ok(['GET', 'HEAD'].includes(request.method()));
+      const requested = url.pathname === '/' ? '/index.html' : url.pathname;
+      const exists = staticFiles.has(requested);
+      const filename = exists ? requested : '/404.html';
+      served.add(filename);
+      return route.fulfill({ status: exists ? 200 : 404,
+        headers: { ...staticHeaders, 'content-type': staticTypes[extname(filename)] },
+        body: request.method() === 'HEAD' ? '' : staticFiles.get(filename) });
+    }
     if (url.origin === origin) return route.continue();
     if (!google.has(url.origin)) {
       forbidden.push(url.origin);
@@ -161,11 +201,16 @@ let page;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium' });
 
 async function connect(page) {
-  const response = await page.goto(origin + '/connected-alpha.html');
+  const response = await page.goto(origin + entryPath);
   const headers = response.headers();
   assert.equal(headers['cross-origin-opener-policy'], 'same-origin-allow-popups');
   assert.equal(headers['cache-control'], 'no-store');
   assert.match(headers['content-security-policy'], /frame-ancestors 'none'/);
+  if (hosted) {
+    for (const [field, value] of Object.entries(staticHeaders)) assert.equal(headers[field], value);
+    assert.doesNotMatch(headers['content-security-policy'], /\*|unsafe-(inline|eval)/);
+    assert.equal(await page.evaluate(() => isSecureContext), true);
+  }
   await page.getByRole('button', { name: 'Siapkan Google', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Siapkan Google', exact: true }).click();
   await page.getByRole('button', { name: 'Hubungkan Google', exact: true }).click();
@@ -214,7 +259,7 @@ try {
   const owner = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
   await attach(owner);
   page = await owner.newPage();
-  await page.goto(origin + '/connected-alpha.html');
+  await page.goto(origin + entryPath);
   assert.equal(external, 0);
   await connect(page);
   await button(page, 'Buat dummy baru').click();
@@ -414,8 +459,58 @@ try {
   }));
   assert.ok(stored.every(proof => Object.keys(proof).join(',') === 'accepted' &&
     Object.keys(proof.accepted).sort().join(',') === 'datasetId,digest,fileId,version'));
+  if (hosted) {
+    for (const tab of [page, sibling, other]) assert.deepEqual(await tab.evaluate(() => window.cspViolations), []);
+    assert.ok(served.has('/assets/google-sans-flex.woff2'));
+    assert.ok(served.has('/assets/solar.svg'));
+
+    const guard = await owner.newPage();
+    const initialRequests = external;
+    const wrongOrigin = [previewAlias, insecureOrigin];
+    for (const alternate of wrongOrigin) {
+      await guard.goto(alternate + '/');
+      await guard.getByText('Connected Alpha tidak tersedia pada alamat ini.', { exact: true }).waitFor();
+      assert.equal(await button(guard, 'Siapkan Google').count(), 0);
+      assert.deepEqual(await guard.evaluate(() => indexedDB.databases()), []);
+    }
+    await guard.goto(origin + '/index.html');
+    await guard.getByText('Connected Alpha tidak tersedia pada alamat ini.', { exact: true }).waitFor();
+    assert.equal(external, initialRequests, 'Wrong origin must not call GIS or the APIs.');
+
+    const missing = await guard.goto(origin + '/rute-tidak-ada');
+    assert.equal(missing.status(), 404);
+    assert.equal(missing.headers()['cache-control'], 'no-store');
+    await guard.getByRole('heading', { name: 'Halaman tidak ditemukan' }).waitFor();
+    assert.equal(await guard.locator('script').count(), 0);
+    await guard.goto(origin + '/_headers').then(response => assert.equal(response.status(), 404));
+
+    await guard.goto(origin + '/');
+    await guard.evaluate(() => {
+      const script = document.createElement('script');
+      script.textContent = 'window.inlineRan = true';
+      document.head.append(script);
+      void fetch('https://blocked.invalid/probe').catch(() => {});
+    });
+    await guard.waitForFunction(() => window.cspViolations.includes('connect-src') &&
+      window.cspViolations.some(directive => directive.startsWith('script-src')));
+    assert.equal(await guard.evaluate(() => window.inlineRan), undefined);
+
+    // No automatic recovery from expiration or browser storage of a new token.
+    const expiring = await browser.newContext();
+    await attach(expiring);
+    await expiring.addInitScript(() => { window.syntheticExpiry = 0.001; });
+    const expired = await expiring.newPage();
+    await connect(expired);
+    const calls = external;
+    await button(expired, 'Buat dummy baru').click();
+    await expired.getByRole('alert').filter({ hasText: 'Sesi OAuth M1 tidak aktif' }).waitFor();
+    assert.equal(external, calls);
+    assert.deepEqual(await expired.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+    console.log('Hosted HTTPS · header artefak, aset lokal, 404, origin salah, CSP dan sesi kedaluwarsa lulus.');
+  }
   assert.deepEqual(forbidden, []);
-  console.log('Connected Native Chromium, endpoint Google tiruan · setup, nominal, rekening, kategori, ledger, K05, readback, retry, reload, pairing, cadangan, diagnostik lulus/gagal dan akun kedua lulus.');
+  console.log('Connected Native Chromium (' + (hosted ? 'HTTPS terkonfigurasi' : 'localhost') +
+    '), Google tiruan · ledger, K05, readback, retry, reload, pairing, pemulihan dan isolasi akun lulus.');
 } catch (error) {
   if (page) console.error('Alert harness:', await page.getByRole('alert').allTextContents());
   throw error;

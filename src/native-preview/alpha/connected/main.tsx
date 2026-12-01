@@ -273,7 +273,11 @@ function ConnectedNative() {
   </> }}><NativePreview key={view} controller={controller} /></Context.Provider>;
 }
 
+export function mountConnected(root: HTMLElement) {
+  createRoot(root).render(<ConnectedNative />);
+}
+
 if (import.meta.env.DEV && import.meta.env.MODE === 'connected-alpha' &&
   location.origin === 'http://localhost:5173' && location.pathname === '/connected-alpha.html') {
-  createRoot(document.getElementById('root')!).render(<ConnectedNative />);
+  mountConnected(document.getElementById('root')!);
 }
