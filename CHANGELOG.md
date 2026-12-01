@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 v0.5.0 · Connected dummy layout 3
+
+UI opt-in dengan Google Sheets dummy, baca balik, pending yang bertahan saat reload, serta satu rangkaian diagnostik akun uji M1. [Langkah uji dan bukti](docs/GT2_V050_CONNECTED_DUMMY.md)
+
 ## GT2 v0.5.0 · Penyempurnaan anggaran dan cicilan
 
 Total dan sisa anggaran dengan konfirmasi defisit manual, pembulatan preset sesuai acuan legacy, status jadwal dari bukti teralokasi, serta persiapan layout incremental berbasis intent di mock. [Paket review](docs/GT2_V050_CONNECTED_REVIEW.md)

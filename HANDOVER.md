@@ -146,3 +146,7 @@ Basis `5846101`. Jalankan `npm run dev:v050` pada loopback untuk review Ringkasa
 ## GT2 v0.5.0 — Perhitungan dan persiapan Connected
 
 PR #37 merged pada `78286a6` sebagai prototipe sintetis lokal. Tindak lanjut memperbaiki total dan konfirmasi anggaran, cakupan status cicilan, serta replay intent. Layout 3 calon hanya diuji dengan workbook dummy mock dan checkpoint terpisah. Protected Connected Alpha tetap memakai layout 2. Skema baru dan aturan percobaan menunggu satu keputusan pemilik sebelum uji Sheets. Status QC hosted dari PR #35 dan seluruh gate tetap berlaku. [Paket review dan bukti](docs/GT2_V050_CONNECTED_REVIEW.md)
+
+## GT2 v0.5.0 — Connected layout 3 dummy
+
+PR #38 merged pada `b5ee0bf`. Pemilik menyetujui aturan K06–K07 yang ditinjau dan tulis uji terbatas pada file dummy baru. Draft berikutnya menghubungkan UI lokal ke layout 3 dengan OAuth M1, replay intent, checkpoint/pending IndexedDB, guard atomik, serta retry dan cadangan terverifikasi. Uji Google aktual menunggu satu otorisasi akun uji. Protected Alpha layout 2 dan tiga build lama tetap identik. Pemeriksaan hosted PR #35 tetap terbuka. [Langkah uji, screenshot, dan batas](docs/GT2_V050_CONNECTED_DUMMY.md)

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import type { ReactNode } from 'react';
 import { Button, Dialog, Feedback, Icon, Input, Select } from '../m2/ui';
 import { AccountForm } from '../native-preview/AccountForm';
 import type { AccountEditor } from '../native-preview/AccountForm';
@@ -14,7 +14,7 @@ import type { PreviewIssue, ReviewedTransaction, TransactionCommand } from '../n
 import { accountTypes, issueMessage, money } from '../native-preview/presentation';
 import { Debts } from './debts';
 import { controllerFor, MockNotebook, mockVersionLimit } from './notebook';
-import type { Action } from './notebook';
+import type { Action, Workspace } from './notebook';
 import { captureNative } from './native-intent';
 import { Planning } from './planning';
 import { activity, dateText, Feed, Overview, Panel, PanelHead, ScreenHead } from './views';
@@ -35,9 +35,16 @@ type Editor = { kind: 'entry'; command: TransactionCommand } | { kind: 'correct'
 
 const route = () => links.find(link => location.hash === '#' + link.id)?.id ?? 'ringkasan';
 
-function App() {
-  const [notebook, setNotebook] = useState(() => new MockNotebook());
-  const [state, setState] = useState(() => notebook.read());
+export type ConnectedSurface = {
+  state: Workspace; lock: boolean; busy: boolean; label: string; notice?: string; settings: ReactNode;
+  save(action: Action, version: number): Promise<boolean>;
+};
+
+export function App({ connection }: { connection?: ConnectedSurface } = {}) {
+  const [notebook, setNotebook] = useState(() => connection ? undefined : new MockNotebook());
+  const [localState, setState] = useState(() => notebook?.read());
+  const state = connection?.state ?? localState!;
+  const locked = Boolean(connection?.lock) || state.native.version >= mockVersionLimit - 1;
   const [screen, setScreen] = useState(route);
   const [dark, setDark] = useState(false);
   const [editor, setEditor] = useState<Editor>();
@@ -51,12 +58,15 @@ function App() {
   const [includeHidden, setIncludeHidden] = useState(false);
   const [mapping, setMapping] = useState<CategoryStyle['budgetGroup']>('');
   const [receipt, setReceipt] = useState('');
+  const isBusy = busy || Boolean(connection?.busy);
+  const blocked = isBusy || locked;
   const revision = useMemo(() => controllerFor(state.native), [state.native]);
   const writing = useRef(false);
   const projection = revision.projection;
   const balances = projection.ok && projection.value.cashStatus === 'confirmed' ? projection.value : undefined;
   const version = state.native.version;
   const startEntry = () => {
+    if (blocked) return;
     const command = revision.startTransaction();
     if (command) open({ kind: 'entry', command });
   };
@@ -78,18 +88,25 @@ function App() {
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
-  const open = (newEditor: Editor) => { setFault(''); setEditor(newEditor); };
+  const open = (newEditor: Editor) => {
+    if (blocked && newEditor.kind !== 'filters' && newEditor.kind !== 'reset') return;
+    setFault(''); setEditor(newEditor);
+  };
   const close = () => { setEditor(undefined); setFault(''); };
   const select = (id: string) => { location.hash = id; };
 
   async function write(action: Action) {
-    if (writing.current) return false;
+    if (writing.current || blocked) return false;
     writing.current = true;
     setBusy(true); setFault(''); setToast('');
     try {
-      const next = await notebook.commit(version, action);
-      setState(next);
-      setToast('Tersimpan selama tab ini dibuka.');
+      if (connection) {
+        if (!await connection.save(action, version)) return false;
+        setToast('Terverifikasi di Google Sheets.');
+      } else {
+        setState(await notebook!.commit(version, action));
+        setToast('Tersimpan selama tab ini dibuka.');
+      }
       return true;
     } catch (error) {
       setFault(error instanceof Error ? error.message : 'Perubahan belum tersimpan.');
@@ -100,8 +117,9 @@ function App() {
   }
 
   const controls: ConnectedControls = {
-    blocked: busy, panel: null, notice: fault ? <Feedback tone="error">{fault}</Feedback> : null,
+    blocked, panel: null, notice: fault || connection?.notice ? <Feedback tone="error">{fault || connection?.notice}</Feedback> : null,
     async commit(mutate, onSaved, onIssue) {
+      if (blocked) return;
       const candidate = controllerFor(state.native);
       const result = mutate(candidate);
       if (!result.ok) { onIssue(result.error); return; }
@@ -148,9 +166,9 @@ function App() {
         <header className="v-topbar">
           <a className="v-brand v-mobile-brand" href="#ringkasan"><span className="v-brand-mark" aria-hidden="true">GT</span><strong>Gajian Terkendali</strong></a>
           <div className="v-top-actions">
-            {screen !== 'ringkasan' && <Button className="v-top-entry" variant="quiet" disabled={busy} onClick={startEntry}>
+            {screen !== 'ringkasan' && <Button className="v-top-entry" variant="quiet" disabled={blocked} onClick={startEntry}>
               <Icon name="add-circle-bold-duotone" />Catat</Button>}
-            <span className="v-dummy" title={balances ? "Data contoh · kas direkonsiliasi" : "Data contoh · kas belum terkonfirmasi"}><i />{balances ? "Data contoh" : "Kas belum terkonfirmasi"}</span>
+            <span className="v-dummy" aria-live="polite" title={balances ? "Data contoh · kas direkonsiliasi" : "Data contoh · kas belum terkonfirmasi"}><i />{connection?.label ?? (balances ? "Data contoh" : "Kas belum terkonfirmasi")}</span>
             <Button className="v-theme" aria-label="Tema gelap" aria-pressed={dark} onClick={() => setDark(value => !value)}>
               <svg className="theme-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
                 <g className="theme-sun"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" /></g>
@@ -160,22 +178,25 @@ function App() {
           </div>
         </header>
         <main className="v-content" id="isi-utama">
-          {screen === 'ringkasan' && <Overview state={state} controller={revision} onEntry={startEntry} select={select} />}
-          {screen === 'rencana' && <Planning state={state} busy={busy} fault={fault} write={write} />}
-          {screen === 'utang' && <Debts state={state} busy={busy} fault={fault} write={write} />}
+          {connection?.notice && screen !== 'pengaturan' && <Feedback tone="pending">
+            {connection.notice} <button className="v-status-link" onClick={() => select('pengaturan')}>Buka Pengaturan</button>
+          </Feedback>}
+          {screen === 'ringkasan' && <Overview state={state} controller={revision} onEntry={startEntry} select={select} blocked={blocked} />}
+          {screen === 'rencana' && <Planning state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write} />}
+          {screen === 'utang' && <Debts state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write} />}
           {screen === 'riwayat' && <>
             <ScreenHead title="Riwayat" subtitle="Temukan transaksi dan tinjau perubahannya." actions={
               <Button onClick={() => setCategories(value => !value)} aria-expanded={categories}>{categories ? 'Tutup kategori' : 'Kelola kategori'}</Button>} />
             {categories && <Panel>
-              <PanelHead title="Kategori" action={<Button variant="primary" onClick={() => open({ kind: 'category', category: { expectedVersion: version } })}>Tambah kategori</Button>} />
+              <PanelHead title="Kategori" action={<Button variant="primary" disabled={blocked} onClick={() => open({ kind: 'category', category: { expectedVersion: version } })}>Tambah kategori</Button>} />
               <ul className="v-simple-list">{state.native.categories.map(category => <li key={category.id}>
                 <div><CategoryBadge category={category} /><small>{category.archived ? 'Diarsipkan' :
                   category.kind === 'expense' ? (category.budgetGroup ? budgetGroups[category.budgetGroup] : 'Belum dipetakan') : ''}</small></div>
                 <div className="v-actions">
-                  {category.kind === 'expense' && !category.archived && <Button variant="quiet" onClick={() => {
+                  {category.kind === 'expense' && !category.archived && <Button variant="quiet" disabled={blocked} onClick={() => {
                     setMapping(category.budgetGroup); open({ kind: 'mapping', id: category.id });
                   }}>Petakan</Button>}
-                  <Button variant="quiet" onClick={() => open({ kind: 'category', category: { expectedVersion: version, category } })}>Kelola</Button>
+                  <Button variant="quiet" disabled={blocked} onClick={() => open({ kind: 'category', category: { expectedVersion: version, category } })}>Kelola</Button>
                 </div></li>)}</ul>
             </Panel>}
             <Panel className="v-history">
@@ -186,19 +207,19 @@ function App() {
               </div>
               <p className="v-note" aria-live="polite">{filtered.length} transaksi {filterCount > 0 && <Button variant="quiet" onClick={() => setFilters(blank)}>Hapus filter</Button>}</p>
               {fault && !editor && <Feedback tone="error">{fault}</Feedback>}
-              <Feed rows={filtered} actions={revise} />
+              <Feed rows={filtered} actions={blocked ? undefined : revise} />
             </Panel>
           </>}
           {screen === 'rekening' && <>
             <ScreenHead title="Rekening" subtitle="Kelola rekening operasional dan tabungan." actions={
-              <Button variant="primary" onClick={() => open({ kind: 'account', account: { expectedVersion: version } })}>Tambah rekening</Button>} />
+              <Button variant="primary" disabled={blocked} onClick={() => open({ kind: 'account', account: { expectedVersion: version } })}>Tambah rekening</Button>} />
             <Panel><PanelHead title="Saldo per rekening" action={<Button variant="quiet" aria-pressed={includeHidden}
               onClick={() => setIncludeHidden(value => !value)}>{includeHidden ? 'Rekening terlihat saja' : 'Tampilkan tersembunyi'}</Button>} />
               <ul className="v-simple-list">{accounts.filter(row => includeHidden || row.status === 'active').map(row => <li key={row.account.id}>
                 <div><strong>{row.account.label}</strong><small>{accountTypes[row.account.type]}{row.status === 'hidden' && ' · Disembunyikan'}</small>
                   <div className="v-actions">
-                    <Button variant="quiet" onClick={() => open({ kind: 'account', account: { expectedVersion: version, row } })}>Kelola</Button>
-                    {row.status === 'active' && <Button variant="quiet" onClick={() => open({ kind: 'adjust', account: row.account })}>Sesuaikan saldo</Button>}
+                    <Button variant="quiet" disabled={blocked} onClick={() => open({ kind: 'account', account: { expectedVersion: version, row } })}>Kelola</Button>
+                    {row.status === 'active' && <Button variant="quiet" disabled={blocked} onClick={() => open({ kind: 'adjust', account: row.account })}>Sesuaikan saldo</Button>}
                   </div>
                 </div>
                 <strong>{byAccount.has(row.account.id) ? money(byAccount.get(row.account.id)!) : '—'}</strong>
@@ -208,24 +229,25 @@ function App() {
           </>}
           {screen === 'pengaturan' && <>
             <ScreenHead title="Pengaturan" subtitle="Rekening, rekonsiliasi, dan pemulihan data contoh." />
+            {connection?.notice && connection.settings}
             <Panel><PanelHead title="Rekening" action={<Button onClick={() => select('rekening')}>Kelola rekening</Button>} />
               <p className="v-note">{accounts.filter(row => row.status === 'active').length} rekening aktif</p></Panel>
             <Panel><PanelHead title="Status penyimpanan" />
               <dl className="v-facts">
-                <div><dt>Mode</dt><dd>Mock lokal · memori tab</dd></div>
+                <div><dt>Mode</dt><dd>{connection ? 'Google Sheets · layout 3' : 'Mock lokal · memori tab'}</dd></div>
                 <div><dt>Versi ledger</dt><dd><span data-testid="v050-version">{version}</span> / {mockVersionLimit - 1}</dd></div>
                 <div><dt>Selisih rekonsiliasi</dt><dd>{balances ? money(balances.reconciliation.difference) : 'Belum terkonfirmasi'}</dd></div>
                 <div><dt>Saldo awal</dt><dd>{dateText(state.native.baseline.date, true)}</dd></div>
               </dl>
-              <p className="v-note">Perubahan hilang saat halaman dimuat ulang. Jangan masukkan data pribadi atau finansial sungguhan.</p>
+              <p className="v-note">{!connection && 'Perubahan hilang saat halaman dimuat ulang. '}Jangan masukkan data pribadi atau finansial sungguhan.</p>
             </Panel>
-            <Panel><PanelHead title="Pemulihan" />
+            {connection ? !connection.notice && connection.settings : <Panel><PanelHead title="Pemulihan" />
               <div className="v-actions">
                 <Button disabled={busy} onClick={async () => {
                   if (writing.current) return;
                   writing.current = true; setBusy(true); setFault('');
                   try {
-                    setState(await notebook.recover(notebook.export()));
+                    setState(await notebook!.recover(notebook!.export()));
                     setToast('Buka ulang mock berhasil. Versi dan rekonsiliasi terverifikasi.');
                   } catch (error) { setFault(error instanceof Error ? error.message : 'Pemulihan gagal.'); }
                   finally { writing.current = false; setBusy(false); }
@@ -233,7 +255,7 @@ function App() {
                 <Button disabled={busy} onClick={() => open({ kind: 'reset' })}>Reset data contoh</Button>
               </div>
               {fault && <Feedback tone="error">{fault}</Feedback>}
-            </Panel>
+            </Panel>}
             <Panel><PanelHead title="Panduan singkat" />
               <div className="v-guide">
                 <details><summary>Bagaimana mencatat transaksi?</summary><p>Pilih Catat, lalu pilih jenis transaksi, nominal contoh, dan rekening. Untuk mengubah transaksi, buka Riwayat dan pilih Koreksi atau Batalkan. Riwayat memperlihatkan alasan perubahan.</p></details>
@@ -300,7 +322,7 @@ function App() {
           <Button variant="primary" type="submit">Terapkan filter</Button>
         </form>
       </Dialog>}
-      {editor?.kind === 'reset' && <Dialog title="Reset data contoh?" onClose={close}>
+      {!connection && editor?.kind === 'reset' && <Dialog title="Reset data contoh?" onClose={close}>
         <p className="v-note">Perubahan dalam tab ini akan hilang dan data contoh awal akan muncul kembali.</p>
         <div className="v-actions">
           <Button onClick={close}>Kembali</Button>
@@ -312,10 +334,4 @@ function App() {
       </Dialog>}
     </div>
   </MockContext.Provider>;
-}
-
-const root = document.getElementById('root')!;
-if (import.meta.env.DEV && import.meta.env.MODE === 'connected-alpha' &&
-  location.origin === 'http://127.0.0.1:5179' && location.pathname === '/v050.html' && ConnectedContext) {
-  createRoot(root).render(<App />);
 }

@@ -91,8 +91,8 @@ export function Feed({ rows, actions }: { rows: ReturnType<typeof activity>; act
   })}</ul>;
 }
 
-export function Overview({ state, controller, onEntry, select }: {
-  state: Workspace; controller: PreviewController; onEntry: () => void; select: (screen: string) => void;
+export function Overview({ state, controller, onEntry, select, blocked }: {
+  state: Workspace; controller: PreviewController; onEntry: () => void; select: (screen: string) => void; blocked?: boolean;
 }) {
   const { cycle, actual, plan } = planningFacts(state);
   const ledger = controller.projection;
@@ -105,7 +105,7 @@ export function Overview({ state, controller, onEntry, select }: {
 
   return <>
     <ScreenHead title="Ringkasan" subtitle={dateText(state.native.today, true)} actions={
-      <Button variant="primary" onClick={onEntry}><Icon name="add-circle-bold-duotone" />Catat transaksi</Button>} />
+      <Button variant="primary" onClick={onEntry} disabled={blocked}><Icon name="add-circle-bold-duotone" />Catat transaksi</Button>} />
     <div className="v-overview-top">
       <section className="v-hero" aria-label="Saldo kas">
         <div className="v-hero-heading"><Icon name="wallet-broken" /><span>Total kas tercatat</span></div>

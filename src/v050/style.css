@@ -258,3 +258,15 @@
 }
 
 .v-slot-value { text-align: right; flex: none; }
+
+.v-connect-shell { display: block; }
+.v-connect-shell .v-content { max-width: 43rem; }
+.v-connect-shell .v-topbar { justify-content: space-between; }
+.v-connected-panel { display: grid; gap: .8rem; }
+.v-connected-select { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; }
+.v-connected-select .field { flex: 1 1 12rem; }
+.v-file { display: grid; gap: .4rem; font-size: .86rem; color: var(--muted); }
+.v-file input { max-width: 100%; }
+.v-test-list { padding-inline-start: 1.5rem; margin-block: .6rem 0; }
+.v-test-list li { padding-block: .25rem; }
+.v-status-link { color: inherit; text-decoration: underline; background: transparent; border: 0; cursor: pointer; }

@@ -1,5 +1,7 @@
 # GT2 v0.5.0 · Anggaran, cicilan dan persiapan Sheets
 
+Dokumen ini merekam paket PR #38 yang sudah disetujui untuk dummy. [Implementasi Connected dan langkah uji terbaru](GT2_V050_CONNECTED_DUMMY.md)
+
 Basis `78286a6`. PR #37 sudah menyatu ke main dengan ruang lingkup pratinjau lokal sintetis. Buka `http://127.0.0.1:5179/v050.html` setelah menjalankan `npm ci` dan `npm run dev:v050` dengan Node 24.
 
 | Tampilan | Bukti browser |
