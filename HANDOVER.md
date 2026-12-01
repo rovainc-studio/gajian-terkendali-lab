@@ -126,3 +126,7 @@ Basis `7b9516f`. Layout 2 menyimpan genesa dan satu intent per mutasi. Harness l
 ## GT2 Private Alpha Connected
 
 Basis `2406387`. Harness dummy opt-in di origin M1 localhost dengan transport layout 2 dan CAS checkpoint IndexedDB. Uji Sheets aktual memerlukan pop-up akun uji pemilik. [Satu urutan uji owner dan hasil lokal](docs/PRIVATE_ALPHA_CONNECTED.md)
+
+## GT2 Connected Native UI
+
+Basis `d65634c`. UI Native memakai preset sintetis dengan commit layout 2 dan pembacaan terverifikasi. Diagnostik menjalankan satu rangkaian dummy terpisah. Verifikasi Sheets aktual memerlukan alur owner dengan akun uji M1. [Runbook dan hasil](docs/PRIVATE_ALPHA_CONNECTED.md)

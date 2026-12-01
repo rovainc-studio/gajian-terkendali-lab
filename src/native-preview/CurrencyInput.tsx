@@ -62,6 +62,7 @@ export function CurrencyInput({ value, signed = false, onValueChange, ...props }
 
   function paste(event: ClipboardEvent<HTMLInputElement>) {
     event.preventDefault();
+    if (import.meta.env.MODE === 'connected-alpha' && props.readOnly) return;
     const input = event.currentTarget;
     const start = input.selectionStart ?? display.length;
     const end = input.selectionEnd ?? start;

@@ -5,6 +5,8 @@ import { budgetGroups, canArchive, categoryColors, categoryIcons } from './categ
 import type { Category, CategoryKind, CategoryStyle } from './categories';
 import type { CategoryCommand, PreviewController, PreviewIssue } from './controller';
 import { issueMessage, transactionTypes } from './presentation';
+import { useConnected } from './alpha/connected/control';
+import { categoryNames } from './alpha/connected/presets';
 
 export function CategoryBadge({ category }: { category: CategoryStyle }) {
   return <span className={'type-chip category-' + category.color}>
@@ -21,6 +23,7 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  const connected = import.meta.env.MODE === 'connected-alpha' ? useConnected() : undefined;
   const { category, expectedVersion } = editor;
   const [kind, setKind] = useState<CategoryKind>(category?.kind === 'income' ? 'income' : 'expense');
   const [style, setStyle] = useState<CategoryStyle>(category ?? { name: '', icon: 'list', color: 'neutral', budgetGroup: '' });
@@ -33,6 +36,13 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
   }
 
   function save(command: CategoryCommand, message: string) {
+    if (import.meta.env.MODE === 'connected-alpha' && connected) {
+      const prepared = command.action === 'edit' || command.action === 'create'
+        ? { ...command, style: { name: style.name, icon: style.icon, color: style.color, budgetGroup: '' as const } }
+        : command;
+      void connected.commit<unknown, PreviewIssue>(working => working.manageCategory(prepared), () => onSaved(message), setError);
+      return;
+    }
     const result = controller.manageCategory(command);
     if (result.ok) onSaved(message);
     else setError(result.error);
@@ -50,7 +60,11 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
     {notice}
     <form className="entry-form" noValidate onSubmit={submit}>
       {fixed ? <p><CategoryBadge category={category} /> · {transactionTypes[category.kind]}</p>
-        : <Input label="Nama kategori" name="category-name" maxLength={60} autoComplete="off" value={style.name}
+        : import.meta.env.MODE === 'connected-alpha' && connected ? <Select label="Nama kategori contoh" name="category-name"
+          value={categoryNames.some(name => name === style.name) ? style.name : ''} onChange={event => change('name', event.target.value)}>
+          <option value="">Pilih nama contoh</option>
+          {categoryNames.map(name => <option key={name}>{name}</option>)}
+        </Select> : <Input label="Nama kategori" name="category-name" maxLength={60} autoComplete="off" value={style.name}
           error={error?.field === 'categoryName' ? issueMessage(error) : undefined}
           onChange={event => change('name', event.target.value)} />}
       {!category && <Select label="Jenis kategori" value={kind} onChange={event => {
@@ -70,7 +84,7 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
           {Object.entries(categoryColors).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </Select>
       </div>}
-      {kind === 'expense' && <Select label="Kelompok anggaran" value={style.budgetGroup}
+      {(import.meta.env.MODE === 'connected-alpha' && connected ? false : kind === 'expense') && <Select label="Kelompok anggaran" value={style.budgetGroup}
         onChange={event => change('budgetGroup', event.target.value as CategoryStyle['budgetGroup'])}>
         <option value="">Belum dipetakan</option>
         {Object.entries(budgetGroups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -78,7 +92,7 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
       {error && error.field !== 'categoryName' && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
       <div className="modal-actions">
         <Button onClick={onClose}>Tutup</Button>
-        {(!fixed || kind === 'expense') && <Button variant="primary" type="submit">Simpan kategori</Button>}
+        {(!fixed || (import.meta.env.MODE === 'connected-alpha' && connected ? false : kind === 'expense')) && <Button variant="primary" type="submit">Simpan kategori</Button>}
       </div>
     </form>
     {category && canArchive(category) && <div className="entry-form">

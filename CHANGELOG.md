@@ -1,5 +1,9 @@
 # Changelog
 
+## Private Alpha · Connected Native UI
+
+Alur Native untuk setup, rekening, transaksi, kategori, riwayat dan koreksi memakai preset dummy yang tersambung ke layout 2. Diagnostik diringkas menjadi satu rangkaian. [Runbook](docs/PRIVATE_ALPHA_CONNECTED.md)
+
 ## Private Alpha · Connected dummy
 
 Harness localhost dengan OAuth M1, commit dan readback layout 2, checkpoint lintas tab, pengujian konflik dan recovery pada file dummy baru. [Runbook dan bukti](docs/PRIVATE_ALPHA_CONNECTED.md)

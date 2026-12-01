@@ -105,7 +105,29 @@ function readTransactionDetails(
   return success({ category, feeCategory, note });
 }
 
+export let hydrateConnectedPreview: (
+  source: PreviewSnapshot, datasetId: string, clock: () => Date, setup?: PreviewController['setup'],
+) => PreviewController;
+
 export class PreviewController {
+  static {
+    if (import.meta.env.MODE === 'connected-alpha' || import.meta.env.MODE === 'test') {
+      hydrateConnectedPreview = (source, datasetId, clock, setup) => {
+        const controller = new PreviewController(clock);
+        controller.datasetId = datasetId;
+        controller.source = structuredClone(source);
+        controller.revisions = [];
+        controller.ids = new Set([...source.events.map(event => event.id), ...source.transactionDetails.keys(),
+          ...source.audit.map(entry => entry.operationId)]);
+        if (source.baseline.status === 'confirmed') controller.ids.add(source.baseline.confirmation.operationId);
+        controller.setupAccounts = structuredClone(setup?.accounts ?? source.accounts);
+        controller.setupDate = setup?.date ?? source.baseline.date;
+        controller.openings = { ...setup?.openings };
+        return controller;
+      };
+    }
+  }
+
   private datasetId: string = crypto.randomUUID();
   private revisions: Revision[];
   private ids = new Set<string>();
