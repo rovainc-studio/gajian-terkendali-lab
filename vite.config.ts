@@ -25,6 +25,11 @@ export default defineConfig(({ command, mode, isPreview }) => {
           } catch {
             return next();
           }
+          if (path === '/v050.html') {
+            response.statusCode = 404;
+            response.end('Pratinjau v0.5.0 tidak aktif.');
+            return;
+          }
           if (path === '/connected-alpha.html') {
             if (!connected || request.headers.host !== 'localhost:5173') {
               response.statusCode = 404;

@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 v0.5.0 · Pratinjau lokal
+
+Shell Native untuk alur Catat, Riwayat, rekening dan Pengaturan. Siklus gajian, rencana pengeluaran serta tabungan, registrasi dan pembayaran cicilan, dan pemulihan memakai mock sintetis dalam memori. [Tampilan dan bukti review](docs/GT2_V050_REVIEW.md)
+
 ## Private Alpha · Connected Online
 
 Build dummy HTTPS tersendiri, CSP untuk GIS, paket Direct Upload yang dapat direproduksi, dan runbook Access serta rollback. [Panduan](docs/PRIVATE_ALPHA_CONNECTED_ONLINE.md)
