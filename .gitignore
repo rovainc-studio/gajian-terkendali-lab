@@ -82,6 +82,7 @@ out
 .nuxt
 dist
 dist-sandbox
+dist-alpha
 .output
 
 # NitroJS

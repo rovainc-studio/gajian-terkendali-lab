@@ -1,5 +1,9 @@
 # Changelog
 
+## Private Alpha · Connected Online
+
+Build dummy HTTPS tersendiri, CSP untuk GIS, paket Direct Upload yang dapat direproduksi, dan runbook Access serta rollback. [Panduan](docs/PRIVATE_ALPHA_CONNECTED_ONLINE.md)
+
 ## Private Alpha · Connected Native UI
 
 Alur Native untuk setup, rekening, transaksi, kategori, riwayat dan koreksi memakai preset dummy yang tersambung ke layout 2. Diagnostik diringkas menjadi satu rangkaian. [Runbook](docs/PRIVATE_ALPHA_CONNECTED.md)

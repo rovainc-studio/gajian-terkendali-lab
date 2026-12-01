@@ -130,3 +130,7 @@ Basis `2406387`. Harness dummy opt-in di origin M1 localhost dengan transport la
 ## GT2 Connected Native UI
 
 Basis `d65634c`. UI Native memakai preset sintetis dengan commit layout 2 dan pembacaan terverifikasi. Diagnostik menjalankan satu rangkaian dummy terpisah. Verifikasi Sheets aktual memerlukan alur owner dengan akun uji M1. [Runbook dan hasil](docs/PRIVATE_ALPHA_CONNECTED.md)
+
+## GT2 Private Alpha Connected Online
+
+Basis `92ca969`. Build `dist-alpha` dan ZIP terpisah untuk review. Persiapan mencakup usulan Access pada apex serta alias, origin M1 yang pasti dan rollback. Proyek dan runtime hosted menunggu persetujuan owner. [Build, bukti dan panduan](docs/PRIVATE_ALPHA_CONNECTED_ONLINE.md)
