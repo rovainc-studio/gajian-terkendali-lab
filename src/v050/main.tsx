@@ -13,8 +13,9 @@ import type { CategoryStyle } from '../native-preview/categories';
 import type { PreviewIssue, ReviewedTransaction, TransactionCommand } from '../native-preview/controller';
 import { accountTypes, issueMessage, money } from '../native-preview/presentation';
 import { Debts } from './debts';
-import { controllerFor, MockNotebook, mockVersionLimit, packNative } from './notebook';
+import { controllerFor, MockNotebook, mockVersionLimit } from './notebook';
 import type { Action } from './notebook';
+import { captureNative } from './native-intent';
 import { Planning } from './planning';
 import { activity, dateText, Feed, Overview, Panel, PanelHead, ScreenHead } from './views';
 
@@ -104,7 +105,7 @@ function App() {
       const candidate = controllerFor(state.native);
       const result = mutate(candidate);
       if (!result.ok) { onIssue(result.error); return; }
-      if (await write({ kind: 'native', snapshot: packNative(candidate.snapshot) })) onSaved(result.value);
+      if (await write({ kind: 'native', command: captureNative(candidate) })) onSaved(result.value);
     },
   };
 

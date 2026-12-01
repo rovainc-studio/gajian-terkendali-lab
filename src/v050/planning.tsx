@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { basisFor, budgetNeedsReview, budgetPresets, preceding } from '../../engineering/m3_1-native/payday-plan';
+import { allocate, basisFor, budgetTotals, budgetNeedsReview, budgetPresets, preceding } from '../../engineering/m3_1-native/payday-plan';
 import type { BudgetPreset, BudgetShares } from '../../engineering/m3_1-native/payday-plan';
 import { Button, Dialog, Feedback, Icon, Select } from '../m2/ui';
-import { CurrencyInput } from '../native-preview/CurrencyInput';
 import { money } from '../native-preview/presentation';
 import { planningFacts } from './notebook';
 import type { Action, Workspace } from './notebook';
@@ -19,6 +18,7 @@ export function Planning({ state, write, busy, fault }: Props) {
   const [day, setDay] = useState('25');
   const [estimate, setEstimate] = useState('');
   const [extra, setExtra] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [preset, setPreset] = useState<BudgetPreset | 'manual'>('60/25/15');
   const [shares, setShares] = useState<BudgetShares>(['3600000', '1400000', '900000']);
   const current = planningFacts(state);
@@ -27,6 +27,9 @@ export function Planning({ state, write, busy, fault }: Props) {
   const { cycle, actual, plan } = period ? planningFacts(state, period) : current;
   const isCurrent = cycle.start === current.cycle.start;
   const proposal = basisFor(current.actual, state.estimate, extra);
+  const draftTotals = proposal.total ? budgetTotals(proposal.total,
+    preset === 'manual' ? shares : allocate(proposal.total, preset)) : undefined;
+  const savedTotals = plan?.basis.total ? budgetTotals(plan.basis.total, plan.shares) : undefined;
   const needsReview = isCurrent && plan && budgetNeedsReview(plan, basisFor(actual, state.estimate, plan.includeExtra));
   const rule = state.payday.filter(item => item.from <= state.native.today).at(-1);
   const future = state.payday.find(item => item.from > state.native.today);
@@ -53,10 +56,12 @@ export function Planning({ state, write, busy, fault }: Props) {
       <PanelHead title="Anggaran siklus" action={isCurrent && <Button variant="primary" onClick={() => {
         setExtra(plan?.includeExtra ?? false); setPreset(plan?.preset ?? '60/25/15');
         if (plan) setShares(plan.shares);
+        setAcknowledged(false);
         setEditor('budget');
       }}>{plan ? 'Ubah rencana' : 'Susun rencana'}</Button>} />
       {plan ? <p className="v-note">{sourceLabel[plan.basis.origin]} · {money(plan.basis.total ?? '0')} · {plan.preset === 'manual' ? 'Manual' : plan.preset}
         {plan.includeExtra ? ' · termasuk tambahan' : ''}</p> : <p className="v-note">Belum ada rencana tersimpan untuk siklus ini.</p>}
+      {savedTotals && <PlanTotals totals={savedTotals} />}
       {needsReview && <Feedback tone="validation">Basis berubah. Tinjau dan konfirmasi ulang agar alokasi ikut berubah.</Feedback>}
       {actual && BigInt(actual.unknown) > 0n && <Feedback tone="pending">Realisasi sebagian. Debit yang belum terbagi tercantum di rincian arus kas.</Feedback>}
       {!actual && <Feedback tone="pending">Realisasi belum tersedia karena cakupan ledger belum lengkap.</Feedback>}
@@ -96,24 +101,42 @@ export function Planning({ state, write, busy, fault }: Props) {
       </form>
     </Dialog>}
     {editor === 'budget' && <Dialog drawer title="Rencana anggaran" onClose={() => setEditor(undefined)} busy={busy}>
-      <form className="entry-form" onSubmit={event => { event.preventDefault(); void save({ kind: 'budget', preset, includeExtra: extra, shares }); }}>
+      <form className="entry-form" onSubmit={event => { event.preventDefault(); if (draftTotals?.deficit && !acknowledged) return;
+        void save({ kind: 'budget', preset, includeExtra: extra, ...(preset === 'manual' ? { shares } : {}),
+          ...(draftTotals?.deficit && acknowledged ? { overageAcknowledged: true } : {}) }); }}>
         <div className="v-inline"><Icon name="info-circle-bold-duotone" />
           <div><strong>{proposal.total ? money(proposal.total) : 'Belum tersedia'}</strong><small>{sourceLabel[proposal.origin]}</small></div>
         </div>
-        <label className="v-check"><input type="checkbox" checked={extra} onChange={event => setExtra(event.target.checked)} /> Sertakan pemasukan tambahan</label>
-        <Select label="Pembagian" value={preset} onChange={event => setPreset(event.target.value as typeof preset)}>
+        <label className="v-check"><input type="checkbox" checked={extra} onChange={event => { setExtra(event.target.checked); setAcknowledged(false); }} /> Sertakan pemasukan tambahan</label>
+        <Select label="Pembagian" value={preset} onChange={event => { setPreset(event.target.value as typeof preset); setAcknowledged(false); }}>
           {Object.keys(budgetPresets).map(value => <option key={value}>{value}</option>)}<option value="manual">Manual (contoh)</option>
         </Select>
-        {preset === 'manual' && labels.map((label, index) => <div className="v-manual" key={label}>
-          <Select label={'Pilihan ' + label} value={shares[index]} onChange={event =>
-            setShares(shares.map((value, position) => position === index ? event.target.value : value) as unknown as BudgetShares)}>
+        {preset === 'manual' && labels.map((label, index) => (
+          <Select key={label} label={'Pilihan ' + label} value={shares[index]} onChange={event => {
+            const next: [string, string, string] = [...shares];
+            next[index] = event.target.value;
+            setShares(next);
+            setAcknowledged(false);
+          }}>
             {[...new Set([shares[index], '0', '900000', '1400000', '3600000'])].map(value => <option key={value} value={value}>{money(value)}</option>)}
           </Select>
-          <CurrencyInput label={label + ' (Rp)'} value={shares[index]} onValueChange={() => undefined} readOnly />
-        </div>)}
+        ))}
+        {draftTotals && <PlanTotals totals={draftTotals} />}
+        {draftTotals?.deficit && <>
+          <Feedback tone="validation">Alokasi melebihi basis. Konfirmasi ini berlaku untuk rencana contoh dan tidak mengubah kas.</Feedback>
+          <label className="v-check"><input type="checkbox" checked={acknowledged}
+            onChange={event => setAcknowledged(event.target.checked)} /> Saya memahami defisit rencana ini</label>
+        </>}
         {fault && <Feedback tone="error">{fault}</Feedback>}
-        <Button variant="primary" type="submit" disabled={busy || !proposal.total}>Konfirmasi rencana</Button>
+        <Button variant="primary" type="submit" disabled={busy || !proposal.total || Boolean(draftTotals?.deficit && !acknowledged)}>Konfirmasi rencana</Button>
       </form>
     </Dialog>}
   </>;
+}
+
+function PlanTotals({ totals }: { totals: ReturnType<typeof budgetTotals> }) {
+  return <dl className="v-facts" aria-live="polite">
+    <div><dt>Total dialokasikan</dt><dd>{money(totals.allocated)}</dd></div>
+    <div><dt>{totals.deficit ? 'Defisit rencana' : 'Sisa basis'}</dt><dd>{money(totals.deficit ?? totals.remaining!)}</dd></div>
+  </dl>;
 }
