@@ -10,3 +10,5 @@ Infrastructure setup: [INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md). Engineering h
 POC M1 dan checklist uji dua akun ada di [panduan M1](docs/M1_POC.md). [Hasil verifikasi](docs/M1_VERIFIKASI.md) mencatat pengujian lokal dan uji live yang masih terbuka.
 
 Jalankan `npm ci` lalu `npm run dev` untuk membuka ruang demo. Diagnostik M1 tersedia melalui menu dan URL `/?diagnostik=m1`. [Panduan M2](docs/USER_GUIDE.md) · [Verifikasi v0.2.2](docs/V0_2_2_VERIFIKASI.md) · [Screenshot v0.2.1](docs/M2_9_VERIFIKASI.md#screenshot-dan-qc)
+
+Pratinjau sintetis GT2 v0.5.0 berjalan terpisah dengan `npm run dev:v050`. [Tampilan dan panduan review](docs/GT2_V050_REVIEW.md)

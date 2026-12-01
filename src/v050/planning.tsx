@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { basisFor, budgetNeedsReview, budgetPresets, preceding } from '../../engineering/m3_1-native/payday-plan';
+import type { BudgetPreset, BudgetShares } from '../../engineering/m3_1-native/payday-plan';
+import { Button, Dialog, Feedback, Icon, Select } from '../m2/ui';
+import { CurrencyInput } from '../native-preview/CurrencyInput';
+import { money } from '../native-preview/presentation';
+import { planningFacts } from './notebook';
+import type { Action, Workspace } from './notebook';
+import { cycleText, dateText, Panel, PanelHead, Progress, ScreenHead } from './views';
+
+export type Write = (action: Action) => Promise<boolean>;
+type Props = { state: Workspace; write: Write; busy: boolean; fault: string };
+const labels = ['Kebutuhan & cicilan', 'Keinginan', 'Tabungan'] as const;
+const sourceLabel = { salary: 'Gaji tercatat', estimate: 'Estimasi gaji', missing: 'Basis belum tersedia' };
+
+export function Planning({ state, write, busy, fault }: Props) {
+  const [period, setPeriod] = useState('');
+  const [editor, setEditor] = useState<'cycle' | 'budget'>();
+  const [day, setDay] = useState('25');
+  const [estimate, setEstimate] = useState('');
+  const [extra, setExtra] = useState(false);
+  const [preset, setPreset] = useState<BudgetPreset | 'manual'>('60/25/15');
+  const [shares, setShares] = useState<BudgetShares>(['3600000', '1400000', '900000']);
+  const current = planningFacts(state);
+  const periods = [current.cycle];
+  for (let previous = preceding(periods[0], state.payday); previous; previous = preceding(previous, state.payday)) periods.push(previous);
+  const { cycle, actual, plan } = period ? planningFacts(state, period) : current;
+  const isCurrent = cycle.start === current.cycle.start;
+  const proposal = basisFor(current.actual, state.estimate, extra);
+  const needsReview = isCurrent && plan && budgetNeedsReview(plan, basisFor(actual, state.estimate, plan.includeExtra));
+  const rule = state.payday.filter(item => item.from <= state.native.today).at(-1);
+  const future = state.payday.find(item => item.from > state.native.today);
+  const actualShares = actual ? [(BigInt(actual.needs) + BigInt(actual.installments)).toString(), actual.wants, actual.savings] : null;
+  async function save(action: Action) { if (await write(action)) setEditor(undefined); }
+
+  return <>
+    <ScreenHead title="Rencana" subtitle="Atur uang untuk satu siklus gajian." actions={
+      <Button onClick={() => {
+        setDay(String(future?.day ?? rule?.day ?? 25));
+        setEstimate(state.estimate ?? '');
+        setEditor('cycle');
+      }}>Atur siklus</Button>} />
+    <Panel className="v-period">
+      <div><span className="v-kicker">SIKLUS GAJIAN</span><h2>{cycleText(cycle)}</h2>
+        <p>{future ? 'Hari ' + future.day + ' berlaku mulai ' + dateText(future.from, true) :
+          'Hari ' + rule?.day + ' · tanggal menyesuaikan akhir bulan'}</p></div>
+      <Select label="Periode" value={period} onChange={event => setPeriod(event.target.value)}>
+        <option value="">Siklus berjalan</option>
+        {periods.slice(1).map(item => <option key={item.start} value={item.start}>{cycleText(item)}</option>)}
+      </Select>
+    </Panel>
+    <Panel>
+      <PanelHead title="Anggaran siklus" action={isCurrent && <Button variant="primary" onClick={() => {
+        setExtra(plan?.includeExtra ?? false); setPreset(plan?.preset ?? '60/25/15');
+        if (plan) setShares(plan.shares);
+        setEditor('budget');
+      }}>{plan ? 'Ubah rencana' : 'Susun rencana'}</Button>} />
+      {plan ? <p className="v-note">{sourceLabel[plan.basis.origin]} · {money(plan.basis.total ?? '0')} · {plan.preset === 'manual' ? 'Manual' : plan.preset}
+        {plan.includeExtra ? ' · termasuk tambahan' : ''}</p> : <p className="v-note">Belum ada rencana tersimpan untuk siklus ini.</p>}
+      {needsReview && <Feedback tone="validation">Basis berubah. Tinjau dan konfirmasi ulang agar alokasi ikut berubah.</Feedback>}
+      {actual && BigInt(actual.unknown) > 0n && <Feedback tone="pending">Realisasi sebagian. Debit yang belum terbagi tercantum di rincian arus kas.</Feedback>}
+      {!actual && <Feedback tone="pending">Realisasi belum tersedia karena cakupan ledger belum lengkap.</Feedback>}
+      <div className="v-budget-grid">
+        {labels.map((label, index) => <article className="v-budget-tile" key={label}>
+          <h3>{label}</h3>
+          <strong>{actualShares ? money(actualShares[index], index === 2) : '—'}</strong>
+          <p>{plan ? 'dari ' + money(plan.shares[index]) : 'Realisasi'}</p>
+          {plan && actualShares && <Progress actual={actualShares[index]} target={plan.shares[index]} title={'Realisasi ' + label} />}
+          {index === 0 && actual && <small>Termasuk cicilan {money(actual.installments)}</small>}
+        </article>)}
+      </div>
+    </Panel>
+    <Panel>
+      <PanelHead title="Rincian arus kas" />
+      <dl className="v-facts">
+        <div><dt>Gaji tercatat</dt><dd>{actual ? money(actual.salary) : '—'}</dd></div>
+        <div><dt>Pemasukan tambahan</dt><dd>{actual ? money(actual.extra) : '—'}</dd></div>
+        <div><dt>Belum dipetakan ke anggaran</dt><dd>{actual ? money(actual.unmapped) : '—'}</dd></div>
+        <div><dt>Arus keluar belum terklasifikasi</dt><dd>{actual ? money(actual.unknown) : '—'}</dd></div>
+        <div><dt>Pokok dibayar</dt><dd>{actual ? money(actual.principal) : '—'}</dd></div>
+        <div><dt>Pencairan pinjaman</dt><dd>{actual ? money(actual.financing) : '—'}</dd></div>
+        <div><dt>Penyesuaian saldo</dt><dd>{actual ? money(actual.adjustment, true) : '—'}</dd></div>
+      </dl>
+    </Panel>
+    {editor === 'cycle' && <Dialog drawer title="Atur siklus gajian" onClose={() => setEditor(undefined)} busy={busy}>
+      <form className="entry-form" onSubmit={event => { event.preventDefault(); void save({ kind: 'cycle', day: Number(day), estimate: estimate || null }); }}>
+        <Select label="Hari gajian" value={day} onChange={event => setDay(event.target.value)}>
+          {Array.from({ length: 31 }, (_, i) => <option key={i}>{i + 1}</option>)}
+        </Select>
+        <Select label="Estimasi gaji contoh" value={estimate} onChange={event => setEstimate(event.target.value)}>
+          <option value="">Tanpa estimasi</option>{['5000000', '5800000', '7000000'].map(value => <option key={value} value={value}>{money(value)}</option>)}
+        </Select>
+        <p className="v-note">Jika tanggal jatuh setelah akhir bulan, siklus dimulai pada hari terakhir bulan itu. Perubahan berlaku setelah siklus berjalan berakhir.</p>
+        {fault && <Feedback tone="error">{fault}</Feedback>}
+        <Button variant="primary" type="submit" disabled={busy}>Simpan pengaturan</Button>
+      </form>
+    </Dialog>}
+    {editor === 'budget' && <Dialog drawer title="Rencana anggaran" onClose={() => setEditor(undefined)} busy={busy}>
+      <form className="entry-form" onSubmit={event => { event.preventDefault(); void save({ kind: 'budget', preset, includeExtra: extra, shares }); }}>
+        <div className="v-inline"><Icon name="info-circle-bold-duotone" />
+          <div><strong>{proposal.total ? money(proposal.total) : 'Belum tersedia'}</strong><small>{sourceLabel[proposal.origin]}</small></div>
+        </div>
+        <label className="v-check"><input type="checkbox" checked={extra} onChange={event => setExtra(event.target.checked)} /> Sertakan pemasukan tambahan</label>
+        <Select label="Pembagian" value={preset} onChange={event => setPreset(event.target.value as typeof preset)}>
+          {Object.keys(budgetPresets).map(value => <option key={value}>{value}</option>)}<option value="manual">Manual (contoh)</option>
+        </Select>
+        {preset === 'manual' && labels.map((label, index) => <div className="v-manual" key={label}>
+          <Select label={'Pilihan ' + label} value={shares[index]} onChange={event =>
+            setShares(shares.map((value, position) => position === index ? event.target.value : value) as unknown as BudgetShares)}>
+            {[...new Set([shares[index], '0', '900000', '1400000', '3600000'])].map(value => <option key={value} value={value}>{money(value)}</option>)}
+          </Select>
+          <CurrencyInput label={label + ' (Rp)'} value={shares[index]} onValueChange={() => undefined} readOnly />
+        </div>)}
+        {fault && <Feedback tone="error">{fault}</Feedback>}
+        <Button variant="primary" type="submit" disabled={busy || !proposal.total}>Konfirmasi rencana</Button>
+      </form>
+    </Dialog>}
+  </>;
+}

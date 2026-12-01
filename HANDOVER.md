@@ -1,4 +1,4 @@
-# Handover — 29 November 2026
+# Handover — 1 Desember 2026
 
 ## Keputusan pemilik
 
@@ -134,3 +134,11 @@ Basis `d65634c`. UI Native memakai preset sintetis dengan commit layout 2 dan pe
 ## GT2 Private Alpha Connected Online
 
 Basis `92ca969`. Build `dist-alpha` dan ZIP terpisah untuk review. Persiapan mencakup usulan Access pada apex serta alias, origin M1 yang pasti dan rollback. Proyek dan runtime hosted menunggu persetujuan owner. [Build, bukti dan panduan](docs/PRIVATE_ALPHA_CONNECTED_ONLINE.md)
+
+### Status hosted per 1 Desember 2026
+
+Pemilik melaporkan Connected Alpha protected online dan diagnostik dummy 5/5. Pemeriksaan Access serta hash dan header aktual, isolasi akun, konflik dua perangkat fisik, Safari dan kategori custom masih terbuka. [Laporan pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/35#issuecomment-7313538318)
+
+## GT2 v0.5.0 — Review UI dan K06–K07
+
+Basis `5846101`. Jalankan `npm run dev:v050` pada loopback untuk review Ringkasan, Catat, Riwayat, Rencana, Utang, Rekening dan Pengaturan. Status kas bersumber dari Native Finance Engine. Perubahan dan pemulihan tab memakai log mock sintetis, dengan versi dan hash head dalam memori. Ketiga build lama identik terhadap basis. Aturan anggaran/rasio akhir dan perubahan schema layout Connected tetap menunggu review. Hentikan proses lokal untuk rollback. [Screenshot, hasil uji dan amendemen](docs/GT2_V050_REVIEW.md)
