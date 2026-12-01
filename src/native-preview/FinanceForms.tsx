@@ -3,12 +3,14 @@ import type { FormEvent, ReactNode } from 'react';
 import { CurrencyInput } from './CurrencyInput';
 import { Button, Dialog, Feedback, Input, Select } from '../m2/ui';
 import type { Account } from '../../engineering/m3_1-native/account-registry';
-import type { BalancePreview, OperationAuditEntry } from '../../engineering/m3_1-native/adjustment-engine';
+import type { BalancePreview, FinanceOperationResult, OperationAuditEntry } from '../../engineering/m3_1-native/adjustment-engine';
 import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
 import { MAX_NOTE_LENGTH } from './controller';
 import { defaultCategory } from './categories';
 import type { PreviewIssue, PreviewController, ReviewedAdjustment, ReviewedTransaction, TransactionCommand, TransactionDraft, TransactionKind } from './controller';
 import { issueMessage, money, transactionTypes } from './presentation';
+import { AmountPresets, useConnected } from './alpha/connected/control';
+import { adjustmentReason, amounts, cancelReason, correctReason, fees, fixtureDay, observations, postNote } from './alpha/connected/presets';
 
 type FormProps = { controller: PreviewController; onClose: () => void; notice?: ReactNode };
 type EntryProps = FormProps & { onSaved: () => void } & (
@@ -17,8 +19,11 @@ type EntryProps = FormProps & { onSaved: () => void } & (
 );
 
 export function TransactionForm({ controller, command, revision, onClose, onSaved, notice }: EntryProps) {
-  const [draft, setDraft] = useState(revision ? revision.draft : command.draft);
-  const [reason, setReason] = useState('');
+  const connected = import.meta.env.MODE === 'connected-alpha' ? useConnected() : undefined;
+  const [draft, setDraft] = useState(import.meta.env.MODE === 'connected-alpha' && connected
+    ? { ...(revision ? revision.draft : command.draft), date: fixtureDay, amount: '', fee: '0', note: postNote }
+    : revision ? revision.draft : command.draft);
+  const [reason, setReason] = useState(import.meta.env.MODE === 'connected-alpha' && connected ? correctReason : '');
   const [error, setError] = useState<PreviewIssue>();
   const saving = useRef(false);
   const { today, baseline, categories } = controller.snapshot;
@@ -33,6 +38,10 @@ export function TransactionForm({ controller, command, revision, onClose, onSave
   function change<K extends keyof TransactionDraft>(field: K, value: TransactionDraft[K]) {
     const next = { ...draft, [field]: value };
     if (field === 'kind' && next.kind !== draft.kind) next.categoryId = defaultCategory(next.kind);
+    if (import.meta.env.MODE === 'connected-alpha' && connected && field === 'kind') {
+      next.amount = '';
+      next.fee = '0';
+    }
     setDraft(next);
     if (!revision) controller.updateTransactionDraft(next);
     setError(undefined);
@@ -42,6 +51,11 @@ export function TransactionForm({ controller, command, revision, onClose, onSave
     event.preventDefault();
     if (saving.current) return;
     saving.current = true;
+    if (import.meta.env.MODE === 'connected-alpha' && connected) {
+      void connected.commit<unknown, PreviewIssue>(working => revision ? working.changeTransaction(revision, reason, draft) :
+        working.post({ ...command, draft }), onSaved, setError).finally(() => { saving.current = false; });
+      return;
+    }
     const result = revision ? controller.changeTransaction(revision, reason, draft) : controller.post({ ...command, draft });
     if (result.ok) onSaved();
     else {
@@ -65,8 +79,11 @@ export function TransactionForm({ controller, command, revision, onClose, onSave
         </div>
       </fieldset>
       <div className="entry-amount">
-        <CurrencyInput label="Nominal (Rp)" name="amount" value={draft.amount} error={fieldError('amount', 'sent')}
-          onValueChange={value => change('amount', value)} />
+        {import.meta.env.MODE === 'connected-alpha' && connected ? <>
+          <CurrencyInput readOnly label="Nominal (Rp)" name="amount" value={draft.amount} error={fieldError('amount', 'sent')} onValueChange={() => undefined} />
+          <AmountPresets label="Nominal contoh" values={amounts[draft.kind]} onChoose={value => change('amount', value)} disabled={connected.blocked} />
+        </> : <CurrencyInput label="Nominal (Rp)" name="amount" value={draft.amount} error={fieldError('amount', 'sent')}
+          onValueChange={value => change('amount', value)} />}
       </div>
       <div className="form-grid">
         <Select label={transfer ? 'Rekening asal' : 'Rekening'} value={accountValue(draft.account)} error={fieldError('account')}
@@ -79,10 +96,14 @@ export function TransactionForm({ controller, command, revision, onClose, onSave
           <option value="">Pilih rekening</option>
           {options}
         </Select>}
-        <Input label="Tanggal transaksi" type="date" min={baseline.date} max={today} value={draft.date}
-          error={fieldError('date', 'baseline', 'today')} onChange={event => change('date', event.target.value)} />
-        {draft.kind !== 'income' && <CurrencyInput label="Biaya aktual (opsional)" value={draft.fee} error={fieldError('fee')}
-          onValueChange={value => change('fee', value)} />}
+        {import.meta.env.MODE === 'connected-alpha' && connected ? <Input label="Tanggal transaksi" type="date" readOnly value={draft.date} />
+          : <Input label="Tanggal transaksi" type="date" min={baseline.date} max={today} value={draft.date}
+          error={fieldError('date', 'baseline', 'today')} onChange={event => change('date', event.target.value)} />}
+        {draft.kind !== 'income' && (import.meta.env.MODE === 'connected-alpha' && connected ? <div>
+          <CurrencyInput readOnly label="Biaya aktual (opsional)" value={draft.fee} onValueChange={() => undefined} />
+          <AmountPresets label="Biaya contoh" values={fees} onChoose={value => change('fee', value)} disabled={connected.blocked} />
+        </div> : <CurrencyInput label="Biaya aktual (opsional)" value={draft.fee} error={fieldError('fee')}
+          onValueChange={value => change('fee', value)} />)}
       </div>
       <div className="form-grid">
         <Select label="Kategori transaksi" value={draft.categoryId} disabled={transfer} error={fieldError('categoryId')}
@@ -93,12 +114,14 @@ export function TransactionForm({ controller, command, revision, onClose, onSave
               {category.id === revision?.details.category.id ? revision.details.category.name : category.name}{category.archived ? ' (diarsipkan)' : ''}
             </option>)}
         </Select>
-        <Input label="Catatan transaksi (opsional)" maxLength={MAX_NOTE_LENGTH} autoComplete="off"
-          value={draft.note} error={fieldError('note')} onChange={event => change('note', event.target.value)} />
+        {import.meta.env.MODE === 'connected-alpha' && connected ? <Input label="Catatan transaksi (opsional)" readOnly value={draft.note} />
+          : <Input label="Catatan transaksi (opsional)" maxLength={MAX_NOTE_LENGTH} autoComplete="off"
+          value={draft.note} error={fieldError('note')} onChange={event => change('note', event.target.value)} />}
       </div>
       {transfer && <p className="muted">Rekening tujuan menerima nominal penuh. Biaya tambahan dibebankan ke rekening asal.</p>}
-      {revision && <Input label="Alasan koreksi" value={reason} maxLength={MAX_NOTE_LENGTH} autoComplete="off"
-        error={fieldError('reason')} onChange={event => { setReason(event.target.value); setError(undefined); }} />}
+      {revision && (import.meta.env.MODE === 'connected-alpha' && connected ? <Input label="Alasan koreksi" readOnly value={reason} />
+        : <Input label="Alasan koreksi" value={reason} maxLength={MAX_NOTE_LENGTH} autoComplete="off"
+        error={fieldError('reason')} onChange={event => { setReason(event.target.value); setError(undefined); }} />)}
       {error && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
       <div className="modal-actions">
         <Button onClick={onClose}>{revision ? 'Tutup' : 'Tutup dan simpan draf'}</Button>
@@ -111,7 +134,8 @@ export function TransactionForm({ controller, command, revision, onClose, onSave
 export function CancellationForm({ controller, revision, onClose, onSaved, notice }: FormProps & {
   revision: ReviewedTransaction; onSaved: () => void;
 }) {
-  const [reason, setReason] = useState('');
+  const connected = import.meta.env.MODE === 'connected-alpha' ? useConnected() : undefined;
+  const [reason, setReason] = useState(import.meta.env.MODE === 'connected-alpha' && connected ? cancelReason : '');
   const [error, setError] = useState<PreviewIssue>();
   const saving = useRef(false);
   const event = revision.target.event;
@@ -121,6 +145,11 @@ export function CancellationForm({ controller, revision, onClose, onSaved, notic
     submission.preventDefault();
     if (saving.current) return;
     saving.current = true;
+    if (import.meta.env.MODE === 'connected-alpha' && connected) {
+      void connected.commit<unknown, PreviewIssue>(working => working.changeTransaction(revision, reason), onSaved, setError)
+        .finally(() => { saving.current = false; });
+      return;
+    }
     const result = controller.changeTransaction(revision, reason);
     if (result.ok) onSaved();
     else {
@@ -134,9 +163,10 @@ export function CancellationForm({ controller, revision, onClose, onSaved, notic
     <p>{transactionTypes[event.kind]} · {money(nominal)} · {event.date}</p>
     <p className="muted">Saldo dan arus kas akan dihitung ulang. Transaksi asli dan alasan pembatalan tetap ada di riwayat.</p>
     <form className="entry-form" noValidate onSubmit={submit}>
-      <Input name="reason" label="Alasan pembatalan" value={reason} maxLength={MAX_NOTE_LENGTH}
+      {import.meta.env.MODE === 'connected-alpha' && connected ? <Input name="reason" label="Alasan pembatalan" readOnly value={reason} />
+        : <Input name="reason" label="Alasan pembatalan" value={reason} maxLength={MAX_NOTE_LENGTH}
         error={error?.field === 'reason' ? issueMessage(error) : undefined} autoComplete="off"
-        onChange={change => { setReason(change.target.value); setError(undefined); }} />
+        onChange={change => { setReason(change.target.value); setError(undefined); }} />}
       {error && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
       <div className="modal-actions">
         <Button onClick={onClose}>Tutup</Button>
@@ -150,11 +180,12 @@ export function AdjustmentForm({ account, controller, onClose, onSaved, notice }
   account: Account;
   onSaved: (receipt: OperationAuditEntry) => void;
 }) {
+  const connected = import.meta.env.MODE === 'connected-alpha' ? useConnected() : undefined;
   const { baseline, today } = controller.snapshot;
   const [context] = useState<'opening' | 'running'>(baseline.status === 'confirmed' && !baseline.firstCommittedHistory && account.openedOn <= baseline.date ? 'opening' : 'running');
   const [date, setDate] = useState(context === 'opening' ? baseline.date : today);
   const [observed, setObserved] = useState('');
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(import.meta.env.MODE === 'connected-alpha' && connected ? adjustmentReason : '');
   const [preview, setPreview] = useState<BalancePreview>();
   const [review, setReview] = useState<ReviewedAdjustment>();
   const [error, setError] = useState<LedgerIssue>();
@@ -193,6 +224,12 @@ export function AdjustmentForm({ account, controller, onClose, onSaved, notice }
   function save() {
     if (!review || saving.current) return;
     saving.current = true;
+    if (import.meta.env.MODE === 'connected-alpha' && connected) {
+      void connected.commit<FinanceOperationResult, LedgerIssue>(working => working.adjust(review), value => {
+        if (value.status !== 'already_matches') onSaved(value.receipt);
+      }, setError).finally(() => { saving.current = false; });
+      return;
+    }
     const result = controller.adjust(review);
     if (result.ok && result.value.status !== 'already_matches') onSaved(result.value.receipt);
     else {
@@ -208,15 +245,20 @@ export function AdjustmentForm({ account, controller, onClose, onSaved, notice }
     <p className="muted">{account.label} · {context === 'opening' ? 'Perubahan saldo awal' : 'Penyesuaian saldo berjalan'}</p>
     <form className="entry-form" noValidate onSubmit={submit}>
       <div className="form-grid">
-        <CurrencyInput signed label="Saldo teramati (Rp)" name="observed" value={observed}
+        {import.meta.env.MODE === 'connected-alpha' && connected ? <div>
+          <CurrencyInput signed readOnly label="Saldo teramati (Rp)" name="observed" value={observed} onValueChange={() => undefined} />
+          <AmountPresets label="Saldo contoh" values={observations} disabled={connected.blocked}
+            onChoose={value => { setObserved(value); invalidateReview(); }} />
+        </div> : <CurrencyInput signed label="Saldo teramati (Rp)" name="observed" value={observed}
           onValueChange={value => { setObserved(value); invalidateReview(); }}
-          error={error?.field === 'observed' ? issueMessage(error) : undefined} />
-        <Input label="Tanggal saldo" type="date" readOnly={context === 'opening'} min={account.openedOn} max={today} value={date}
+          error={error?.field === 'observed' ? issueMessage(error) : undefined} />}
+        <Input label="Tanggal saldo" type="date" readOnly={import.meta.env.MODE === 'connected-alpha' && connected ? true : context === 'opening'} min={account.openedOn} max={today} value={date}
           onChange={event => { setDate(event.target.value); invalidateReview(); }} />
       </div>
-      <Input label="Alasan penyesuaian" maxLength={120} value={reason}
+      {import.meta.env.MODE === 'connected-alpha' && connected ? <Input label="Alasan penyesuaian" readOnly value={reason} />
+        : <Input label="Alasan penyesuaian" maxLength={120} value={reason}
         onChange={event => { setReason(event.target.value); invalidateReview(); }}
-        error={error?.field === 'reason' ? issueMessage(error) : undefined} />
+        error={error?.field === 'reason' ? issueMessage(error) : undefined} />}
       <p className="muted">Jika penyebabnya diketahui, catat kejadian yang sebenarnya melalui Catat.</p>
       {error && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
       {preview && 'confirmation' in preview && preview.totals && <section className="review-box" aria-labelledby="review-title">

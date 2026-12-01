@@ -5,6 +5,8 @@ import type { AccountAtDate, AccountType } from '../../engineering/m3_1-native/a
 import type { LedgerIssue } from '../../engineering/m3_1-native/ledger-projection';
 import type { PreviewController } from './controller';
 import { accountTypes, issueMessage } from './presentation';
+import { useConnected } from './alpha/connected/control';
+import { accountNames } from './alpha/connected/presets';
 
 export type AccountEditor = { expectedVersion: number; row?: AccountAtDate };
 
@@ -15,6 +17,7 @@ export function AccountForm({ controller, editor, notice, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (message: string, moved?: boolean) => void;
 }) {
+  const connected = import.meta.env.MODE === 'connected-alpha' ? useConnected() : undefined;
   const { expectedVersion, row } = editor;
   const account = row?.account;
   const hidden = row?.status === 'hidden';
@@ -27,6 +30,12 @@ export function AccountForm({ controller, editor, notice, onClose, onSaved }: {
   function save(event: FormEvent) {
     event.preventDefault();
     if (!account && !canOpen) return;
+    if (import.meta.env.MODE === 'connected-alpha' && connected) {
+      void connected.commit<unknown, LedgerIssue>(working => working.manageAccount(account ? { kind: 'rename', expectedVersion, id: account.id, label }
+        : { kind: 'open', expectedVersion, label, type }),
+      () => onSaved(account ? 'Nama rekening diperbarui.' : 'Rekening dibuka dengan saldo Rp0.'), setError);
+      return;
+    }
     const result = controller.manageAccount(account ? { kind: 'rename', expectedVersion, id: account.id, label }
       : { kind: 'open', expectedVersion, label, type });
     if (result.ok) onSaved(account ? 'Nama rekening diperbarui.' : 'Rekening dibuka dengan saldo Rp0.');
@@ -35,6 +44,11 @@ export function AccountForm({ controller, editor, notice, onClose, onSaved }: {
 
   function toggleVisibility() {
     if (!account) return;
+    if (import.meta.env.MODE === 'connected-alpha' && connected) {
+      void connected.commit<unknown, LedgerIssue>(working => working.manageAccount({ kind: 'visibility', expectedVersion, id: account.id, hidden: !hidden }),
+        () => onSaved(hidden ? 'Rekening ditampilkan kembali.' : 'Rekening disembunyikan dan tetap dihitung dalam saldo.', true), setError);
+      return;
+    }
     const result = controller.manageAccount({ kind: 'visibility', expectedVersion, id: account.id, hidden: !hidden });
     if (result.ok) {
       onSaved(hidden ? 'Rekening ditampilkan kembali.' : 'Rekening disembunyikan dan tetap dihitung dalam saldo.', true);
@@ -49,11 +63,19 @@ export function AccountForm({ controller, editor, notice, onClose, onSaved }: {
         ? `Rekening baru bisa dibuka mulai ${earliest.value} (Asia/Jakarta), setelah tanggal saldo awal.`
         : 'Tanggal pembukaan setelah saldo awal berada di luar rentang kalender.'}</Feedback>}
     <form className="entry-form" noValidate onSubmit={save}>
-      <Input label="Nama rekening" name="account-label" maxLength={60} value={label} disabled={!account && !canOpen}
+      {import.meta.env.MODE === 'connected-alpha' && connected ? <Select label="Nama rekening contoh" name="account-label"
+        value={accountNames[account?.type ?? type].includes(label) ? label : ''}
+        onChange={event => { setLabel(event.target.value); setError(undefined); }}>
+        <option value="">Pilih nama contoh</option>
+        {accountNames[account?.type ?? type].map(name => <option key={name}>{name}</option>)}
+      </Select> : <Input label="Nama rekening" name="account-label" maxLength={60} value={label} disabled={!account && !canOpen}
         error={error?.field === 'label' ? issueMessage(error) : undefined}
-        onChange={event => { setLabel(event.target.value); setError(undefined); }} />
+        onChange={event => { setLabel(event.target.value); setError(undefined); }} />}
       {!account && <Select label="Jenis rekening" value={type} disabled={!canOpen}
-        onChange={event => setType(event.target.value as AccountType)}>
+        onChange={import.meta.env.MODE === 'connected-alpha' && connected ? event => {
+          setType(event.target.value as AccountType);
+          setLabel('');
+        } : event => setType(event.target.value as AccountType)}>
         <option value="operational">Operasional</option>
         <option value="savings">Tabungan</option>
       </Select>}

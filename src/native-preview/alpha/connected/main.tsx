@@ -2,24 +2,38 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { authorize, loadIdentity } from '../../../google/oauth';
+import { Button, Card, Feedback } from '../../../m2/ui';
+import { NativePreview } from '../../NativePreview';
+import type { PreviewController, PreviewIssue } from '../../controller';
+import { money } from '../../presentation';
 import { canonicalJson, check } from '../archive';
 import { IncrementalAlpha } from '../incremental/adapter';
 import { checkLocal, verifyBackup } from '../incremental/checkpoint';
-import { checkCheckpoint, MAX_ARCHIVE_BYTES } from '../incremental/model';
-import type { Checkpoint } from '../incremental/model';
+import { checkCheckpoint, MAX_ARCHIVE_BYTES, same } from '../incremental/model';
+import type { Checkpoint, Intent } from '../incremental/model';
 import type { Binding } from '../sheets/schema';
-import { correction, income, seed } from './fixture';
+import { controllerFor, makeIntent } from './bridge';
+import type { Opened } from './bridge';
+import { ConnectedContext } from './control';
+import type { MutationResult } from './control';
+import { Diagnostics } from './Diagnostics';
+import { seed } from './fixture';
 import { indexedProofStore, savedProofs } from './idb';
-import { race, recovery } from './scenarios';
 import type { ConnectedTarget } from './scenarios';
-import { ConnectedGoogle, connectedBinding } from './transport';
+import { ConnectedGoogle, connectedBinding, connectedVersionLimit } from './transport';
+import '../../../m2/shell.css';
+import '../../preview.css';
 import './style.css';
 
+const Context = ConnectedContext!;
 const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
-type Loaded = Awaited<ReturnType<IncrementalAlpha['open']>>;
-type Prepared = Awaited<ReturnType<IncrementalAlpha['prepare']>>;
 type Device = { binding: Binding; target: ConnectedTarget; adapter: IncrementalAlpha };
-const sameTip = (a: Loaded['observed'], b: Loaded['observed']) => a.digest === b.digest && a.version === b.version;
+const stateMessages = {
+  verified: 'Terverifikasi di Google Sheets',
+  'unverified-first-open': 'Belum terverifikasi. Pasangkan proof dari perangkat tepercaya.',
+  'unresolved-before-commit': 'Penyimpanan tertunda. Tunggu hasil baca ulang atau ulangi kandidat identik.',
+  'conflict-review': 'Konflik versi. Tinjau head sebelum melanjutkan.',
+};
 
 function download(name: string, raw: string) {
   const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
@@ -30,33 +44,35 @@ function download(name: string, raw: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
-function Harness() {
+function ConnectedNative() {
   const [ready, setReady] = useState(false);
   const [google, setGoogle] = useState<ConnectedGoogle>();
   const [saved, setSaved] = useState<Checkpoint[]>([]);
   const [device, setDevice] = useState<Device>();
-  const [loaded, setLoaded] = useState<Loaded>();
-  const [prepared, setPrepared] = useState<Prepared>();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('Siapkan Google untuk memulai.');
+  const [loaded, setLoaded] = useState<Opened>();
+  const [controller, setController] = useState<PreviewController>();
+  const [view, setView] = useState(0);
+  const [busy, setBusy] = useState<'checking' | 'saving'>();
+  const [message, setMessage] = useState('Hubungkan akun uji M1 untuk menggunakan dummy.');
   const [error, setError] = useState('');
   const [frozen, setFrozen] = useState(false);
   const running = useRef(false);
   const session = useRef<AbortController>(undefined);
+  const memoryRetry = useRef<{ intent: Intent; expected: Checkpoint }>(undefined);
 
-  async function action(task: () => Promise<void>) {
+  async function run(task: () => Promise<void>, phase: 'checking' | 'saving' = 'checking', freezeOnError = false) {
     if (running.current) return;
     running.current = true;
-    setBusy(true);
+    setBusy(phase);
     setError('');
     try {
       await task();
     } catch (cause) {
-      setFrozen(true);
-      setError(cause instanceof Error ? cause.message : 'Uji tidak selesai.');
+      if (freezeOnError) setFrozen(true);
+      setError(cause instanceof Error ? cause.message : 'Operasi dummy tidak selesai.');
     } finally {
       running.current = false;
-      setBusy(false);
+      setBusy(undefined);
     }
   }
 
@@ -66,61 +82,60 @@ function Harness() {
       connectedBinding(state.accepted);
       checkLocal(state.accepted, state);
     }
-    setSaved(states.map(item => item.accepted));
+    setSaved(states.map(state => state.accepted));
   }
 
-  function clearActive() {
+  function clear() {
     setDevice(undefined);
+    setController(undefined);
     setLoaded(undefined);
-    setPrepared(undefined);
     setFrozen(false);
+    memoryRetry.current = undefined;
   }
 
   async function connect() {
     if (!ready) {
       await loadIdentity();
       setReady(true);
-      setMessage('Google siap. Hubungkan akun uji M1 pada pop-up.');
+      setMessage('Google siap. Pilih akun uji M1 pada pop-up.');
       return;
     }
     check(clientId, 'Isi VITE_GOOGLE_CLIENT_ID M1.');
-    const controller = new AbortController();
-    session.current = controller;
-    const token = await authorize(clientId, controller.signal);
+    const active = new AbortController();
+    session.current = active;
+    const token = await authorize(clientId, active.signal);
     await refreshList();
-    setGoogle(new ConnectedGoogle(token, controller.signal));
-    setMessage('Akun uji terhubung. Buat atau buka dummy.');
+    setGoogle(new ConnectedGoogle(token, active.signal));
+    setMessage('Akun uji terhubung. Buat dummy baru atau buka kembali.');
   }
 
-  async function appear(opened: Loaded, text?: string) {
+  function publish(binding: Binding, opened: Opened, reopen = false) {
     setLoaded(opened);
-    setPrepared(undefined);
-    setFrozen(false);
-    setMessage(text ?? ({
-      verified: 'Head terbaca dan terverifikasi.',
-      'unverified-first-open': 'Perangkat ini belum memiliki bukti. Mutasi diblokir.',
-      'unresolved-before-commit': 'Pending belum terlihat. Coba ulang hanya intent yang sama.',
-      'conflict-review': 'Perangkat lain menang. Tinjau head sebelum melanjutkan.',
-    }[opened.status]));
-    await refreshList();
+    if (opened.checkpoint) {
+      setController(controllerFor(opened.snapshot, binding.datasetId));
+      setFrozen(false);
+      memoryRetry.current = undefined;
+      if (reopen) setView(current => current + 1);
+    } else {
+      setFrozen(true);
+    }
   }
 
   async function useTarget(binding: Binding, target: ConnectedTarget, proof?: Checkpoint) {
+    clear();
     const pinned = { fileId: binding.fileId, datasetId: binding.datasetId };
-    const local = indexedProofStore(pinned);
-    const adapter = new IncrementalAlpha(pinned, target, local);
+    const adapter = new IncrementalAlpha(pinned, target, indexedProofStore(pinned));
     setDevice({ binding: pinned, target, adapter });
-    const opened = await adapter.open();
-    if (proof && opened.status === 'unverified-first-open') await adapter.pair(proof);
-    await appear(proof && opened.status === 'unverified-first-open' ? await adapter.open() : opened);
+    if (proof && !(await indexedProofStore(pinned).read())) await adapter.pair(proof);
+    publish(pinned, await adapter.open(), true);
+    await refreshList();
   }
 
   async function importProof(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file || !google) return;
-    await action(async () => {
-      clearActive();
+    await run(async () => {
       check(file.size <= 1024, 'Berkas proof melampaui batas.');
       let proof: Checkpoint;
       try { proof = JSON.parse(await file.text()); } catch { throw new Error('JSON proof tidak sah.'); }
@@ -136,136 +151,129 @@ function Harness() {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file || !device || !loaded?.checkpoint) return;
-    await action(async () => {
+    await run(async () => {
       check(file.size <= MAX_ARCHIVE_BYTES, 'Cadangan melampaui batas.');
       const verified = await verifyBackup(device.binding, await file.text(), loaded.checkpoint!);
       setMessage('Cadangan cocok dengan checkpoint versi ' + verified.tip.version + '.');
     });
   }
 
-  const enabled = !!device && loaded?.status === 'verified' && !!loaded.checkpoint && !frozen && !busy;
-  function mutate(kind: 'income' | 'correction', lose?: 'before' | 'after') {
-    return action(async () => {
-      check(device && loaded?.checkpoint, 'Buka head terverifikasi terlebih dahulu.');
-      const intent = kind === 'income' ? income(loaded.observed.version + 1) : correction(loaded.snapshot);
-      const adapter = lose ? new IncrementalAlpha(device.binding, {
-        read: device.target.read,
-        apply: async batch => {
-          if (lose === 'after') await device.target.apply(batch);
-          throw new Error(lose === 'after'
-            ? 'Respons sengaja diabaikan sesudah kirim. Muat ulang dan buka dummy yang sama.'
-            : 'Pengiriman sengaja diputus sebelum POST. Buka kembali, lalu coba ulang kandidat yang sama.');
-        },
-      }, indexedProofStore(device.binding)) : device.adapter;
-      await appear(await adapter.commit(intent, loaded.checkpoint), kind === 'correction'
-        ? 'Koreksi K05 tersimpan dan diverifikasi.' : 'Pemasukan sintetis tersimpan dan diverifikasi.');
-    });
+  const blocked = !loaded?.checkpoint || frozen || !!busy || loaded.observed.version + 1 >= connectedVersionLimit;
+  async function commit<T, E extends PreviewIssue>(mutate: (candidate: PreviewController) => MutationResult<T, E>,
+    onSaved: (value: T) => void, onIssue: (issue: E) => void) {
+    if (blocked || !device || !controller || !loaded?.checkpoint) return;
+    await run(async () => {
+      const expected = loaded.checkpoint!;
+      const result = makeIntent(controller, expected, mutate);
+      if (!result.ok) { onIssue(result.error); return; }
+      memoryRetry.current = { intent: result.intent, expected };
+      publish(device.binding, await device.adapter.commit(result.intent, expected));
+      setMessage('Perubahan tersimpan dan terverifikasi.');
+      onSaved(result.value);
+    }, 'saving', true);
   }
 
   async function retry() {
-    if (!device) return;
-    const local = indexedProofStore(device.binding);
-    const state = await local.read();
-    const opened = await device.adapter.open();
-    if (opened.status !== 'unresolved-before-commit') return appear(opened);
-    check(state?.pending && state.pending.id === 'pendapatan-a-' + state.pending.version,
-      'Payload pending tidak dapat direkonstruksi. Gunakan readback dan pemulihan.');
-    await appear(await device.adapter.commit(income(state.pending.version), state.accepted), 'Retry identik terverifikasi.');
+    if (!device || !memoryRetry.current) return;
+    const attempted = memoryRetry.current;
+    const proof = await indexedProofStore(device.binding).read();
+    check(proof?.pending?.id === attempted.intent.id && same(proof.accepted, attempted.expected),
+      'Kandidat identik tidak tersedia. Baca ulang dummy.');
+    publish(device.binding, await device.adapter.commit(attempted.intent, attempted.expected), true);
+    setMessage('Retry identik tersimpan dan terverifikasi.');
   }
 
-  async function sendPrepared() {
-    check(device && prepared, 'Siapkan kandidat lebih dahulu.');
-    const local = indexedProofStore(device.binding);
-    check(await local.compareAndSet(prepared.state, { accepted: prepared.state.accepted, pending: prepared.pending }),
-      'Checkpoint tab lain berubah. Buka kembali.');
-    setPrepared(undefined);
-    await device.target.apply(prepared.batch);
-    const opened = await device.adapter.open();
-    check(opened.status === 'verified' && opened.observed.version === prepared.pending.version &&
-      opened.observed.digest === prepared.pending.digest, 'Kandidat belum terverifikasi. Buka kembali.');
-    await appear(opened, 'Kandidat terverifikasi.');
-  }
+  const status = busy === 'saving' ? 'Menyimpan dan memverifikasi di Sheets…'
+    : busy ? 'Memeriksa Google Sheets…'
+      : frozen && loaded?.status === 'verified' ? 'Penyimpanan dibekukan. Baca ulang dummy sebelum melanjutkan.'
+        : loaded ? stateMessages[loaded.status] : message;
+  const warning = <div className="sandbox-notice connected-notice">
+    <strong>Native Connected · data dummy</strong>
+    <p>Gunakan pilihan sintetis. Jangan masukkan data keuangan asli atau informasi pribadi.</p>
+  </div>;
 
-  return <main>
-    <header><p className="badge">Private Alpha Connected · Dummy</p>
-      <h1>Uji penyimpanan Google Sheets</h1>
-      <p>Fixture sintetis saja. Gunakan akun uji M1 dan buat file dummy baru. Jangan gunakan data keuangan atau file pribadi.</p>
-    </header>
-    <section aria-label="Sesi Google">
-      {!clientId && <p>Isi <code>VITE_GOOGLE_CLIENT_ID</code> dari konfigurasi M1 untuk mengaktifkan OAuth.</p>}
-      {!google ? <button disabled={busy || !clientId} onClick={() => void action(connect)}>
-        {ready ? 'Hubungkan Google' : 'Siapkan Google'}
-      </button> : <div className="actions">
-        <button disabled={busy} onClick={() => void action(async () => {
-          clearActive();
-          const created = await google.create(seed);
-          await useTarget(created.binding, created.target, created.proof);
-        })}>Buat dummy baru</button>
-        <button disabled={busy} onClick={() => {
-          session.current?.abort();
-          setGoogle(undefined);
-          clearActive();
-          setMessage('Sesi lokal diputus. Hubungkan akun uji kembali.');
-        }}>Putuskan sesi</button>
-        {saved.map(proof => <button key={proof.fileId} disabled={busy} onClick={() => void action(async () => {
-          clearActive();
-          const binding = { fileId: proof.fileId, datasetId: proof.datasetId };
-          await useTarget(binding, await google.open(binding));
-        })}>Buka dummy {proof.datasetId.slice(14, 22)}</button>)}
-        <label>Pasangkan dari proof perangkat tepercaya <input type="file" accept=".json,application/json" disabled={busy}
-          onChange={event => void importProof(event)}/></label>
-      </div>}
-    </section>
-    <p role="status">{message}</p>
-    {error && <p role="alert">{error}</p>}
-    {device && <section aria-label="Dummy aktif">
-      <h2>Dummy {device.binding.datasetId.slice(14, 22)}</h2>
-      {loaded && <p>Versi {loaded.observed.version} · {loaded.projection.cashStatus === 'confirmed' ? <>
-        Kas Rp{loaded.projection.balances.tracked} · Selisih Rp{loaded.projection.reconciliation.difference} · {loaded.snapshot.audit.length} operasi audit
-      </> : 'Saldo belum terkonfirmasi'}</p>}
-      <div className="actions">
-        <button disabled={busy} onClick={() => void action(async () => appear(await device.adapter.open()))}>Baca ulang</button>
-        <button disabled={!enabled} onClick={() => void mutate('income')}>Simpan pemasukan uji</button>
-        <button disabled={!enabled || !loaded?.snapshot.events.length} onClick={() => void mutate('correction')}>Koreksi transaksi uji</button>
-        <button disabled={!enabled} onClick={() => void mutate('income', 'after')}>Uji respons hilang sesudah kirim</button>
-        <button disabled={!enabled} onClick={() => void mutate('income', 'before')}>Uji putus sebelum kirim</button>
-        <button disabled={busy || loaded?.status !== 'unresolved-before-commit'} onClick={() => void action(retry)}>Coba ulang pending identik</button>
-        <button disabled={!enabled} onClick={() => void action(async () => {
-          const note = await race(device.binding, device.target, loaded!.checkpoint!);
-          await appear(await device.adapter.open(), note);
-        })}>Balap dua klien Google</button>
-        <button disabled={!enabled} onClick={() => download('gt2-dummy-proof.json', canonicalJson(loaded!.checkpoint))}>Unduh proof perangkat</button>
-        <button disabled={!enabled} onClick={() => void action(async () => download('gt2-dummy-backup.json', await device.adapter.exportBackup()))}>Unduh cadangan</button>
-        <label>Verifikasi cadangan terhadap checkpoint <input type="file" accept=".json,application/json" disabled={!enabled}
-          onChange={event => void importBackup(event)}/></label>
-      </div>
-      <h3>Dua perangkat dengan proof yang sama</h3>
-      <div className="actions">
-        {[false, true].map(alt => <button key={String(alt)} disabled={!enabled} onClick={() => void action(async () => {
-          const plan = await device.adapter.prepare(income(loaded!.observed.version + 1, alt), loaded!.checkpoint!);
-          setPrepared(plan);
-          setMessage('Kandidat ' + (alt ? 'B' : 'A') + ' siap. Kirim saat perangkat lain juga siap.');
-        })}>Siapkan kandidat {alt ? 'B' : 'A'}</button>)}
-        <button disabled={!enabled || !prepared} onClick={() => void action(sendPrepared)}>Kirim kandidat</button>
-        <button disabled={busy || loaded?.status !== 'conflict-review'} onClick={() => void action(async () => {
-          const now = await device.adapter.open();
-          check(now.status === 'conflict-review' && sameTip(now.observed, loaded!.observed), 'Head berubah. Tinjau ulang.');
-          await device.adapter.acceptConflict({ ...device.binding, ...now.observed });
-          await appear(await device.adapter.open());
-        })}>Terima head yang ditampilkan</button>
-      </div>
-    </section>}
-    {google && <section aria-label="Recovery dan pengukuran">
-      <button disabled={busy} onClick={() => void action(async () => setMessage(await recovery(google)))}>
-        Uji recovery pada dummy terpisah
-      </button>
-      <p>Drive {google.stats.driveReads} baca / {google.stats.driveWrites} tulis · Sheets {google.stats.sheetsReads} baca /
-        {' '}{google.stats.sheetsWrites} tulis · request terakhir {google.stats.lastMs} ms · maksimum {google.stats.slowestMs} ms</p>
-    </section>}
+  const panel = <Card className="native-panel connected-panel">
+    {warning}
+    <p role="status" aria-live="polite">{status}{loaded && !busy && ' · Versi ' + loaded.observed.version}</p>
+    {error && <Feedback tone="error">{error}</Feedback>}
+    {loaded?.projection.cashStatus === 'confirmed' && !frozen && <p className="muted">
+      Kas cocok: saldo rekening {money(loaded.projection.reconciliation.byAccount)} dan kas hasil arus{' '}
+      {money(loaded.projection.reconciliation.byExternalCash)}. Selisih {money(loaded.projection.reconciliation.difference)}.
+    </p>}
+    {loaded?.status === 'conflict-review' && loaded.projection.cashStatus === 'confirmed' && <p>
+      Versi ditemukan {loaded.observed.version} · Kas {money(loaded.projection.balances.tracked)}
+      {' '}· Selisih {money(loaded.projection.reconciliation.difference)}. Tinjau sebelum menerima versi ini.
+    </p>}
+    {loaded && loaded.observed.version + 1 >= connectedVersionLimit && <p>Batas 64 versi dummy tercapai. Buat dummy baru.</p>}
+    {device && <div className="connected-actions">
+      <Button variant="secondary" disabled={!!busy} onClick={() => void run(async () =>
+        publish(device.binding, await device.adapter.open(), true), 'checking', true)}>Baca ulang</Button>
+      {loaded?.status === 'unresolved-before-commit' && memoryRetry.current && <Button disabled={!!busy}
+        onClick={() => void run(retry, 'saving', true)}>Coba ulang kandidat identik</Button>}
+      {loaded?.status === 'unresolved-before-commit' && !memoryRetry.current && <p>
+        Kandidat hanya tersedia di tab asal. Baca ulang untuk memeriksa apakah Sheets sudah menerima perubahan.
+      </p>}
+      {loaded?.status === 'conflict-review' && <Button disabled={!!busy} onClick={() => void run(async () => {
+        await device.adapter.acceptConflict({ ...device.binding, ...loaded.observed });
+        publish(device.binding, await device.adapter.open(), true);
+      }, 'checking', true)}>Terima versi {loaded.observed.version} yang ditinjau</Button>}
+    </div>}
+    {!clientId && <p>Isi <code>VITE_GOOGLE_CLIENT_ID</code> dari konfigurasi M1.</p>}
+    {!google ? <Button variant="primary" disabled={!!busy || !clientId} onClick={() => void run(connect)}>
+      {ready ? 'Hubungkan Google' : 'Siapkan Google'}
+    </Button> : <>
+      <details className="audit-receipt connected-disclosure" open={controller ? undefined : true}>
+        <summary>File dummy dan sesi</summary>
+        <div className="connected-actions">
+          <Button disabled={!!busy} onClick={() => void run(async () => {
+            const created = await google.create([seed[0]]);
+            await useTarget(created.binding, created.target, created.proof);
+          })}>Buat dummy baru</Button>
+          {saved.map(proof => <Button key={proof.fileId} disabled={!!busy} onClick={() => void run(async () => {
+            const binding = { fileId: proof.fileId, datasetId: proof.datasetId };
+            await useTarget(binding, await google.open(binding));
+          })}>Buka dummy {proof.datasetId.slice(14, 22)}</Button>)}
+          <Button variant="quiet" disabled={!!busy} onClick={() => {
+            session.current?.abort();
+            setGoogle(undefined);
+            clear();
+            setError('');
+            setMessage('Sesi lokal diputus. Hubungkan akun uji kembali.');
+          }}>Putuskan sesi</Button>
+        </div>
+        <label className="connected-file">Pasangkan proof perangkat tepercaya
+          <input type="file" accept=".json,application/json" disabled={!!busy} onChange={event => void importProof(event)} />
+        </label>
+        {device && loaded?.checkpoint && !frozen && <div className="connected-actions">
+          <Button disabled={!!busy} onClick={() => download('gt2-dummy-proof.json', canonicalJson(loaded.checkpoint))}>Unduh proof perangkat</Button>
+          <Button disabled={!!busy} onClick={() => void run(async () =>
+            download('gt2-dummy-backup.json', await device.adapter.exportBackup()))}>Unduh cadangan</Button>
+          <label className="connected-file">Verifikasi cadangan terhadap checkpoint
+            <input type="file" accept=".json,application/json" disabled={!!busy} onChange={event => void importBackup(event)} />
+          </label>
+        </div>}
+      </details>
+      <Diagnostics google={google} busy={!!busy} run={async task => run(async () => {
+        await task();
+        await refreshList();
+      })} />
+    </>}
+    {loaded && !busy && message.startsWith('Cadangan') && <p role="status">{message}</p>}
+  </Card>;
+
+  if (!controller) return <main className="content native-content connected-start">
+    <header className="page-head"><div><h1>Gajian Terkendali</h1><p className="muted">Private Alpha Connected</p></div></header>
+    {panel}
   </main>;
+
+  return <Context.Provider value={{ blocked, commit, panel, notice: <>
+    {warning}
+    {(busy || frozen) && <p role="status">{status}</p>}
+    {error && <Feedback tone="error">{error}</Feedback>}
+  </> }}><NativePreview key={view} controller={controller} /></Context.Provider>;
 }
 
 if (import.meta.env.DEV && import.meta.env.MODE === 'connected-alpha' &&
   location.origin === 'http://localhost:5173' && location.pathname === '/connected-alpha.html') {
-  createRoot(document.getElementById('root')!).render(<Harness />);
+  createRoot(document.getElementById('root')!).render(<ConnectedNative />);
 }

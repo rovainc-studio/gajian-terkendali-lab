@@ -15,8 +15,8 @@ const drive = 'https://www.googleapis.com/drive/v3/';
 const sheetsApi = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const mime = 'application/vnd.google-apps.spreadsheet';
 const harness = 'GT2_CONNECTED_DUMMY_V1';
-const maxVersions = 64;
-const grids = { NativeIdentity: [8, 2], NativeOperations: [maxVersions + 1, 5], NativeFacts: [257, 3] } as const;
+export const connectedVersionLimit = 64;
+const grids = { NativeIdentity: [8, 2], NativeOperations: [connectedVersionLimit + 1, 5], NativeFacts: [257, 3] } as const;
 type Tab = keyof typeof grids;
 const names = Object.keys(grids) as Tab[];
 const fileFields = 'id,mimeType,ownedByMe,trashed,driveId,isAppAuthorized,appProperties,capabilities(canEdit)';
@@ -219,7 +219,7 @@ export class ConnectedGoogle {
     const [operation, facts] = batch.requests;
     const [versionText, id, previous, digest] = operation.appendCells.rows[0].values.map(readSheetText);
     const version = Number(versionText);
-    check(Number.isInteger(version) && version >= 2 && version < maxVersions && validDigest(previous) && validDigest(digest),
+    check(Number.isInteger(version) && version >= 1 && version < connectedVersionLimit && validDigest(previous) && validDigest(digest),
       'Versi di luar cakupan dummy Connected.');
     const intent = parseCanonical(facts.appendCells.rows.map(part => readSheetText(part.values[2])).join('')) as Intent;
     const entry = await seal(binding.datasetId, { version: version - 1, digest: previous }, intent);
@@ -234,7 +234,7 @@ export class ConnectedGoogle {
     return this.target(pinned);
   }
 
-  async create(seed: readonly [Intent, Intent], scratch = false) {
+  async create(seed: readonly [Intent] | readonly [Intent, Intent], scratch = false) {
     const run = crypto.randomUUID();
     const datasetId = 'gt2-connected-' + run;
     const created = await this.request(drive + 'files?fields=id', 'Drive', {
@@ -250,9 +250,12 @@ export class ConnectedGoogle {
       tab?.properties?.sheetType === 'GRID' && !blank.developerMetadata?.length && !tab.developerMetadata?.length &&
       !tab?.data?.some(range => range.rowData?.some(written)), 'File baru belum kosong. Bootstrap dihentikan.');
     const genesis = await seal(datasetId, null, seed[0]);
-    const baseline = await seal(datasetId, genesis, seed[1]);
-    const entries = [genesis, baseline];
-    check(genesis.intent.kind === 'genesis' && baseline.intent.kind === 'baseline', 'Fixture bootstrap tidak sah.');
+    const baseline = seed[1] ? await seal(datasetId, genesis, seed[1]) : undefined;
+    const entries = baseline ? [genesis, baseline] : [genesis];
+    check(genesis.intent.kind === 'genesis' && (!baseline || baseline.intent.kind === 'baseline') &&
+      (!scratch || baseline), 'Fixture bootstrap tidak sah.');
+    replay(entries);
+    const expected = baseline ?? genesis;
     const initial = identity(binding, genesis);
     const addSheet = (sheetId: number, title: string, rowCount: number, columnCount: number) =>
       ({ addSheet: { properties: { sheetId, title, gridProperties: { rowCount, columnCount } } } });
@@ -266,11 +269,11 @@ export class ConnectedGoogle {
     ];
     await this.send(binding, { requests }, requests.length);
     const committed = await decodeBook(binding, await this.read(binding));
-    check(committed.tip.digest === baseline.digest && committed.tip.version === baseline.version,
+    check(committed.tip.digest === expected.digest && committed.tip.version === expected.version,
       'Bootstrap tidak cocok dengan fixture yang disiapkan.');
     const proof = { ...binding, ...committed.tip };
     // Destructive fault simulation is granted only by this freshly created disposable instance.
-    const rollbackScratch = scratch ? (entry: Entry) => this.rollbackScratch(binding, baseline, entry) : undefined;
+    const rollbackScratch = scratch && baseline ? (entry: Entry) => this.rollbackScratch(binding, baseline, entry) : undefined;
     return { binding, proof, target: this.target(binding), rollbackScratch };
   }
 

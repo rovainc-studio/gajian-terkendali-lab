@@ -14,6 +14,8 @@ import { CategoryForm } from './CategoryForm';
 import type { CategoryEditor } from './CategoryForm';
 import { TransactionHistory, TransactionList } from './TransactionHistory';
 import { accountTypes, issueMessage, money } from './presentation';
+import { useConnected } from './alpha/connected/control';
+import { fixtureBaseline, opening, savingsLabel } from './alpha/connected/presets';
 
 type Props = { controller: PreviewController };
 const previewLabel = 'Pratinjau lokal · data sintetis';
@@ -60,6 +62,7 @@ function Navigation({ mobile = false, enabled, history, onEntry }: {
 }
 
 function Setup({ controller, onConfirmed }: Props & { onConfirmed: () => void }) {
+  const connected = import.meta.env.MODE === 'connected-alpha' ? useConnected() : undefined;
   const [label, setLabel] = useState('');
   const [type, setType] = useState<AccountType>('savings');
   const [accountError, setAccountError] = useState<LedgerIssue>();
@@ -85,6 +88,10 @@ function Setup({ controller, onConfirmed }: Props & { onConfirmed: () => void })
 
   function confirm(event: FormEvent) {
     event.preventDefault();
+    if (import.meta.env.MODE === 'connected-alpha' && connected) {
+      void connected.commit<unknown, LedgerIssue>(working => working.confirmSetup(version), onConfirmed, setError);
+      return;
+    }
     const result = controller.confirmSetup(version);
     if (result.ok) onConfirmed();
     else setError(result.error);
@@ -93,28 +100,45 @@ function Setup({ controller, onConfirmed }: Props & { onConfirmed: () => void })
   return <div className="native-setup">
     <Card className="native-panel">
       <h2 id="rekening">Rekening dan saldo awal</h2>
-      <p className="muted">Tentukan tanggal mulai dan isi saldo masing-masing rekening pada awal hari. Ketik 0 untuk saldo nol atau awali dengan tanda minus untuk saldo negatif.</p>
+      {import.meta.env.MODE === 'connected-alpha' && connected ? <p className="muted">
+        Gunakan tanggal dan saldo contoh untuk rekening Operasional dan Tabungan contoh.
+      </p> : <p className="muted">Tentukan tanggal mulai dan isi saldo masing-masing rekening pada awal hari. Ketik 0 untuk saldo nol atau awali dengan tanda minus untuk saldo negatif.</p>}
       <form className="entry-form" noValidate onSubmit={confirm}>
-        <Input label="Tanggal saldo awal" type="date" min="1900-01-01" max={today} value={date}
+        {import.meta.env.MODE === 'connected-alpha' && connected ? <>
+          <Button disabled={connected.blocked} onClick={() => {
+            if (!controller.setup.accounts.some(account => account.label === savingsLabel)) {
+              const result = controller.addAccount(savingsLabel, 'savings');
+              if (!result.ok) { setError(result.error); return; }
+            }
+            controller.setSetupDate(fixtureBaseline);
+            for (const account of controller.setup.accounts) controller.setOpening(account.id, opening[account.type]);
+            update();
+          }}>Gunakan saldo awal contoh</Button>
+          <Input label="Tanggal saldo awal" type="date" value={date} readOnly />
+        </> : <Input label="Tanggal saldo awal" type="date" min="1900-01-01" max={today} value={date}
           error={error && ['date', 'openedOn', 'baseline'].includes(error.field) ? issueMessage(error) : undefined}
-          onChange={event => { controller.setSetupDate(event.target.value); update(); }} />
+          onChange={event => { controller.setSetupDate(event.target.value); update(); }} />}
         <div className="opening-rows">
           {accounts.map(account => <div className="opening-row" key={account.id}>
-            <CurrencyInput signed label={account.label + ' · saldo awal (Rp)'} value={openings[account.id] ?? ''}
+            {import.meta.env.MODE === 'connected-alpha' && connected ? <CurrencyInput signed readOnly
+              label={account.label + ' · saldo awal (Rp)'} value={openings[account.id] ?? ''} onValueChange={() => undefined} />
+              : <CurrencyInput signed label={account.label + ' · saldo awal (Rp)'} value={openings[account.id] ?? ''}
               error={error?.accountId === account.id ? issueMessage(error) : undefined}
-              onValueChange={value => { controller.setOpening(account.id, value); update(); }} />
-            <Button variant="quiet" className="square" aria-label={'Hapus ' + account.label} onClick={() => {
+              onValueChange={value => { controller.setOpening(account.id, value); update(); }} />}
+            {!(import.meta.env.MODE === 'connected-alpha' && connected) && <Button variant="quiet" className="square" aria-label={'Hapus ' + account.label} onClick={() => {
               controller.removeAccount(account.id);
               setAccountError(undefined);
               update();
-            }}><Icon name="close-circle-bold-duotone" /></Button>
+            }}><Icon name="close-circle-bold-duotone" /></Button>}
           </div>)}
         </div>
         {error && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
-        <div><Button variant="primary" type="submit">Konfirmasi saldo awal</Button></div>
+        <div>{import.meta.env.MODE === 'connected-alpha' && connected ? <Button variant="primary" type="submit"
+          disabled={connected.blocked || accounts.length !== 2 || accounts.some(account => !openings[account.id])}>Konfirmasi saldo awal</Button>
+          : <Button variant="primary" type="submit">Konfirmasi saldo awal</Button>}</div>
       </form>
     </Card>
-    <Card className="native-panel">
+    {!(import.meta.env.MODE === 'connected-alpha' && connected) && <Card className="native-panel">
       <h2>Tambah rekening contoh</h2>
       <form className="entry-form" noValidate onSubmit={add}>
         <Input label="Nama rekening" maxLength={60} value={label} placeholder="Contoh: Tabungan"
@@ -127,7 +151,7 @@ function Setup({ controller, onConfirmed }: Props & { onConfirmed: () => void })
         {accountError && <Feedback tone="validation">{issueMessage(accountError)}</Feedback>}
         <div><Button type="submit"><Icon name="add-circle-bold-duotone" />Tambah rekening</Button></div>
       </form>
-    </Card>
+    </Card>}
   </div>;
 }
 
@@ -248,7 +272,8 @@ function Dashboard({ controller, onAdjust, onManage }: Props & {
 }
 
 export function NativePreview({ controller, sandbox = false }: Props & { sandbox?: boolean }) {
-  const sandboxNotice = sandbox && <div className="sandbox-notice">
+  const connected = import.meta.env.MODE === 'connected-alpha' ? useConnected() : undefined;
+  const sandboxNotice = import.meta.env.MODE === 'connected-alpha' && connected ? connected.notice : sandbox && <div className="sandbox-notice">
     <strong>Sandbox online · data sintetis</strong>
     <p>Jangan masukkan data keuangan asli atau informasi pribadi.</p>
   </div>;
@@ -317,14 +342,14 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
         <span className="desktop-location">Native Finance Preview</span>
         <div className="top-tools">
           <ThemeToggle dark={dark} onToggle={() => setDark(value => !value)} />
-          <Button variant="quiet" onClick={() => setReset(true)}>Reset</Button>
+          {!(import.meta.env.MODE === 'connected-alpha' && connected) && <Button variant="quiet" onClick={() => setReset(true)}>Reset</Button>}
         </div>
       </header>
       {sandboxNotice}
       <main className="content native-content" id={history ? 'riwayat' : 'ringkasan'} tabIndex={-1}>
         <header className="page-head">
           <div>
-            {!sandbox && <span className="demo-badge">{previewLabel}</span>}
+            {(import.meta.env.MODE === 'connected-alpha' && connected ? false : !sandbox) && <span className="demo-badge">{previewLabel}</span>}
             <h1 tabIndex={-1}>{history ? 'Riwayat transaksi' : enabled ? 'Ringkasan' : 'Siapkan saldo awal'}</h1>
             {!history && <p className="muted">{enabled ? 'Saldo rekening dan arus kas sejak tanggal saldo awal.' : 'Saldo kas menunggu konfirmasi saldo awal.'}</p>}
           </div>
@@ -332,7 +357,10 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
             <Icon name="add-circle-bold-duotone" />Catat
           </Button></div>}
         </header>
-        {notice && <div className="native-notice"><Feedback tone="success">{notice}</Feedback></div>}
+        {import.meta.env.MODE === 'connected-alpha' && connected ? <>
+          {connected.panel}
+          {!connected.blocked && notice && <div className="native-notice"><Feedback tone="success">{notice}</Feedback></div>}
+        </> : notice && <div className="native-notice"><Feedback tone="success">{notice}</Feedback></div>}
         {revisionError && <Feedback tone="error">{revisionError}</Feedback>}
         {history ? <TransactionHistory controller={controller}
           onRevision={(id, action) => {
@@ -354,9 +382,10 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
           <p className="muted">Isi saldo awal, lalu pilih Catat untuk memasukkan pemasukan, pengeluaran, atau transfer contoh. Gunakan Sesuaikan saldo untuk meninjau selisih pada rekening.</p>
           <p className="muted">Tambah rekening saat setup atau mulai hari bisnis setelah tanggal saldo awal. Rekening tambahan mulai dari Rp0.</p>
           <p className="muted">Buka Riwayat untuk mencari transaksi, memfilter tanggal dan mengelola kategori contoh.</p>
-          <p className="muted">Gunakan data sintetis saja. Reset, muat ulang, atau buka tab baru untuk memulai dari setup awal.</p>
+          {import.meta.env.MODE === 'connected-alpha' && connected ? <p className="muted">Gunakan pilihan sintetis. Setelah muat ulang, hubungkan akun uji yang sama dan buka dummy.</p>
+            : <p className="muted">Gunakan data sintetis saja. Reset, muat ulang, atau buka tab baru untuk memulai dari setup awal.</p>}
         </Card>}
-        {!sandbox && <MockControls controller={controller} onOpened={() => {
+        {(import.meta.env.MODE === 'connected-alpha' && connected ? false : !sandbox) && <MockControls controller={controller} onOpened={() => {
           setSetupKey(value => value + 1);
           setNotice('Data contoh dibuka kembali.');
         }} />}
@@ -364,7 +393,7 @@ export function NativePreview({ controller, sandbox = false }: Props & { sandbox
     </div>
     <Navigation mobile history={history} enabled={enabled} onEntry={openEntry} />
     {entry && <TransactionForm notice={sandboxNotice} controller={controller} command={entry} onClose={() => setEntry(undefined)}
-      onSaved={() => { setEntry(undefined); setNotice('Transaksi terkonfirmasi di pratinjau.'); }} />}
+      onSaved={() => { setEntry(undefined); setNotice(import.meta.env.MODE === 'connected-alpha' && connected ? 'Transaksi tersimpan dan terverifikasi.' : 'Transaksi terkonfirmasi di pratinjau.'); }} />}
     {revision?.action === 'correct' && <TransactionForm notice={sandboxNotice} controller={controller}
       revision={revision.review} onClose={() => setRevision(undefined)}
       onSaved={() => { setRevision(undefined); setNotice('Koreksi tersimpan. Transaksi asli tetap di riwayat.'); }} />}
