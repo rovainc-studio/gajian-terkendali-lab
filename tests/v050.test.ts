@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { debtPosition, installmentRatio } from '../engineering/m3_1-native/debt-plan';
 import { allocate, basisFor, budgetNeedsReview, cycleAt, cycleActual, shiftPayday } from '../engineering/m3_1-native/payday-plan';
-import { controllerFor, effective, exampleWorkspace, MockNotebook, packNative, planningFacts } from '../src/v050/notebook';
+import { controllerFor, effective, exampleWorkspace, MockNotebook, planningFacts } from '../src/v050/notebook';
+import { captureNative } from '../src/v050/native-intent';
 import type { Action, Workspace } from '../src/v050/notebook';
 
 const account = 'rekening-awal';
@@ -41,11 +42,11 @@ describe('K06 siklus gajian dan anggaran', () => {
     const category = before.native.categories.find(row => row.id === 'expense-food')!;
     expect(c.manageCategory({ action: 'edit', id: category.id, style: { ...category, budgetGroup: 'wants' },
       expectedVersion: before.native.version }).ok).toBe(true);
-    const after = await mock.commit(before.native.version, { kind: 'native', snapshot: packNative(c.snapshot) });
+    const after = await mock.commit(before.native.version, { kind: 'native', command: captureNative(c) });
     expect(planningFacts(after).actual).toEqual(actual);
     expect(basisFor(actual, '5800000', true)).toEqual({ origin: 'salary', salary: '6200000', extra: '450000', total: '6650000' });
-    expect(allocate('1', '50/30/20')).toEqual(['1', '0', '0']);
-    expect(allocate('12345678901', '60/25/15')).toEqual(['7407407341', '3086419725', '1851851835']);
+    expect(allocate('1', '50/30/20')).toEqual(['0', '0', '1']);
+    expect(allocate('12345678901', '60/25/15')).toEqual(['7407407340', '3086419725', '1851851836']);
     expect(allocate('100', '70/20/10')).toEqual(['70', '20', '10']);
   });
 
@@ -57,7 +58,7 @@ describe('K06 siklus gajian dan anggaran', () => {
     const change = c.startTransactionChange(salary.event.id);
     if (!change.ok) throw new Error('Ulasan gaji gagal');
     expect(c.changeTransaction(change.value, 'Uji batal gaji').ok).toBe(true);
-    const cancelled = await mock.commit(before.native.version, { kind: 'native', snapshot: packNative(c.snapshot) });
+    const cancelled = await mock.commit(before.native.version, { kind: 'native', command: captureNative(c) });
     const { plan, actual } = planningFacts(cancelled);
     const estimate = basisFor(actual, cancelled.estimate, false);
     expect(estimate).toMatchObject({ origin: 'estimate', total: '5800000' });
@@ -130,7 +131,7 @@ describe('K07 kewajiban dan kas', () => {
     expect(position(anomaly)).toMatchObject({ historicalExcess: true, remaining: '0' });
     expect(cash(anomaly)).toBe(cash(state));
     const pair = state.debts.map(debt => debtPosition(debt, effective(state.native), state.prior, state.links, state.native.today));
-    expect(installmentRatio(pair, '6200000')).toMatchObject({ monthly: '880000', tenths: '142', partial: false });
+    expect(installmentRatio(pair, '6200000')).toMatchObject({ monthly: '860000', tenths: '139', partial: false });
     expect(installmentRatio(pair.slice(1), '1000000').warning).toBe(false);
     expect(installmentRatio(pair.slice(1), '999999').warning).toBe(true);
     expect(installmentRatio([{ ...pair[1], remaining: null, pending: true }], '500000')).toMatchObject({ partial: true, warning: false });
@@ -156,9 +157,10 @@ it('guards the 64-version boundary and refuses a Native snapshot that rewrites h
   const initial = exampleWorkspace();
   const candidate = controllerFor(initial.native);
   expect(candidate.manageAccount({ kind: 'rename', id: account, label: 'Operasional contoh', expectedVersion: initial.native.version }).ok).toBe(true);
-  const changed = packNative(candidate.snapshot);
-  changed.transactionDetails[0] = [changed.transactionDetails[0][0], { ...changed.transactionDetails[0][1], note: 'Diubah' }];
-  await expect(new MockNotebook(initial).commit(initial.native.version, { kind: 'native', snapshot: changed })).rejects.toThrow(/audit/);
+  const command = captureNative(candidate);
+  if (command.kind !== 'account') throw new Error('Mutasi fixture bukan rekening');
+  const changed = { ...command, payload: { ...command.payload, snapshot: { unexpected: true } } };
+  await expect(new MockNotebook(initial).commit(initial.native.version, { kind: 'native', command: changed })).rejects.toThrow(/Struktur rekening/);
   const cap = new MockNotebook({ ...initial, native: { ...initial.native, version: 62 } });
   await cap.commit(62, { kind: 'cycle', day: 31, estimate: null });
   await expect(cap.commit(63, { kind: 'cycle', day: 28, estimate: null })).rejects.toThrow(/64 versi/);

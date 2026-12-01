@@ -12,7 +12,7 @@ export const budgetPresets = {
 export type BudgetPreset = keyof typeof budgetPresets;
 export type BudgetBasis = Readonly<{ origin: 'salary' | 'estimate' | 'missing'; salary: string | null; extra: string; total: string | null }>;
 export type BudgetPlan = Readonly<{
-  start: string; includeExtra: boolean; basis: BudgetBasis; shares: BudgetShares; preset: BudgetPreset | 'manual';
+  start: string; version: number; overageAcknowledged: boolean; includeExtra: boolean; basis: BudgetBasis; shares: BudgetShares; preset: BudgetPreset | 'manual';
 }>;
 
 export function requireIdr(value: unknown, kind: 'signed' | 'nonnegative' | 'positive' = 'nonnegative') {
@@ -118,11 +118,18 @@ export function basisFor(actual: ReturnType<typeof cycleActual>, estimate: strin
 export function allocate(total: string, preset: BudgetPreset): BudgetShares {
   const amount = requireIdr(total);
   const rates = budgetPresets[preset];
+  const needs = amount * rates[0] / 100n;
   const wants = amount * rates[1] / 100n;
-  const savings = amount * rates[2] / 100n;
-  return [(amount - wants - savings).toString(), wants.toString(), savings.toString()];
+  return [needs.toString(), wants.toString(), (amount - needs - wants).toString()];
 }
 
 export function budgetNeedsReview(plan: BudgetPlan, basis: BudgetBasis) {
   return plan.basis.origin !== basis.origin || plan.basis.salary !== basis.salary || plan.basis.extra !== basis.extra;
+}
+
+export function budgetTotals(basis: string, shares: BudgetShares) {
+  const allocated = shares.reduce((sum, share) => sum + requireIdr(share), 0n);
+  const difference = requireIdr(basis) - allocated;
+  return { allocated: allocated.toString(), remaining: difference >= 0n ? difference.toString() : null,
+    deficit: difference < 0n ? (-difference).toString() : null };
 }

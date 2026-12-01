@@ -142,3 +142,7 @@ Pemilik melaporkan Connected Alpha protected online dan diagnostik dummy 5/5. Pe
 ## GT2 v0.5.0 — Review UI dan K06–K07
 
 Basis `5846101`. Jalankan `npm run dev:v050` pada loopback untuk review Ringkasan, Catat, Riwayat, Rencana, Utang, Rekening dan Pengaturan. Status kas bersumber dari Native Finance Engine. Perubahan dan pemulihan tab memakai log mock sintetis, dengan versi dan hash head dalam memori. Ketiga build lama identik terhadap basis. Aturan anggaran/rasio akhir dan perubahan schema layout Connected tetap menunggu review. Hentikan proses lokal untuk rollback. [Screenshot, hasil uji dan amendemen](docs/GT2_V050_REVIEW.md)
+
+## GT2 v0.5.0 — Perhitungan dan persiapan Connected
+
+PR #37 merged pada `78286a6` sebagai prototipe sintetis lokal. Tindak lanjut memperbaiki total dan konfirmasi anggaran, cakupan status cicilan, serta replay intent. Layout 3 calon hanya diuji dengan workbook dummy mock dan checkpoint terpisah. Protected Connected Alpha tetap memakai layout 2. Skema baru dan aturan percobaan menunggu satu keputusan pemilik sebelum uji Sheets. Status QC hosted dari PR #35 dan seluruh gate tetap berlaku. [Paket review dan bukti](docs/GT2_V050_CONNECTED_REVIEW.md)

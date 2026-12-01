@@ -170,7 +170,7 @@
 .v-check input { inline-size: 1.1rem; block-size: 1.1rem; accent-color: var(--primary); }
 .v-inline { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; padding: .72rem; background: var(--v-inset); border-radius: .7rem; font-size: .88rem; }
 .v-inline small { display: block; color: var(--muted); }
-.v-manual, .v-date-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; }
+.v-date-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; }
 .v050 .field, .v050 input[type="date"] { min-inline-size: 0; }
 .v050 input[type="date"] { inline-size: 100%; display: block; }
 .v-debt-summary { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .2rem 1rem; }
@@ -256,3 +256,5 @@
   .v-bottom a .icon { transition: transform 160ms ease; }
   .v-bottom a[aria-current="page"] .icon { transform: translateY(-1px); }
 }
+
+.v-slot-value { text-align: right; flex: none; }

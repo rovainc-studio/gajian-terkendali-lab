@@ -12,12 +12,12 @@ import type { Action, Workspace } from './notebook';
 import type { Write } from './planning';
 import { dateText, Panel, PanelHead, ScreenHead } from './views';
 
-type Editor = 'register' | 'pay' | 'split' | 'disburse' | 'history';
+type Editor = 'register' | 'pay' | 'split' | 'disburse' | 'history' | 'link';
 const profiles = [
-  { name: 'Kamera contoh', principal: '1800000', firstDue: '2026-01-02', installments: 6, monthly: '325000' },
+  { name: 'Kamera contoh', principal: '1800000', firstDue: '2026-01-02', installments: 6, monthly: '320000' },
   { name: 'Dana pendidikan contoh', principal: '3000000', firstDue: '2026-01-31', installments: 8, monthly: null },
 ];
-const dueLabel = { covered: 'Terpenuhi', partial: 'Sebagian', late: 'Lewat jatuh tempo', planned: 'Terjadwal', unknown: 'Nominal belum diketahui' };
+const dueLabel = { covered: 'Terpenuhi', partial: 'Sebagian', late: 'Lewat jatuh tempo', planned: 'Terjadwal', unknown: 'Belum terkonfirmasi' };
 const metadata = { principal: 'Pokok', interest: 'Bunga', admin: 'Administrasi', penalty: 'Denda' } as const;
 const options: { debit: string; split: RepaymentSplit }[] = [
   { debit: '325000', split: { principal: '300000', interest: '20000', admin: '5000', penalty: '0' } },
@@ -70,6 +70,8 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
       void save({ kind: 'disburse', debtId: item.debt.id, account, date, ...loan });
     } else if (item && editor === 'split') {
       void save({ kind: 'allocate', debtId: item.debt.id, paymentId: pending, split: option.split, reason: 'Rincian tagihan sintetis telah dikonfirmasi' });
+    } else if (item && editor === 'link') {
+      void save({ kind: 'link', debtId: item.debt.id, paymentId: pending, due: due || null });
     } else if (item && editor === 'history') {
       void save({ kind: 'history', payment: { id: 'bukti-' + crypto.randomUUID(), debtId: item.debt.id,
         date: historicalDay, debit: option.debit, split: unknown ? null : option.split } });
@@ -85,7 +87,7 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
       <div><small>Cicilan bulanan diketahui</small><strong>{money(ratio.monthly)}</strong></div>
       <div><small>{basis.origin === 'estimate' ? 'Rasio dari estimasi gaji' : 'Rasio dari gaji tercatat'}</small><strong>{percent ? percent.slice(0, -1) + ',' + percent.slice(-1) + '%' : '—'}</strong>
         {ratio.partial && <span className="v-chip">Cakupan sebagian</span>}</div>
-      <p>{ratio.warning ? 'Rasio cicilan melebihi 30% dari gaji tercatat.' :
+      <p>{ratio.warning ? basis.origin === 'estimate' ? 'Rasio cicilan melebihi 30% dari estimasi gaji.' : 'Rasio cicilan melebihi 30% dari gaji tercatat.' :
         'Perhitungan mencakup utang aktif yang disembunyikan.'}</p>
     </Panel>
     <div className="v-grid v-debt-grid">
@@ -129,9 +131,13 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
           </div>}
         </Panel>
         <Panel><PanelHead title="Jadwal cicilan" />
+          <p className="v-note">Pokok dan bunga terkonfirmasi dihitung pada jadwal yang dipilih. Administrasi dan denda tetap tercatat sebagai biaya.</p>
           <ul className="v-simple-list">{item.scheduled.map(slot => <li key={slot.due}>
-            <span><strong>{dateText(slot.due, true)}</strong><small>{dueLabel[slot.status]}</small></span>
-            <strong>{item.debt.monthly === null ? '—' : money(item.debt.monthly)}</strong>
+            <span><strong>{dateText(slot.due, true)}</strong><small>{item.debt.monthly === null ? 'Nominal belum diketahui' : slot.status === 'unknown' && slot.pending ?
+                'Menunggu pembagian' : dueLabel[slot.status]}
+                {slot.pending && slot.status === 'partial' && ' · Menunggu pembagian'}</small></span>
+            <span className="v-slot-value"><strong>{item.debt.monthly === null ? '—' : money(item.debt.monthly)}</strong>
+              {slot.fulfilled !== '0' && <small>{money(slot.fulfilled)} terkonfirmasi</small>}</span>
           </li>)}</ul>
         </Panel>
         <Panel><PanelHead title="Bukti pembayaran" action={item.debt.openedOn <= historicalDay &&
@@ -142,11 +148,14 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
           <ul className="v-simple-list">{[...item.effective, ...item.prior].sort((a, b) => b.date.localeCompare(a.date)).map(row =>
             <li key={row.id}><span><strong>{dateText(row.date, true)} · {money(row.debit)}</strong>
               <small>{row.date < state.native.baseline.date ? 'Bukti sebelum saldo awal · tanpa dampak kas' : row.split ? 'Pembagian terkonfirmasi' : 'Pembagian belum diketahui'}</small>
+              <small>{row.due ? 'Tertaut ke ' + dateText(row.due, true) : 'Tanpa tautan jadwal'}</small>
               {row.split && <small>{Object.entries(metadata).map(([key, label]) =>
                 label + ' ' + money(row.split![key as keyof RepaymentSplit])).join(' · ')}</small>}</span>
+              <div className="v-actions">
+              <Button variant="quiet" onClick={() => { setPending(row.id); setDue(row.due ?? ''); setEditor('link'); }}>Atur tautan jadwal</Button>
               {row.date >= state.native.baseline.date && <Button variant="quiet" onClick={() => {
                 setPending(row.id); setPayment(options.findIndex(choice => choice.debit === row.debit)); setEditor('split');
-              }}>{row.split ? 'Koreksi pembagian' : 'Tinjau pembagian'}</Button>}
+              }}>{row.split ? 'Koreksi pembagian' : 'Tinjau pembagian'}</Button>}</div>
               {state.native.audit.some(audit => audit.payload.kind === 'confirm_allocation' && audit.references.originalRecordId === row.id) &&
                 <details className="v-audit"><summary>Jejak pembagian</summary><ul>
                   {state.native.audit.filter(audit => audit.payload.kind === 'confirm_allocation' &&
@@ -155,7 +164,7 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
         </Panel>
       </div>}
     </div>
-    {editor && <Dialog drawer title={{ register: 'Daftarkan utang', pay: 'Catat pembayaran', split: 'Tinjau pembagian', disburse: 'Catat pencairan', history: 'Bukti sebelum saldo awal' }[editor]}
+    {editor && <Dialog drawer title={{ register: 'Daftarkan utang', pay: 'Catat pembayaran', split: 'Tinjau pembagian', disburse: 'Catat pencairan', history: 'Bukti sebelum saldo awal', link: 'Tautkan ke jadwal' }[editor]}
       onClose={close} busy={busy}>
       <form className="entry-form" onSubmit={event => { event.preventDefault(); submit(); }}>
         {editor === 'register' && <>
@@ -186,6 +195,13 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
             <option value="">Tanpa jadwal</option>{item?.scheduled.map(slot => <option value={slot.due} key={slot.due}>{dateText(slot.due, true)}</option>)}
           </Select>}
           <label className="v-check"><input type="checkbox" checked={unknown} onChange={event => setUnknown(event.target.checked)} /> Pembagian belum diketahui</label>
+        </>}
+        {editor === 'link' && <>
+          <Select label="Jadwal terkait" value={due} onChange={event => setDue(event.target.value)}>
+            <option value="">Tanpa jadwal</option>
+            {item?.scheduled.map(slot => <option key={slot.due} value={slot.due}>{dateText(slot.due, true)}</option>)}
+          </Select>
+          <p className="v-note">Perubahan ini hanya memperbarui status jadwal. Debit dan saldo tetap sama.</p>
         </>}
         {editor === 'split' && <Select label="Bukti pembagian contoh" value={payment} onChange={event => setPayment(Number(event.target.value))}>
           {options.map((choice, index) => choice.debit === pendingDebit &&

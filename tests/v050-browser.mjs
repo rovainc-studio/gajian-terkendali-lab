@@ -132,6 +132,17 @@ try {
       await geometry(page);
       await shot(page, form + '-rencana-' + theme);
       await axe(page, form + ' rencana ' + theme);
+      await button(page, 'Ubah rencana').click();
+      await dialog(page).getByLabel('Pembagian').selectOption('manual');
+      await dialog(page).getByLabel('Pilihan Keinginan').selectOption('3600000');
+      await dialog(page).getByLabel('Pilihan Tabungan').selectOption('3600000');
+      await visible(dialog(page).getByText('Defisit rencana', { exact: true }));
+      assert.equal(await button(dialog(page), 'Konfirmasi rencana').isDisabled(), true);
+      await dialog(page).getByLabel('Saya memahami defisit rencana ini').focus();
+      await shot(page, form + '-defisit-' + theme);
+      if (form === 'mobile') await axe(page, form + ' defisit ' + theme);
+      await page.keyboard.press('Escape');
+      await hide(page);
       await route(page, 'utang', 'Utang & cicilan');
       await geometry(page);
       await shot(page, form + '-utang-' + theme);
@@ -209,6 +220,17 @@ try {
   await button(dialog(page), 'Konfirmasi rencana').click();
   await hide(page);
   await visible(page.getByText(/Gaji tercatat · Rp6.650.000 · 70\/20\/10/));
+  await button(page, 'Ubah rencana').click();
+  await dialog(page).getByLabel('Pembagian').selectOption('manual');
+  await dialog(page).getByLabel('Pilihan Tabungan').selectOption('3600000');
+  assert.equal(await button(dialog(page), 'Konfirmasi rencana').isDisabled(), true);
+  await dialog(page).getByLabel('Saya memahami defisit rencana ini').check();
+  await dialog(page).getByLabel('Sertakan pemasukan tambahan').uncheck();
+  assert.equal(await button(dialog(page), 'Konfirmasi rencana').isDisabled(), true);
+  await dialog(page).getByLabel('Saya memahami defisit rencana ini').check();
+  await button(dialog(page), 'Konfirmasi rencana').click();
+  await hide(page);
+  await visible(page.getByText('Defisit rencana', { exact: true }));
   await page.getByLabel('Periode').selectOption('2025-11-25');
   await visible(page.getByText('Belum ada rencana tersimpan untuk siklus ini.'));
   console.log('Lulus K06: hari 31, siklus lama, basis tambahan dan alokasi tanpa mutasi kas');
@@ -230,6 +252,10 @@ try {
   await button(dialog(page), 'Simpan catatan').click();
   await hide(page);
   await visible(page.getByText('Belum terkonfirmasi', { exact: true }));
+  const schedule = page.locator('.v-panel').filter({ has: page.getByRole('heading', { name: 'Jadwal cicilan' }) });
+  await visible(schedule.getByText('Menunggu pembagian', { exact: true }));
+  await schedule.scrollIntoViewIfNeeded();
+  await shot(page, 'mobile-cicilan-belum-terkonfirmasi');
   await button(page, 'Tinjau pembagian').click();
   await button(dialog(page), 'Konfirmasi pembagian').click();
   await hide(page);
@@ -239,6 +265,12 @@ try {
   await button(dialog(page), 'Konfirmasi pembagian').click();
   await hide(page);
   await visible(page.getByText('Jejak pembagian'));
+  await visible(schedule.getByText('Sebagian', { exact: true }));
+  await button(page, 'Atur tautan jadwal').click();
+  await dialog(page).getByLabel('Jadwal terkait').selectOption('');
+  await button(dialog(page), 'Simpan catatan').click();
+  await hide(page);
+  assert.equal(await schedule.getByText('Sebagian', { exact: true }).count(), 0);
   await route(page, 'ringkasan', 'Ringkasan');
   await cash(page, 'Rp7.750.000');
   await route(page, 'pengaturan', 'Pengaturan');
@@ -252,6 +284,42 @@ try {
   await cash(page, 'Rp6.297.500');
   await test.checked();
   console.log('Lulus K07 & pemulihan: registrasi, pencairan, debit, alokasi, koreksi, Rp0, replay, reset; tanpa storage/jaringan eksternal');
+  // Use a separate profile for the storage proof. The default app never touches IndexedDB.
+  const proofContext = await browser.newContext();
+  const proofPage = await proofContext.newPage();
+  await proofPage.goto(entry);
+  async function checkpointRun(retry = false) {
+    return proofPage.evaluate(async retry => {
+      const { indexedProofStore } = await import('/src/native-preview/alpha/connected/idb.ts');
+      const { seed } = await import('/src/native-preview/alpha/connected/fixture.ts');
+      const { newReviewWorkbook, ReviewIncremental } = await import('/src/v050/incremental-mock.ts');
+      const binding = { fileId: 'review-browser-cas', datasetId: 'review-cas' };
+      // Recreate the unchanged remote mock after an injected timeout before commit.
+      const { target, witness } = await newReviewWorkbook(binding, seed);
+      const client = new ReviewIncremental(target, indexedProofStore(binding));
+      const intent = { id: 'cas-cycle', actorId: 'aktor-sintetis', recordedAt: '2026-01-02T02:00:00.000Z',
+        reason: 'Uji checkpoint', action: { kind: 'cycle', day: 31, estimate: null } };
+      if (retry) {
+        if ((await client.open()).status !== 'unresolved-before-commit') throw Error('Pending tidak bertahan setelah reload');
+        if ((await client.commit(intent, witness)).status !== 'verified') throw Error('Retry persis gagal');
+        if ((await indexedProofStore(binding).read()).pending) throw Error('Pending tidak dibersihkan oleh readback');
+      } else {
+        await client.pair(witness);
+        const writes = await Promise.allSettled([
+          client.commit(intent, witness, 'before'),
+          new ReviewIncremental(target, indexedProofStore(binding)).commit(intent, witness, 'before'),
+        ]);
+        if (writes.filter(result => result.reason?.message.includes('Checkpoint berubah')).length !== 1) {
+          throw Error('CAS IndexedDB tidak memilih satu penulis');
+        }
+      }
+    }, retry);
+  }
+  await checkpointRun();
+  await proofPage.reload();
+  await checkpointRun(true);
+  await proofContext.close();
+  console.log('Lulus checkpoint mock: CAS IndexedDB, pending setelah reload profil uji, retry persis, readback');
 } finally {
   await browser.close();
 }

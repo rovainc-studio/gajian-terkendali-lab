@@ -26,7 +26,9 @@ export function validateDebt(debt: Debt) {
 }
 
 export function debtPosition(debt: Debt, events: readonly LedgerEvent[], historical: readonly PriorPayment[], links: readonly DueLink[], today: string) {
-  const prior = historical.filter(payment => payment.debtId === debt.id);
+  const dueFor = (id: string) => links.find(link => link.paymentId === id)?.due;
+  const prior = historical.filter(payment => payment.debtId === debt.id && payment.date <= today)
+    .map(payment => ({ ...payment, due: dueFor(payment.id) }));
   const effective = events.filter((event): event is PaymentEvent =>
     (event.kind === 'repayment' || event.kind === 'observed_repayment') && event.debtId === debt.id &&
     event.date <= today && (event.status === 'posted' || event.status === 'imported'));
@@ -34,7 +36,7 @@ export function debtPosition(debt: Debt, events: readonly LedgerEvent[], histori
     const split = event.kind === 'repayment' ? { principal: event.principal, interest: event.interest,
       admin: event.admin, penalty: event.penalty } : event.allocation;
     const debit = event.observedDebit ?? (split ? splitDebit(split).toString() : '0');
-    return { id: event.id, date: event.date, split, debit, due: links.find(link => link.paymentId === event.id)?.due };
+    return { id: event.id, date: event.date, split, debit, due: dueFor(event.id) };
   });
   const knownHistorical = prior.reduce((sum, row) => sum + BigInt(row.split?.principal ?? '0'), 0n);
   const principal = paymentRows.reduce((sum, row) => sum + BigInt(row.split?.principal ?? '0'), knownHistorical);
@@ -43,10 +45,15 @@ export function debtPosition(debt: Debt, events: readonly LedgerEvent[], histori
   const difference = obligation - principal;
   const scheduled = Array.from({ length: debt.installments }, (_, index) => {
     const due = shiftPayday(debt.firstDue, index, +debt.firstDue.slice(-2));
-    const paid = paymentRows.filter(row => row.due === due).reduce((sum, row) => sum + BigInt(row.debit), 0n);
+    const linked = [...prior, ...paymentRows].filter(row => row.due === due);
+    const pending = linked.some(row => !row.split);
+    // Provisional K07 rule for this local draft. Only confirmed principal and interest satisfy a slot.
+    const fulfilled = linked.reduce((sum, row) =>
+      sum + (row.split ? BigInt(row.split.principal) + BigInt(row.split.interest) : 0n), 0n);
     const amount = debt.monthly === null ? null : BigInt(debt.monthly);
-    const status: 'unknown' | 'covered' | 'partial' | 'late' | 'planned' = amount === null ? 'unknown' : paid >= amount ? 'covered' : paid > 0n ? 'partial' : due < today ? 'late' : 'planned';
-    return { due, paid: paid.toString(), status };
+    const status: 'unknown' | 'covered' | 'partial' | 'late' | 'planned' = amount === null ? 'unknown' :
+      fulfilled >= amount ? 'covered' : fulfilled > 0n ? 'partial' : pending ? 'unknown' : due < today ? 'late' : 'planned';
+    return { due, fulfilled: fulfilled.toString(), pending, status };
   });
   return { debt, effective: paymentRows, prior, pending, paid: principal.toString(),
     remaining: pending ? null : (difference > 0n ? difference : 0n).toString(),

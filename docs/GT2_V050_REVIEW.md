@@ -1,5 +1,7 @@
 # GT2 v0.5.0 · Review lokal
 
+Dokumen ini merekam prototipe PR #37. [Tindak lanjut anggaran, cicilan, dan persiapan Sheets](GT2_V050_CONNECTED_REVIEW.md)
+
 Jalankan dengan Node 24 dan buka **http://127.0.0.1:5179/v050.html**.
 
 ```sh

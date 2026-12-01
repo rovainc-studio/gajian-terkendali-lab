@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 v0.5.0 · Penyempurnaan anggaran dan cicilan
+
+Total dan sisa anggaran dengan konfirmasi defisit manual, pembulatan preset sesuai acuan legacy, status jadwal dari bukti teralokasi, serta persiapan layout incremental berbasis intent di mock. [Paket review](docs/GT2_V050_CONNECTED_REVIEW.md)
+
 ## GT2 v0.5.0 · Pratinjau lokal
 
 Shell Native untuk alur Catat, Riwayat, rekening dan Pengaturan. Siklus gajian, rencana pengeluaran serta tabungan, registrasi dan pembayaran cicilan, dan pemulihan memakai mock sintetis dalam memori. [Tampilan dan bukti review](docs/GT2_V050_REVIEW.md)
