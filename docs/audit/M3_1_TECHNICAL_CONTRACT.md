@@ -263,3 +263,7 @@ Otorisasi Issue #29 mencakup preflight dummy baca-saja, skema native-only, renca
 ## Usulan amendemen Private Alpha — layout 2 dan kepercayaan owner-only
 
 Layout 2 menyimpan genesa dan mutasi immutable, replay K01–K05, hash berantai, dan guard permanen dalam batch yang sama dengan append serta update head. Pengujian hanya lokal. Opsi alpha owner-only mengusulkan checkpoint monoton perangkat dan backup yang dikuasai pemilik. Pemangkasan setelah prefix yang tidak pernah dipastikan tetap mungkin. Gate witness independen dan aktivasi tulis tetap berlaku sampai persetujuan eksplisit. [Usulan, bukti dan langkah uji dummy](../PRIVATE_ALPHA_INCREMENTAL.md)
+
+## Connected dummy yang diotorisasi
+
+Pemilik menerima layout 2 dan batas kepercayaan owner-only untuk uji tulis pada file dummy baru berpenanda di akun uji M1. Harness berjalan opt-in pada origin localhost M1. Otorisasi tahap ini mencakup pengujian dummy. Witness independen, data nyata dan deployment tetap mengikuti gate masing-masing. [Otorisasi](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/29#issuecomment-7288063343) · [Uji Connected](../PRIVATE_ALPHA_CONNECTED.md)

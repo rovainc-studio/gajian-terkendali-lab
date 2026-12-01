@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite --strictPort",
+    "dev:connected": "vite --mode connected-alpha --strictPort",
     "dev:native": "vite --host 127.0.0.1 --strictPort --mode native-preview",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",

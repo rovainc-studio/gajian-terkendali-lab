@@ -9,8 +9,8 @@ export type LocalState = Readonly<{ accepted: Checkpoint; pending?: Pending }>;
 
 /** Proposal for a device-local store. The sandbox never uses this interface. */
 export interface CheckpointStore {
-  read(): LocalState | undefined;
-  compareAndSet(expected: LocalState | undefined, next: LocalState): boolean;
+  read(): LocalState | undefined | Promise<LocalState | undefined>;
+  compareAndSet(expected: LocalState | undefined, next: LocalState): boolean | Promise<boolean>;
 }
 
 export function checkLocal(binding: Binding, state: LocalState) {
@@ -22,6 +22,23 @@ export function checkLocal(binding: Binding, state: LocalState) {
     pending.version === state.accepted.version + 1 && validDigest(pending.digest)), 'Bukti pending tidak sah.');
 }
 
+export function validateAdvance(before: LocalState | undefined, next: LocalState, binding: Binding) {
+  checkLocal(binding, next);
+  if (before) {
+    checkLocal(binding, before);
+    check(next.accepted.version >= before.accepted.version &&
+      (next.accepted.version !== before.accepted.version || next.accepted.digest === before.accepted.digest),
+    'Checkpoint lokal tidak dapat dimundurkan atau diganti pada versi yang sama.');
+    if (before.pending && next.accepted.version === before.accepted.version) {
+      check(next.pending && same(before.pending, next.pending), 'Pending tidak boleh dibuang atau diganti.');
+    }
+  }
+}
+
+export function matchesLocal(left: LocalState | undefined, right: LocalState | undefined) {
+  return left === undefined || right === undefined ? left === right : same(left, right);
+}
+
 export class MemoryCheckpointStore implements CheckpointStore {
   private state?: LocalState;
 
@@ -30,14 +47,8 @@ export class MemoryCheckpointStore implements CheckpointStore {
   }
 
   compareAndSet(expected: LocalState | undefined, next: LocalState) {
-    if ((this.state === undefined || expected === undefined) ? this.state !== expected : !same(this.state, expected)) return false;
-    checkLocal(next.accepted, next);
-    if (this.state) {
-      checkCheckpoint(this.state.accepted, next.accepted);
-      check(next.accepted.version >= this.state.accepted.version &&
-        (next.accepted.version !== this.state.accepted.version || next.accepted.digest === this.state.accepted.digest),
-      'Checkpoint lokal tidak dapat dimundurkan atau diganti pada versi yang sama.');
-    }
+    if (!matchesLocal(this.state, expected)) return false;
+    validateAdvance(this.state, next, this.state?.accepted ?? next.accepted);
     this.state = structuredClone(next);
     return true;
   }
