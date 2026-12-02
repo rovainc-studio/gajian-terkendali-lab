@@ -101,7 +101,7 @@ def access_team(host, path):
     status, headers, _ = request(f"https://{host}{path}")
     location = urlsplit(headers.get("Location", ""))
     require(status in (302, 303) and location.scheme == "https" and matches(r"[a-z0-9-]+\.cloudflareaccess\.com", location.netloc) and
-            location.path.startswith("/cdn-cgi/access/login/"), "Access tidak terverifikasi untuk origin dan aset.")
+            location.path.startswith("/cdn-cgi/access/login/"), f"Access belum terverifikasi pada {host}{path} (HTTP {status}).")
     return location.netloc
 
 
@@ -214,10 +214,24 @@ def preflight(candidate, _unused):
     stable = stable_deployment(cloudflare(account, token))
     print(f"Cloudflare Pages terautentikasi untuk target Direct Upload. Deployment stabil {stable}.")
     entries = manifest(candidate)
-    team = access_team(HOST, "/")
-    for path in ("/", "/index.html", "/_headers", *("/" + name for name in entries if name.startswith(("assets/", "licenses/")))):
-        access_required(ALIAS, path, team)
-    print("Apex dan rute kandidat pada alias menolak akses anonim. Kuota Cloudflare dan hash-host baru belum dibuktikan.")
+    failed = False
+    routes = [(HOST, "/"), (HOST, "/index.html"), (ALIAS, "/"), (ALIAS, "/index.html"), (ALIAS, "/_headers")]
+    routes.extend((ALIAS, "/" + name) for name in entries if name.startswith(("assets/", "licenses/")))
+    team = None
+    for host, path in routes:
+        try:
+            observed = access_team(host, path)
+            require(team is None or team == observed, f"Team Access berbeda pada {host}{path}.")
+            team = observed
+            print(f"Access anonim ditolak pada {host}{path}.")
+        except GateError as error:
+            failed = True
+            print(error)
+        except OSError:
+            failed = True
+            print(f"Akses jaringan belum terverifikasi pada {host}{path}.")
+    require(not failed, "Proteksi Access belum terverifikasi untuk seluruh rute.")
+    print("Kuota Cloudflare dan hash-host baru belum dibuktikan.")
 
 
 def deploy(candidate, withdrawal):
