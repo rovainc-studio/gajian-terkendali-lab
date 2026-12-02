@@ -7,6 +7,7 @@ import { money } from '../../presentation';
 export type MutationResult<T, E extends PreviewIssue = PreviewIssue> = { ok: true; value: T } | { ok: false; error: E };
 export type ConnectedControls = {
   blocked: boolean;
+  syntheticFreeInput?: boolean;
   notice: ReactNode;
   panel: ReactNode;
   commit<T, E extends PreviewIssue>(mutate: (candidate: PreviewController) => MutationResult<T, E>, onSaved: (value: T) => void,

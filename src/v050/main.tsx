@@ -23,6 +23,9 @@ import type { ReportDrill } from './reports';
 import { LocalScenario } from './scenario';
 import { DebtLab } from './debt-lab';
 import { FinancialCalendar } from './financial-calendar';
+import { currentWorkspace } from './daily-session';
+import type { DailySession } from './daily-session';
+import { DailyRecovery } from './daily-recovery';
 import { activity, dateText, Feed, Overview, Panel, PanelHead, ScreenHead } from './views';
 
 const links = [
@@ -51,17 +54,26 @@ export type ConnectedSurface = {
   save(action: Action, version: number): Promise<boolean>;
 };
 
-export function App({ connection }: { connection?: ConnectedSurface } = {}) {
-  const localPreview = import.meta.env.DEV && !connection;
-  const [notebook, setNotebook] = useState(() => connection ? undefined : new MockNotebook());
-  const [localState, setState] = useState(() => notebook?.read());
-  const state = connection?.state ?? localState!;
-  const locked = Boolean(connection?.lock) || state.native.version >= mockVersionLimit - 1;
+export function App({ connection, dailySession, initialDark = false }: {
+  connection?: ConnectedSurface; dailySession?: DailySession; initialDark?: boolean;
+} = {}) {
+  const daily = import.meta.env.DEV && !connection ? dailySession : undefined;
+  const localPreview = import.meta.env.DEV && !connection && !daily;
+  const [notebook, setNotebook] = useState(() => connection || daily ? undefined : new MockNotebook());
+  const [localState, setState] = useState(() => daily?.initial ?? notebook?.read());
+  const source = connection?.state ?? localState!;
+  const [clockTime, setClockTime] = useState(() => {
+    if (!daily) return;
+    const now = daily.clock().toISOString();
+    return now < daily.openedAt ? daily.openedAt : now;
+  });
+  const state = useMemo(() => daily && clockTime ? currentWorkspace(source, clockTime) : source, [daily, source, clockTime]);
+  const locked = Boolean(connection?.lock || daily?.pending) || state.native.version >= mockVersionLimit - 1;
   const [screen, setScreen] = useState(() => route(localPreview));
   const [reportVisited, setReportVisited] = useState(screen === 'laporan');
   const [reportDrill, setReportDrill] = useState<ReportDrill>();
   const [categoryQuery, setCategoryQuery] = useState('');
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(import.meta.env.DEV && initialDark);
   const [editor, setEditor] = useState<Editor>();
   const [fault, setFault] = useState('');
   const [toast, setToast] = useState('');
@@ -75,14 +87,17 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   const [receipt, setReceipt] = useState('');
   const isBusy = busy || Boolean(connection?.busy);
   const blocked = isBusy || locked;
-  const revision = useMemo(() => controllerFor(state.native), [state.native]);
+  const revision = useMemo(() => controllerFor(state.native, clockTime), [state.native, clockTime]);
   const writing = useRef(false);
   const projection = revision.projection;
   const balances = projection.ok && projection.value.cashStatus === 'confirmed' ? projection.value : undefined;
   const version = state.native.version;
+  const remainingWrites = mockVersionLimit - 1 - version;
   const startEntry = (categoryId?: string) => {
     if (blocked) return;
-    const command = revision.startTransaction();
+    const time = daily?.clock().toISOString();
+    const controller = time && currentWorkspace(state, time) !== state ? controllerFor(state.native, time) : revision;
+    const command = controller.startTransaction();
     if (!command) return;
     const category = localPreview && categoryId && state.native.categories.find(row => row.id === categoryId && !row.archived && row.kind === 'expense');
     open({ kind: 'entry', command: category
@@ -102,6 +117,17 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
     return () => window.removeEventListener('hashchange', onRoute);
   }, [localPreview]);
 
+  useEffect(() => {
+    if (!daily) return;
+    const refreshDay = () => {
+      const time = daily.clock().toISOString();
+      if (currentWorkspace(state, time) !== state) setClockTime(time);
+    };
+    const interval = window.setInterval(refreshDay, 15_000);
+    window.addEventListener('focus', refreshDay);
+    return () => { window.clearInterval(interval); window.removeEventListener('focus', refreshDay); };
+  }, [daily, state]);
+
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
   useEffect(() => {
     if (!toast) return;
@@ -116,7 +142,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   const close = () => { setEditor(undefined); setFault(''); };
   const select = (id: string) => { location.hash = id; };
 
-  async function write(action: Action) {
+  async function write(action: Action, time?: string) {
     if (writing.current || blocked) return false;
     writing.current = true;
     setBusy(true); setFault(''); setToast('');
@@ -124,6 +150,11 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
       if (connection) {
         if (!await connection.save(action, version)) return false;
         setToast('Terverifikasi di Google Sheets.');
+      } else if (daily) {
+        const submittedAt = time ?? daily.clock().toISOString();
+        setState(await daily.commit(version, action, submittedAt));
+        setClockTime(previous => previous && previous > submittedAt ? previous : submittedAt);
+        setToast('Perubahan terverifikasi di tab ini.');
       } else {
         setState(await notebook!.commit(version, action));
         setToast('Tersimpan selama tab ini dibuka.');
@@ -137,14 +168,49 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
     }
   }
 
+  async function recoverDaily(action: 'export' | 'retry' | File) {
+    if (!daily || writing.current) return;
+    writing.current = true;
+    setBusy(true); setFault(''); setToast('');
+    try {
+      if (action === 'export') {
+        const raw = await daily.exportBackup();
+        const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'gt2-harian-sintetis-v' + version + '.json';
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+        setToast('Cadangan JSON siap disimpan.');
+      } else {
+        if (action === 'retry') {
+          setState(await daily.reopen());
+          setToast('Buku terverifikasi.');
+        } else {
+          if (action.size > 4_000_000) throw new Error('Berkas cadangan terlalu besar.');
+          setState(await daily.verifyBackup(await action.text()));
+          setToast('Cadangan cocok dengan bukti. Versi buku terverifikasi.');
+        }
+        const observedAt = daily.clock().toISOString();
+        setClockTime(previous => previous && previous > observedAt ? previous : observedAt);
+      }
+    } catch (error) {
+      setFault(error instanceof Error ? error.message : 'Cadangan atau buku belum dapat diverifikasi.');
+    } finally {
+      writing.current = false; setBusy(false);
+    }
+  }
+
   const controls: ConnectedControls = {
+    ...(daily ? { syntheticFreeInput: true } : {}),
     blocked, panel: null, notice: fault || connection?.notice ? <Feedback tone="error">{fault || connection?.notice}</Feedback> : null,
     async commit(mutate, onSaved, onIssue) {
       if (blocked) return;
-      const candidate = controllerFor(state.native);
+      const time = daily?.clock().toISOString();
+      const candidate = controllerFor(state.native, time);
       const result = mutate(candidate);
       if (!result.ok) { onIssue(result.error); return; }
-      if (await write({ kind: 'native', command: captureNative(candidate) })) onSaved(result.value);
+      if (await write({ kind: 'native', command: captureNative(candidate) }, time)) onSaved(result.value);
     },
   };
 
@@ -177,7 +243,8 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   const registry = revision.registry;
   const accounts = registry.ok ? registry.value.accounts : [];
   function revise(id: string, kind: 'correct' | 'cancel') {
-    const result = revision.startTransactionChange(id);
+    const controller = daily ? controllerFor(state.native, daily.clock().toISOString()) : revision;
+    const result = controller.startTransactionChange(id);
     if (result.ok) open({ kind, revision: result.value });
     else setFault(issueMessage(result.error));
   }
@@ -207,7 +274,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
           <div className="v-top-actions">
             {screen !== 'ringkasan' && screen !== 'uji-utang' && <Button aria-label="Catat" className="v-top-entry" variant="quiet" disabled={blocked} onClick={() => startEntry()}>
               <Icon name="add-circle-bold-duotone" /><span>Catat</span></Button>}
-            <span className="v-dummy" aria-live="polite" title={balances ? "Data contoh · kas direkonsiliasi" : "Data contoh · kas belum terkonfirmasi"}><i />{connection?.label ?? (balances ? "Data contoh" : "Kas belum terkonfirmasi")}</span>
+            <span className="v-dummy" aria-live="polite" title={balances ? "Data contoh · kas direkonsiliasi" : "Data contoh · kas belum terkonfirmasi"}><i />{connection?.label ?? (daily ? 'Data sintetis · harian' : balances ? "Data contoh" : "Kas belum terkonfirmasi")}</span>
             <Button className="v-theme" aria-label="Tema gelap" aria-pressed={dark} onClick={() => setDark(value => !value)}>
               <svg className="theme-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
                 <g className="theme-sun"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" /></g>
@@ -220,6 +287,13 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
           {connection?.notice && screen !== 'pengaturan' && <Feedback tone="pending">
             {connection.notice} <button className="v-status-link" onClick={() => select('pengaturan')}>Buka Pengaturan</button>
           </Feedback>}
+          {daily?.pending && screen !== 'pengaturan' && <Feedback tone="pending">
+            Ada simpan yang belum terverifikasi. <button className="v-status-link" onClick={() => select('pengaturan')}>Buka Pengaturan</button>
+          </Feedback>}
+          {daily && remainingWrites === 0 && screen !== 'pengaturan' && <Feedback tone="pending">
+            Buku telah mencapai batas uji. <button className="v-status-link" onClick={() => select('pengaturan')}>Buka cadangan di Pengaturan</button>
+          </Feedback>}
+          {daily && screen === 'ringkasan' && <p className="v-note">Saldo kas mengikuti transaksi terkonfirmasi. Estimasi gaji dan sisa alokasi hanya memengaruhi Rencana.</p>}
           {screen === 'ringkasan' && <Overview state={state} controller={revision} onEntry={() => startEntry()} select={select} blocked={blocked}
             recent={recentCategory ? { label: recentCategory.name, open: () => startEntry(recentCategory.id) } : undefined}
             activityRows={ledger} />}
@@ -227,11 +301,15 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
             <Reports state={state} drill={drill} local={localPreview} />
           </div>}
           {screen === 'rencana' && <Planning state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write}
+            freeInput={Boolean(daily)}
             daily={localPreview && <LocalScenario state={state} />}
             calendar={localPreview && <a className="button secondary" href="#kalender"><Icon name="calendar-broken" />Kalender &amp; target</a>} />}
-          {screen === 'utang' && <Debts state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write}
+          {screen === 'utang' && (daily ? <>
+            <ScreenHead title="Utang & cicilan" subtitle="Uji pencatatan utang tersedia di skenario terpisah." />
+            <a className="button secondary" href="/v050.html#utang" target="_blank" rel="noopener">Buka skenario utang sintetis</a>
+          </> : <Debts state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write}
             preview={localPreview && <><a className="button secondary" href="#uji-utang">Prototipe utang</a>
-              <a className="button quiet" href="#kalender">Kalender</a></>} />}
+              <a className="button quiet" href="#kalender">Kalender</a></>} />)}
           {localPreview && screen === 'kalender' && <FinancialCalendar state={state} />}
           {localPreview && screen === 'uji-utang' && <DebtLab />}
           {screen === 'riwayat' && <>
@@ -285,13 +363,14 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
             </Panel>
           </>}
           {screen === 'pengaturan' && <>
-            <ScreenHead title="Pengaturan" subtitle="Rekening, rekonsiliasi, dan pemulihan data contoh." />
+            <ScreenHead title="Pengaturan" subtitle={daily ? 'Rekening, rekonsiliasi, dan cadangan buku harian.' : 'Rekening, rekonsiliasi, dan pemulihan data contoh.'} />
             {connection?.notice && connection.settings}
             <Panel><PanelHead title="Jelajahi GT2" />
               <div className="v-actions">
                 <Button onClick={() => select('laporan')}>Laporan</Button>
                 <Button onClick={() => select('utang')}>Utang &amp; cicilan</Button>
                 {localPreview && <Button onClick={() => open({ kind: 'setup' })}>Mulai dengan data contoh</Button>}
+                {localPreview && <a className="button secondary" href="/v050.html?harian=1">Siapkan pencatatan harian</a>}
               </div>
             </Panel>
             <Panel><PanelHead title="Rekening" action={<Button onClick={() => select('rekening')}>Kelola rekening</Button>} />
@@ -303,9 +382,14 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
                 <div><dt>Selisih rekonsiliasi</dt><dd>{balances ? money(balances.reconciliation.difference) : 'Belum terkonfirmasi'}</dd></div>
                 <div><dt>Saldo awal</dt><dd>{dateText(state.native.baseline.date, true)}</dd></div>
               </dl>
+              {daily && <p className="v-note">{remainingWrites > 0
+                ? 'Sisa kapasitas uji ' + remainingWrites + ' perubahan.'
+                : 'Batas uji tercapai. Buku dapat dibaca dan dicadangkan.'}</p>}
               <p className="v-note">{!connection && 'Perubahan hilang saat halaman dimuat ulang. '}Jangan masukkan data pribadi atau finansial sungguhan.</p>
             </Panel>
-            {connection ? !connection.notice && connection.settings : <Panel><PanelHead title="Pemulihan" />
+            {connection ? !connection.notice && connection.settings : daily
+              ? <DailyRecovery busy={busy} pending={daily.pending} fault={fault} run={recoverDaily} />
+              : <Panel><PanelHead title="Pemulihan" />
               <div className="v-actions">
                 <Button disabled={busy} onClick={async () => {
                   if (writing.current) return;
@@ -322,7 +406,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
             </Panel>}
             <Panel><PanelHead title="Panduan singkat" />
               <div className="v-guide">
-                <details><summary>Bagaimana mencatat transaksi?</summary><p>Pilih Catat, lalu pilih jenis transaksi, nominal contoh, dan rekening. Untuk mengubah transaksi, buka Riwayat dan pilih Koreksi atau Batalkan. Riwayat memperlihatkan alasan perubahan.</p></details>
+                <details><summary>Bagaimana mencatat transaksi?</summary><p>Pilih Catat, lalu {daily ? 'isi' : 'pilih'} jenis transaksi, nominal{daily ? '' : ' contoh'}, dan rekening. Untuk mengubah transaksi, buka Riwayat dan pilih Koreksi atau Batalkan. Riwayat memperlihatkan alasan perubahan.</p></details>
                 <details><summary>Apa bedanya pengeluaran dan tabungan neto?</summary><p>Transfer antara rekening sendiri mengubah saldo masing-masing rekening. Biayanya masuk pengeluaran. Setoran dikurangi tarikan dari tabungan menunjukkan tabungan neto.</p></details>
                 <details><summary>Bagaimana jika rincian cicilan belum diketahui?</summary><p>Centang Pembagian belum diketahui ketika mencatat debit. Tinjau kembali saat rincian pokok dan biaya tersedia. Debit kas hanya dicatat sekali.</p></details>
               </div>

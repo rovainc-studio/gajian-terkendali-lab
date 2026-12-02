@@ -20,7 +20,7 @@ import { fixtureBaseline, opening, savingsLabel } from './alpha/connected/preset
 type Props = { controller: PreviewController };
 const previewLabel = 'Pratinjau lokal · data sintetis';
 
-function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
+export function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
   return <Button className="theme-toggle" variant="secondary" aria-label="Tema gelap" aria-pressed={dark} onClick={onToggle}>
     <svg className="theme-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
       <g className="theme-sun">
@@ -61,7 +61,7 @@ function Navigation({ mobile = false, enabled, history, onEntry }: {
   </nav>;
 }
 
-function Setup({ controller, onConfirmed }: Props & { onConfirmed: () => void }) {
+export function Setup({ controller, onConfirmed }: Props & { onConfirmed: () => void }) {
   const connected = import.meta.env.MODE === 'connected-alpha' ? useConnected() : undefined;
   const [label, setLabel] = useState('');
   const [type, setType] = useState<AccountType>('savings');

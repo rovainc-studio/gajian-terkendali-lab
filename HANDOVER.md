@@ -5,7 +5,7 @@
 - GT 1.x tetap live. Baseline yang dikonfirmasi pemilik adalah v1.3.2 Patch Hapus Utang dan template asli. Gunakan data dummy baru untuk M1. Master dan duplikat 1.x berada di luar lingkup.
 - M0 disetujui sebagai dokumentasi audit dan PR #3 sudah di-merge pada `ea072be2a89bd0a96da81a33f9fd48ef804133a9`. Pemilik mengizinkan implementasi POC dummy dalam instruksi M1. Deployment, migrasi produksi serta pengaktifan billing memerlukan persetujuan terpisah. [Review pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/3#issuecomment-7241209111)
 - Target Rp0 dan file Google Sheets milik pengguna. Prinsip D02 meliputi satu engine finansial, mutasi internal netral terhadap arus eksternal, biaya aktual sebagai pengeluaran, saldo negatif apa adanya, konflik ID ditolak, serta koreksi berjejak. Rincian rekonsiliasi saldo, utang historis dan kasus tepi masih terbuka.
-- Arah visual tetap permukaan solid yang ringkas dengan tampilan terang/gelap dan aksesibilitas. Arah aksen Sage & Ink / Calm Financial Confidence disetujui pada 29 November; token detail dan kepatuhan distribusi aset masih perlu review. Panduan pengguna in-app wajib dan wishlist tetap terbuka.
+- Arah visual tetap permukaan solid yang ringkas dengan tampilan terang/gelap dan aksesibilitas. Arah aksen Sage & Ink / Calm Financial Confidence disetujui pada 29 November; token detail dan kepatuhan distribusi aset masih perlu review. Panduan pengguna in-app wajib. Issue #41 membekukan implementasi tambahan wishlist selama tahap kesiapan beta.
 
 ## M0 — Sisa audit
 
@@ -170,3 +170,7 @@ PR #42 di-merge pada `d40e049` dan menjadi basis batch lanjutan Issue #41. Prati
 ## GT2 v0.6.0 — Prototipe utang dan kalender finansial
 
 PR #43 di-merge pada `9abaa9c` dan menjadi basis batch lanjutan Issue #41. Koreksi/pembatalan dan pencairan bertahap berjalan pada salinan sintetis terpisah di memori. Kalender dan target tabungan membaca jadwal, transaksi, dan anggaran yang sudah ada. Kesiapan aturan tulis, hosted, akun/perangkat dan gate komersial tetap terbuka. Rollback sebelum merge dengan menutup draft. [Tampilan, bukti otomatis dan paket keputusan](docs/GT2_V060_UTANG_KALENDER.md)
+
+## GT2 — Feature freeze dan kesiapan Private Beta
+
+PR #44 di-merge pada `3d4c2c6` dan menjadi basis tahap kesiapan Issue #41. Mode loopback harian memakai tanggal Asia/Jakarta, input bebas terverifikasi, setup rekening dan gajian serta pemeriksaan cadangan dengan bukti head di tab. Fixture deterministik dan Connected dummy tetap tersedia. Batas layout 3 memblokir pemakaian rutin dan pengukuran layout 2 menunjukkan kebutuhan baca terbatas. Keputusan berikutnya mencakup layout beta bersegmen, pemulihan lintas perangkat, dan kontrak utang yang masih terbuka. Bukti hosted dan gate rilis sebelumnya tetap berlaku. Rollback dengan menutup draft atau PR revert. [Keputusan, kriteria rilis, screenshot dan hasil otomatis](docs/GT2_PRIVATE_BETA_READINESS.md)

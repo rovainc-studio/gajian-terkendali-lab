@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 · Feature freeze dan kesiapan Private Beta
+
+Mode loopback harian menyiapkan saldo awal, input transaksi bebas, siklus dan anggaran memakai tanggal Asia/Jakarta, serta cadangan JSON yang diperiksa dengan bukti head dalam tab. Pengukuran kapasitas layout 2 dan 3 menjadi dasar usulan jurnal bersegmen. [Bukti dan keputusan](docs/GT2_PRIVATE_BETA_READINESS.md)
+
 ## GT2 v0.6.0 · Prototipe utang dan kalender finansial
 
 Pratinjau lokal menambahkan koreksi dan pembatalan pembayaran serta pencairan bertahap pada salinan data contoh. Kalender baca-saja menampilkan gajian dan cicilan. Target tabungan mengikuti setoran neto dan alokasi siklus. [Tampilan dan paket keputusan](docs/GT2_V060_UTANG_KALENDER.md)

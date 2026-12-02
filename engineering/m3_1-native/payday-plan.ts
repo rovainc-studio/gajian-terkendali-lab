@@ -39,7 +39,9 @@ export function cycleAt(date: string, rules: readonly PaydayRule[]): Cycle {
   if (index < 0) throw new Error('Siklus belum tersedia pada tanggal tersebut.');
   const rule = rules[index];
   const anchor = shiftPayday(date, 0, rule.day);
-  const naturalStart = date < anchor ? shiftPayday(date, -1, rule.day) : anchor;
+  const naturalStart = date < anchor
+    ? rule.from.slice(0, 7) === date.slice(0, 7) ? rule.from : shiftPayday(date, -1, rule.day)
+    : anchor;
   const naturalEnd = date < anchor ? anchor : shiftPayday(date, 1, rule.day);
   const change = rules[index + 1]?.from;
   return { start: naturalStart < rule.from ? rule.from : naturalStart,
