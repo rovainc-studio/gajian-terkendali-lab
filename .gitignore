@@ -84,6 +84,7 @@ dist
 dist-sandbox
 dist-alpha
 dist-v050-connected
+dist-v050-https
 .output
 
 # NitroJS

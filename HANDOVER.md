@@ -149,4 +149,8 @@ PR #37 merged pada `78286a6` sebagai prototipe sintetis lokal. Tindak lanjut mem
 
 ## GT2 v0.5.0 — Connected layout 3 dummy
 
-PR #38 merged pada `b5ee0bf`. Pemilik menyetujui aturan K06–K07 yang ditinjau dan tulis uji terbatas pada file dummy baru. Draft berikutnya menghubungkan UI lokal ke layout 3 dengan OAuth M1, replay intent, checkpoint/pending IndexedDB, guard atomik, serta retry dan cadangan terverifikasi. Uji Google aktual menunggu satu otorisasi akun uji. Protected Alpha layout 2 dan tiga build lama tetap identik. Pemeriksaan hosted PR #35 tetap terbuka. [Langkah uji, screenshot, dan batas](docs/GT2_V050_CONNECTED_DUMMY.md)
+PR #38 merged pada `b5ee0bf`. Pemilik menyetujui aturan K06–K07 yang ditinjau dan tulis uji terbatas pada file dummy baru. PR #39 menghubungkan UI lokal ke layout 3 dengan OAuth M1, replay intent, checkpoint/pending IndexedDB, guard atomik, serta retry dan cadangan terverifikasi. PR #39 merged pada `ddda0f6`. Pemilik melaporkan uji Google aktual 5/5 di localhost, ledger 32/63 dan rekonsiliasi Rp0 pada 2 Desember 2026. Protected Alpha layout 2 dan tiga build lama tetap identik. Pemeriksaan hosted PR #35 tetap terbuka. [Langkah uji, screenshot, dan batas](docs/GT2_V050_CONNECTED_DUMMY.md)
+
+## GT2 v0.5.0 — Kandidat protected HTTPS
+
+ZIP reproducible untuk origin apex proyek `gt2-native-alpha` yang ada. Tiga build lama identik terhadap `ddda0f6`; layout 2 dan bukti lokal dilindungi oleh pemisahan marker serta origin. Paket dan uji simulasi selesai. Unggah, pemeriksaan Access aktual, dan QC hosted tetap menunggu persetujuan terpisah. [Checksum, panduan dan rollback](docs/GT2_V050_PROTECTED_CANDIDATE.md)

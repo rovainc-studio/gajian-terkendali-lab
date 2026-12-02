@@ -282,7 +282,6 @@ function ConnectedApp() {
   </div>;
 }
 
-if (import.meta.env.MODE === 'connected-alpha' &&
-  location.origin === 'http://localhost:5173' && location.pathname === '/v050-connected.html') {
-  createRoot(document.getElementById('root')!).render(<ConnectedApp />);
+export function mountConnectedV050(root: HTMLElement) {
+  createRoot(root).render(<ConnectedApp />);
 }
