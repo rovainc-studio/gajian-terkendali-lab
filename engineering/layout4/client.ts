@@ -5,10 +5,27 @@ import { bootstrap, expectedReadback, lookupReview, prepare, readPlan, readbackP
 import type { Batch, View } from './journal';
 import { MockWorkbook } from './mock';
 import type { Archive, Fault, RequestMeter } from './mock';
+import type { WorkbookGrid } from './sheets-grid';
+import type { ReadPlan } from './journal';
 import { LIMIT, bytes, check, decode, encode, encodeEqual, keys, validId } from './wire';
 import type { Binding, Proof } from './wire';
 
-type LocalState = Readonly<{ proof: Proof; checkpoint: string; pending?: string }>;
+export type LocalState = Readonly<{ proof: Proof; checkpoint: string; pending?: string }>;
+
+export interface CheckpointDevice {
+  read(): { revision: number; state?: LocalState };
+  refresh?(): Promise<void>;
+  isCurrent(revision: number): boolean | Promise<boolean>;
+  compareAndSet(revision: number, next: LocalState): number | Promise<number>;
+}
+
+export interface WorkbookTransport {
+  readonly binding: Binding;
+  read(plan: ReadPlan): string | Promise<string>;
+  preflight?(plan: ReadPlan, raw: string): void;
+  atomic(raw: string, fault?: Fault): void | Promise<void>;
+  exportRaw(): string | Promise<string>;
+}
 
 export class MemoryDevice {
   private revision = 0;
@@ -24,13 +41,13 @@ export class MemoryDevice {
   }
 }
 
-export class Layout4 {
-  constructor(readonly workbook: MockWorkbook, readonly device = new MemoryDevice(), private readonly clock = () => new Date()) {}
+export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends CheckpointDevice = MemoryDevice> {
+  constructor(readonly workbook: W, readonly device: D, private readonly clock = () => new Date()) {}
 
-  static async create(binding: Binding, setup: Setup, meter?: RequestMeter, clock = () => new Date()) {
+  static async create(binding: Binding, setup: Setup, meter?: RequestMeter, clock = () => new Date(), grid?: WorkbookGrid) {
     check(setup.recordedAt <= clock().toISOString(), 'Waktu saldo awal melebihi jam perangkat.');
     const { proof } = bootstrap(binding, setup);
-    const client = new Layout4(new MockWorkbook(binding, setup, meter), new MemoryDevice(), clock);
+    const client = new Layout4(new MockWorkbook(binding, setup, meter, grid), new MemoryDevice(), clock);
     await client.pair(proof);
     return client;
   }
@@ -38,12 +55,13 @@ export class Layout4 {
   async pair(independentlyTrusted: Proof) {
     const proof = structuredClone(independentlyTrusted);
     verifyTrusted(this.workbook.binding, proof);
+    if (this.device.refresh) await this.device.refresh();
     const { revision, state } = this.device.read();
     check(!state, 'Perangkat ini sudah memiliki bukti.');
     const plan = readPlan(proof, undefined);
     const raw = await this.workbook.read(plan);
     const { view, state: snapshot } = verifyView(this.workbook.binding, proof, plan, raw);
-    this.device.compareAndSet(revision, { proof, checkpoint: view.checkpoint });
+    await this.device.compareAndSet(revision, { proof, checkpoint: view.checkpoint });
     return projection(snapshot);
   }
 
@@ -53,10 +71,16 @@ export class Layout4 {
     return { ...local, state: local.state };
   }
 
+  // Last accepted witness on this instance. Use currentWitness() for operations across tabs.
   witness() {
     const { state } = this.local();
     check(!state.pending, 'Selesaikan pending sebelum mengekspor bukti.');
     return state.proof;
+  }
+
+  async currentWitness() {
+    await this.open();
+    return this.witness();
   }
 
   stamp(id: string, actorId = 'aktor-sintetis'): Stamp {
@@ -64,28 +88,30 @@ export class Layout4 {
   }
 
   async open() {
+    if (this.device.refresh) await this.device.refresh();
     const { revision, state } = this.local();
     check(!state.pending, 'Selesaikan pending dengan memeriksa batch persis.');
     const plan = readPlan(state.proof, undefined);
     const raw = await this.workbook.read(plan);
     const snapshot = verifyView(this.workbook.binding, state.proof, plan, raw).state;
-    this.requireCurrentRevision(revision);
+    await this.requireCurrentRevision(revision);
     return projection(snapshot);
   }
 
   async review(id: string): Promise<Review> {
+    if (this.device.refresh) await this.device.refresh();
     check(validId(id), 'ID transaksi tidak sah.');
     const { revision, state } = this.local();
     check(!state.pending, 'Selesaikan pending sebelum meninjau transaksi.');
     const { proof } = state;
     const plan = readPlan(proof, undefined, undefined, id);
     const first = verifyView(this.workbook.binding, proof, plan, await this.workbook.read(plan));
-    this.requireCurrentRevision(revision);
+    await this.requireCurrentRevision(revision);
     const sequence = lookupReview(proof, first.cells, id);
     check(typeof sequence === 'number', 'Lokasi transaksi tidak sah.');
     const second = { ...plan, row: sequence, cells: [] };
     const view = verifyView(this.workbook.binding, proof, second, await this.workbook.read(second));
-    this.requireCurrentRevision(revision);
+    await this.requireCurrentRevision(revision);
     check(view.view.row !== null, 'Transaksi asal hilang.');
     const result = lookupReview(proof, first.cells, id, view.view.row);
     check(typeof result !== 'number', 'Bukti transaksi tidak lengkap.');
@@ -93,6 +119,7 @@ export class Layout4 {
   }
 
   async commit(intent: Intent, fault?: Fault) {
+    if (this.device.refresh) await this.device.refresh();
     const candidate = decode<Intent>(encode(intent));
     const { revision, state } = this.local();
     check(!state.pending, 'Hanya kandidat pending yang dapat diulang.');
@@ -104,7 +131,8 @@ export class Layout4 {
     const payload = encode(batch);
     check(bytes(payload) <= LIMIT.batchBytes && bytes(raw) + bytes(expectedReadback(this.workbook.binding, batch, verified.view)) <= LIMIT.routineBytes,
       'Anggaran byte simpan rutin terlampaui. Perubahan belum dikirim.');
-    const pending = this.device.compareAndSet(revision, { ...state, pending: payload });
+    this.workbook.preflight?.(request, payload);
+    const pending = await this.device.compareAndSet(revision, { ...state, pending: payload });
     await this.workbook.atomic(payload, fault);
     return this.confirm(pending, batch);
   }
@@ -114,16 +142,17 @@ export class Layout4 {
     return this.accept(revision, batch, result);
   }
 
-  private accept(revision: number, batch: Batch, state: State) {
-    this.device.compareAndSet(revision, { proof: batch.proof, checkpoint: batch.checkpoint });
+  private async accept(revision: number, batch: Batch, state: State) {
+    await this.device.compareAndSet(revision, { proof: batch.proof, checkpoint: batch.checkpoint });
     return { proof: batch.proof, projection: projection(state) };
   }
 
-  private requireCurrentRevision(revision: number) {
-    check(this.device.isCurrent(revision), 'Checkpoint berubah selama pembacaan. Ulangi dari head terverifikasi.');
+  private async requireCurrentRevision(revision: number) {
+    check(await this.device.isCurrent(revision), 'Checkpoint berubah selama pembacaan. Ulangi dari head terverifikasi.');
   }
 
   async retry(fault?: Fault) {
+    if (this.device.refresh) await this.device.refresh();
     const { revision, state } = this.local();
     check(state.pending, 'Tidak ada batch pending.');
     const batch = decode<Batch>(state.pending);
@@ -136,21 +165,23 @@ export class Layout4 {
     const view = verifyView(this.workbook.binding, state.proof, plan, await this.workbook.read(plan));
     const computed = prepare(state.proof, view.state, view.active, view.cells, view.view.row, intent);
     check(encode(computed) === state.pending, 'Kandidat pending berbeda dari batch semula.');
+    await this.requireCurrentRevision(revision);
     await this.workbook.atomic(state.pending, fault);
     return this.confirm(revision, batch);
   }
 
   async exportArchive() {
+    if (this.device.refresh) await this.device.refresh();
     const { revision, state } = this.local();
     check(!state.pending, 'Cadangan membutuhkan head terverifikasi tanpa pending.');
     const raw = await this.workbook.exportRaw();
     verifyArchive(this.workbook.binding, raw, state.proof);
-    this.requireCurrentRevision(revision);
+    await this.requireCurrentRevision(revision);
     return raw;
   }
 }
 
-export function verifyArchive(binding: Binding, raw: string, independentlyTrusted: Proof) {
+export function verifyArchive(binding: Binding, raw: string, independentlyTrusted: Proof, grid?: WorkbookGrid) {
   const trusted = structuredClone(independentlyTrusted);
   verifyTrusted(binding, trusted);
   check(bytes(raw) <= LIMIT.archiveBytes, 'Cadangan Layout 4 terlalu besar.');
@@ -163,7 +194,7 @@ export function verifyArchive(binding: Binding, raw: string, independentlyTruste
   const initial = bootstrap(binding, archive.setup);
   let { proof, checkpoint } = initial;
   check(archive.guards[0] === encode(initial.guard), 'Guard pembukaan arsip berubah.');
-  const workbook = new MockWorkbook(binding, archive.setup);
+  const workbook = new MockWorkbook(binding, archive.setup, undefined, grid);
   for (const [index, record] of archive.records.entries()) {
     check(typeof record === 'string' && bytes(record) <= LIMIT.recordBytes, 'Baris arsip hilang atau terlalu besar.');
     const { intent } = decode<RecordEntry>(record);
@@ -180,8 +211,8 @@ export function verifyArchive(binding: Binding, raw: string, independentlyTruste
   return { workbook, proof, checkpoint, projection: projection(decode<State>(checkpoint)) };
 }
 
-export function restoreLayout4(binding: Binding, archive: string, proof: Proof, clock?: () => Date) {
-  const verified = verifyArchive(binding, archive, proof);
+export function restoreLayout4(binding: Binding, archive: string, proof: Proof, clock?: () => Date, grid?: WorkbookGrid) {
+  const verified = verifyArchive(binding, archive, proof, grid);
   const device = new MemoryDevice();
   device.compareAndSet(0, { proof: verified.proof, checkpoint: verified.checkpoint });
   return new Layout4(verified.workbook, device, clock);

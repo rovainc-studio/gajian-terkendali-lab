@@ -3,6 +3,7 @@ import { it } from 'vitest';
 import { Layout4, restoreLayout4 } from '../../engineering/layout4/client';
 import type { Draft, Intent } from '../../engineering/layout4/finance';
 import { ProjectQuota, RequestMeter } from '../../engineering/layout4/mock';
+import { DenseSheetsGrid } from '../../engineering/layout4/sheets-grid';
 import { LIMIT, bytes } from '../../engineering/layout4/wire';
 import { at, binding, expense, income, opening, post, transfer } from './fixtures';
 
@@ -85,7 +86,8 @@ it.runIf(process.env.GT_LAYOUT4_BENCH === '1')('measures 10k sequential Layout 4
   const clock = () => new Date(time);
   let quotaOffset = 0;
   const meter = new RequestMeter({ clock: () => time + quotaOffset, perUser: 60, project: new ProjectQuota() });
-  const client = await Layout4.create(binding, opening, meter, clock);
+  const dense = process.env.GT_LAYOUT4_DENSE === '1';
+  const client = await Layout4.create(binding, opening, meter, clock, dense ? new DenseSheetsGrid() : undefined);
   const oracle = new Oracle();
   const commits = new Map(sampleAt.map(n => [n, [] as Sample[]]));
   const opens = new Map(sampleAt.map(n => [n, [] as Sample[]]));
@@ -195,7 +197,7 @@ it.runIf(process.env.GT_LAYOUT4_BENCH === '1')('measures 10k sequential Layout 4
   const archive = await client.exportArchive();
   const fullAudit = sample(beforeAudit, meter.totals, auditStart);
   const recoveryStart = performance.now();
-  const restored = restoreLayout4(binding, archive, client.witness(), clock);
+  const restored = restoreLayout4(binding, archive, client.witness(), clock, dense ? new DenseSheetsGrid() : undefined);
   const recoveryMs = performance.now() - recoveryStart;
   oracle.check(await restored.open());
   assert.equal(restored.witness().head.version, 10_000);
@@ -205,6 +207,6 @@ it.runIf(process.env.GT_LAYOUT4_BENCH === '1')('measures 10k sequential Layout 4
     summary('rotation', rotations), summary('review-old', reviews), summary('correct-old', corrections), summary('cancel-old', cancellations),
   ]);
   console.table(storage);
-  console.log(JSON.stringify({ accepted: 10_000, workload, rotations: rotations.length, commitElapsed, peak, archiveBytes: bytes(archive),
+  console.log(JSON.stringify({ accepted: 10_000, dense, workload, rotations: rotations.length, commitElapsed, peak, archiveBytes: bytes(archive),
     fullAudit, recoveryMs, total: meter.totals, projection: await client.open() }));
-}, 300_000);
+}, 480_000);
