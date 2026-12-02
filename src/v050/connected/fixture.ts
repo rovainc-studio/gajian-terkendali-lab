@@ -19,28 +19,35 @@ export function changeFor(action: Action, id = action.kind === 'native' ? action
   return { action, id, actorId, recordedAt, reason };
 }
 
-const example = exampleFixture();
-const confirmation = example.native.baseline;
-check(confirmation.status === 'confirmed', 'Fixture baseline tidak siap.');
-const root: readonly [ReviewRoot, ReviewRoot] = [
-  { id: 'genesis', actorId, recordedAt, kind: 'genesis', payload: { categories: initialCategories } },
-  { id: confirmation.confirmation.operationId, actorId, recordedAt, kind: 'baseline', payload: {
-    date: confirmation.date, accounts: example.native.accounts.map(({ id, label, type }) => ({ id, label, type })),
-    balances: confirmation.confirmation.balances,
-  } },
-];
-const amendments = [
-  ...example.revisions.slice(2).map(revision => changeFor({ kind: 'native', command: nativeCommandOf(revision) })),
-  ...example.actions.map(([id, action]) => changeFor(action, id)),
-];
-export const fixtureVersions = root.length + amendments.length;
+function makeFoundation() {
+  const example = exampleFixture();
+  const confirmation = example.native.baseline;
+  check(confirmation.status === 'confirmed', 'Fixture baseline tidak siap.');
+  const root: readonly [ReviewRoot, ReviewRoot] = [
+    { id: 'genesis', actorId, recordedAt, kind: 'genesis', payload: { categories: initialCategories } },
+    { id: confirmation.confirmation.operationId, actorId, recordedAt, kind: 'baseline', payload: {
+      date: confirmation.date, accounts: example.native.accounts.map(({ id, label, type }) => ({ id, label, type })),
+      balances: confirmation.confirmation.balances,
+    } },
+  ];
+  const amendments = [
+    ...example.revisions.slice(2).map(revision => changeFor({ kind: 'native', command: nativeCommandOf(revision) })),
+    ...example.actions.map(([id, action]) => changeFor(action, id)),
+  ];
+  return { root, amendments };
+}
+
+let foundation: ReturnType<typeof makeFoundation> | undefined;
+const getFoundation = () => foundation ??= makeFoundation();
 
 export function checkFoundation(entries: readonly ReviewEntry[]) {
-  check(entries.length >= fixtureVersions && root.every((intent, index) => same(entries[index].intent, intent)),
+  const { root, amendments } = getFoundation();
+  check(entries.length >= root.length + amendments.length && root.every((intent, index) => same(entries[index].intent, intent)),
     'Bootstrap fixture ini tidak lengkap atau berbeda.');
 }
 
 export async function connectedFixture(binding: Binding) {
+  const { root, amendments } = getFoundation();
   const genesis = await sealReview(binding, null, root[0]);
   const baseline = await sealReview(binding, genesis, root[1]);
   const entries = [genesis, baseline];
@@ -58,7 +65,7 @@ export async function connectedFixture(binding: Binding) {
 
 export function validateConnectedChange(before: Workspace, change: ReviewChange) {
   const { id, action } = change;
-  const sample = amendments[before.native.version - 1];
+  const sample = getFoundation().amendments[before.native.version - 1];
   if (sample) {
     check(same(changeFor(action, id), sample) && change.actorId === sample.actorId &&
       change.recordedAt === sample.recordedAt && change.reason === sample.reason, 'Fakta fixture tidak cocok.');

@@ -13,5 +13,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "engineering", "sandbox", "alpha", "vite.alpha.config.ts", "vite.v050.config.ts", "vite.v050-connected.config.ts", "vite.sandbox.config.ts"]
+  "include": ["src", "tests", "engineering", "sandbox", "alpha", "alpha-v050", "vite.alpha.config.ts", "vite.v050.config.ts", "vite.v050-connected.config.ts", "vite.v050-https.config.ts", "vite.sandbox.config.ts"]
 }
