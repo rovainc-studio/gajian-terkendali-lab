@@ -27,8 +27,10 @@ BOOTSTRAP = "GT2 Layout 4 bootstrap"
 BOOTSTRAP_JOB = "Bootstrap GT2 once"
 BOOTSTRAP_PUBLISH_JOB = "Publish bootstrapped GT2 once"
 BOOTSTRAP_OWNER = "Rovainc"
-PREWRITE_REJECTION_RUN = 46921352357
-PREWRITE_REJECTION_SHA = "1969f3b6fc5cb2adcffa61f2757ddb1e4a9be083"
+PREWRITE_REJECTIONS = {
+    46921352357: ("1969f3b6fc5cb2adcffa61f2757ddb1e4a9be083", 143603991463),
+    46921968421: ("fdbba10fc670ecbf9cd2d945dd18598e256e68cc", 143606160560),
+}
 BOOTSTRAP_COST_SOURCES = [
     f"https://github.com/{REPO}/issues/41#issuecomment-7348850665",
     f"https://github.com/{REPO}/issues/41#issuecomment-7350295254",
@@ -193,12 +195,12 @@ def dispatch_commit():
     return commit
 
 
-def bootstrap_evidence(git_token, evidence_id):
-    comments = github(git_token, "/issues/41/comments?per_page=100")
-    require(isinstance(comments, list) and len(comments) < 100, "Daftar bukti Issue #41 belum terverifikasi.")
+def bootstrap_comment(git_token, issue, evidence_id):
+    comments = github(git_token, f"/issues/{issue}/comments?per_page=100")
+    require(isinstance(comments, list) and len(comments) < 100, "Daftar komentar bootstrap belum terverifikasi.")
     matches_id = [comment for comment in comments if str(comment.get("id")) == evidence_id]
     require(len(matches_id) == 1 and (matches_id[0].get("user") or {}).get("login") == BOOTSTRAP_OWNER,
-            "Bukti bootstrap harus tercatat di Issue #41 oleh owner yang disetujui.")
+            "Komentar bootstrap harus tercatat pada Issue atau PR terkait oleh owner yang disetujui.")
     return matches_id[0]
 
 
@@ -206,7 +208,7 @@ def load_gate(bootstrap=False, *, from_bootstrap=False):
     evidence_id, git_token = os.environ.get("GT2_RELEASE_EVIDENCE"), os.environ.get("GITHUB_TOKEN")
     require(matches(r"[1-9][0-9]*", evidence_id) and git_token, "ID komentar bukti release diperlukan.")
     if bootstrap or from_bootstrap:
-        evidence = bootstrap_evidence(git_token, evidence_id)
+        evidence = bootstrap_comment(git_token, 41, evidence_id)
     else:
         evidence = github(git_token, f"/issues/comments/{evidence_id}")
         require(evidence["issue_url"] == f"https://api.github.com/repos/{REPO}/issues/41" and
@@ -350,9 +352,9 @@ def first_bootstrap_attempt(git_token, job_name):
         require(jobs["total_count"] == len(jobs["jobs"]), "Riwayat job bootstrap belum terverifikasi sepenuhnya.")
         attempted = [job for job in jobs["jobs"] if job["name"] == job_name and job.get("conclusion") != "skipped" and
                      job.get("status") not in ("queued", "waiting", "pending", "requested")]
-        # The reviewed log of this exact run proves load_gate rejected evidence before any Cloudflare call.
-        if (job_name == BOOTSTRAP_JOB and run["id"] == PREWRITE_REJECTION_RUN and run.get("head_sha") == PREWRITE_REJECTION_SHA and
-                len(attempted) == 1 and attempted[0].get("id") == 143603991463 and attempted[0].get("conclusion") == "failure"):
+        # The reviewed logs of these exact jobs show rejection before any Cloudflare call.
+        if (job_name == BOOTSTRAP_JOB and len(attempted) == 1 and attempted[0].get("conclusion") == "failure" and
+                PREWRITE_REJECTIONS.get(run["id"]) == (run.get("head_sha"), attempted[0].get("id"))):
             continue
         require(not attempted, "Percobaan bootstrap sebelumnya ditemukan.")
 
@@ -392,10 +394,13 @@ def deploy(candidate, withdrawal, *, bootstrap=False, from_bootstrap=False):
     merged = github(git_token, f"/git/commits/{commit}")
     require([parent["sha"] for parent in merged["parents"]] == [gate["reviewedBase"], gate["reviewedHead"]] and
             merged["message"].startswith("[CF-Pages-Skip]"), "Induk commit merge dan prefiks Pages berbeda dari review.")
-    review = github(git_token, f"/issues/comments/{gate['reviewComment']}")
-    require(review["issue_url"].endswith(f"/issues/{gate['reviewPr']}") and
-            review["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR") and
-            all(value in review["body"] for value in (gate["reviewedHead"], gate["reviewedBase"], "GT2 independent review: pass")),
+    if bootstrap or from_bootstrap:
+        review = bootstrap_comment(git_token, gate["reviewPr"], str(gate["reviewComment"]))
+    else:
+        review = github(git_token, f"/issues/comments/{gate['reviewComment']}")
+        require(review["issue_url"].endswith(f"/issues/{gate['reviewPr']}") and
+                review["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR"), "Asal catatan review tidak cocok.")
+    require(all(value in review["body"] for value in (gate["reviewedHead"], gate["reviewedBase"], "GT2 independent review: pass")),
             "Catatan review independen yang cocok diperlukan.")
 
     def pages(path="", method="GET", allow_missing=False):
