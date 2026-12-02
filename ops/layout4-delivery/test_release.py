@@ -257,5 +257,87 @@ class ReleaseGateTest(unittest.TestCase):
         self.assertEqual(deleted, [published[0]['id']])
 
 
+    def test_bootstrapped_publish_makes_at_most_one_candidate_and_withdrawal(self):
+        canary_manifest = release.canary_manifest(release.ROOT / "canary")
+        root = self.gate["protectedPreview"]
+        canary_id = "23456789-abcd-abcd-abcd-1234567890ab"
+        gate = self.gate | dict(bootstrapCandidate=True, previousPreviewDeployment=canary_id,
+                                canary=release.manifest_digest(canary_manifest),
+                                candidate=release.manifest_digest({}), withdrawal=release.manifest_digest({}))
+        stable = {"id": gate["stableDeployment"], "environment": "production", "latest_stage": {"status": "success"}}
+        project = {"name": release.PROJECT, "subdomain": release.HOST, "production_branch": "main",
+                   "canonical_deployment": stable}
+        review = {"issue_url": "https://api.github.com/issues/48", "author_association": "OWNER",
+                  "body": "GT2 independent review: pass " + "b" * 40 + " " + "f" * 40}
+        pr = {"merged": True, "base": {"ref": "main"}, "merge_commit_sha": self.commit, "head": {"sha": "b" * 40}}
+        merge = {"parents": [{"sha": "f" * 40}, {"sha": "b" * 40}], "message": "[CF-Pages-Skip]"}
+        run_info = {"head_sha": self.commit, "event": "workflow_dispatch", "path": ".github/workflows/gt2-layout4-private.yml"}
+        env = self.env | {"CLOUDFLARE_ACCOUNT_ID": "a" * 32, "CLOUDFLARE_API_TOKEN": "test-only",
+                          "CF_ACCESS_CLIENT_ID": "test-id", "CF_ACCESS_CLIENT_SECRET": "test-only", "PATH": "/tmp"}
+
+        for outcome, expected, error in [
+            ("success", [release.REVIEW], None),
+            ("bad hash", [release.REVIEW, release.WITHDRAW], "deployment gagal telah dihapus"),
+            ("accepted without alias", [release.REVIEW, release.WITHDRAW], "deployment gagal telah dihapus"),
+            ("rejected", [release.REVIEW], "Status rollback"),
+            ("failed canary", [], "canary belum lulus"),
+        ]:
+            with self.subTest(outcome=outcome):
+                published = [{
+                    "id": canary_id, "environment": "preview", "url": f"https://{root}", "aliases": [release.ALIAS],
+                    "latest_stage": {"status": "success"}, "deployment_trigger": {"metadata": {
+                        "branch": release.BRANCH, "commit_hash": self.commit, "commit_message": release.BOOTSTRAP + " 41/1",
+                    }},
+                }]
+                uploads, deleted = [], []
+
+                def pages(_account, _token, path, method, _allow_missing=False):
+                    if path.startswith('/deployments?'):
+                        return published.copy()
+                    if path.startswith("/deployments/"):
+                        ident = path.rsplit("/", 1)[-1].split("?")[0]
+                        if ident == stable["id"]:
+                            return stable
+                        if method == "DELETE":
+                            self.assertTrue(path.endswith("?force=false"))
+                            deleted.append(ident)
+                        return next((item for item in published if item["id"] == ident and ident not in deleted), None)
+                    return project
+
+                def wrangler(args, **_kwargs):
+                    message = args[args.index("--commit-message") + 1]
+                    kind = message.rsplit(" ", 1)[0]
+                    uploads.append(kind)
+                    unaliased = kind == release.REVIEW and outcome in ("accepted without alias", "rejected")
+                    if not unaliased:
+                        for old in published:
+                            old["aliases"] = []
+                    index = len(published) + 1
+                    published.append({
+                        "id": f"{index:08d}-abcd-abcd-abcd-1234567890ab", "environment": "preview",
+                        "url": f"https://{index:08d}.{release.HOST}", "aliases": [] if unaliased else [release.ALIAS],
+                        "latest_stage": {"name": "deploy", "status": "failure" if unaliased and outcome == "rejected" else "success"},
+                        "deployment_trigger": {"metadata": {"branch": release.BRANCH, "commit_hash": self.commit, "commit_message": message}},
+                    })
+                    return SimpleNamespace(returncode=int(unaliased))
+
+                ci = {"total_count": 1, "jobs": [{"name": release.BOOTSTRAP_JOB,
+                      "conclusion": "failure" if outcome == "failed canary" else "success"}]}
+                reads = [None, None, release.GateError("hash salah"), None, None] if outcome == "bad hash" else None
+                with (patch.dict(os.environ, env, clear=True), patch.object(release, "load_gate", return_value=gate),
+                      patch.object(release, "github", side_effect=[{"object": {"sha": self.commit}}, pr, merge, review, run_info, ci]),
+                      patch.object(release, "first_bootstrap_attempt"), patch.object(release, "cloudflare", side_effect=pages),
+                      patch.object(release, "manifest", return_value={}), patch.object(release, "access_required"),
+                      patch.object(release, "access_read"), patch.object(release.subprocess, "run", side_effect=wrangler),
+                      patch.object(release, "verify_host", side_effect=reads)):
+                    if error is None:
+                        release.deploy(Path("/tmp/candidate"), Path("/tmp/withdrawal"), from_bootstrap=True)
+                    else:
+                        with self.assertRaisesRegex(release.GateError, error):
+                            release.deploy(Path("/tmp/candidate"), Path("/tmp/withdrawal"), from_bootstrap=True)
+                self.assertEqual(uploads, expected)
+                self.assertEqual(deleted, [published[1]["id"]] if release.WITHDRAW in expected else [])
+
+
 if __name__ == "__main__":
     unittest.main()

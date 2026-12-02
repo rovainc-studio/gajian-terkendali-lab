@@ -329,12 +329,26 @@ def first_bootstrap_attempt(git_token, job_name):
     runs = github(git_token, "/actions/workflows/gt2-layout4-private.yml/runs?event=workflow_dispatch&per_page=100")
     require(runs["total_count"] == len(runs["workflow_runs"]), "Riwayat bootstrap belum dapat diverifikasi sepenuhnya.")
     for run in runs["workflow_runs"]:
-        if int(run["id"]) >= int(os.environ["GITHUB_RUN_ID"]):
+        if str(run["id"]) == os.environ["GITHUB_RUN_ID"]:
             continue
         jobs = github(git_token, f"/actions/runs/{int(run['id'])}/jobs?filter=all&per_page=100")
         require(jobs["total_count"] == len(jobs["jobs"]) and
-                not any(job["name"] == job_name and job["conclusion"] != "skipped" for job in jobs["jobs"]),
+                not any(job["name"] == job_name and job.get("conclusion") != "skipped" and
+                        job.get("status") not in ("queued", "waiting", "pending", "requested") for job in jobs["jobs"]),
                 "Percobaan bootstrap sebelumnya ditemukan.")
+
+
+def verified_bootstrap_run(git_token, message, commit):
+    recorded = re.fullmatch(re.escape(BOOTSTRAP) + r" ([1-9][0-9]*)/1", message or "")
+    require(recorded, "Identitas CI pada deployment canary tidak sah.")
+    path = f"/actions/runs/{recorded[1]}"
+    run = github(git_token, path)
+    require(run.get("head_sha") == commit and run.get("event") == "workflow_dispatch" and
+            run.get("path") == ".github/workflows/gt2-layout4-private.yml", "Run canary berbeda dari review.")
+    jobs = github(git_token, path + "/attempts/1/jobs?per_page=100")
+    canary_jobs = [job for job in jobs["jobs"] if job["name"] == BOOTSTRAP_JOB]
+    require(jobs["total_count"] == len(jobs["jobs"]) and len(canary_jobs) == 1 and
+            canary_jobs[0]["conclusion"] == "success", "Preflight dan readback canary belum lulus CI.")
 
 
 def deploy(candidate, withdrawal, *, bootstrap=False, from_bootstrap=False):
@@ -439,12 +453,9 @@ def deploy(candidate, withdrawal, *, bootstrap=False, from_bootstrap=False):
     aliases = [item["id"] for item in previews if owns_alias(item)]
     expected_aliases = [] if gate["previousPreviewDeployment"] == "none" else [gate["previousPreviewDeployment"]]
     require(aliases == expected_aliases, "Deployment yang memegang alias berbeda dari gate.")
-    for item in previews:
-        metadata = item.get("deployment_trigger", {}).get("metadata", {})
-        require(metadata.get("commit_hash") != commit or metadata.get("branch") != BRANCH,
-                "Gate commit ini sudah pernah dipakai pada cabang preview.")
     previous = {item["id"] for item in previews}
     deployment = None
+    canary_id = None
     if bootstrap:
         require(not any((item.get("deployment_trigger", {}).get("metadata") or {}).get("branch") == BRANCH for item in previews),
                 "Cabang preview pernah dipakai. Bootstrap dihentikan.")
@@ -457,12 +468,18 @@ def deploy(candidate, withdrawal, *, bootstrap=False, from_bootstrap=False):
         metadata = prior.get("deployment_trigger", {}).get("metadata") or {}
         require((prior.get("url") or "").rstrip("/") == f"https://{gate['protectedPreview']}" and
                 prior.get("environment") == "preview" and (prior.get("latest_stage") or {}).get("status") == "success" and
-                metadata.get("branch") == BRANCH and (metadata.get("commit_message") or "").startswith(BOOTSTRAP + " "),
+                metadata.get("branch") == BRANCH and metadata.get("commit_hash") == commit,
                 "Deployment sebelumnya bukan canary yang disetujui.")
+        verified_bootstrap_run(git_token, metadata.get("commit_message"), commit)
         verify_host(gate["protectedPreview"], gate["accessTeam"], access, canary)
         verify_host(ALIAS, gate["accessTeam"], access, canary)
+        canary_id = prior["id"]
     else:
         protected(gate["protectedPreview"], gate["previewAsset"])
+    for item in previews:
+        metadata = item.get("deployment_trigger", {}).get("metadata") or {}
+        require(item["id"] == canary_id or metadata.get("commit_hash") != commit or metadata.get("branch") != BRANCH,
+                "Gate commit ini sudah pernah dipakai pada cabang preview.")
     require(datetime.now(timezone.utc) < datetime.fromisoformat(gate["expiresAt"]), "Gate kedaluwarsa sebelum upload.")
     if bootstrap:
         deployment = upload(candidate, f"{BOOTSTRAP} {run}", previous)
@@ -482,7 +499,8 @@ def deploy(candidate, withdrawal, *, bootstrap=False, from_bootstrap=False):
                 deployment = find(previous, review_message, require_active=False)
                 if from_bootstrap:
                     current = pages(f"/deployments/{deployment[0]}")
-                    require(owns_alias(current), "Provider menolak kandidat sebelum alias berpindah.")
+                    require(owns_alias(current) or (current.get("latest_stage") or {}).get("status") == "success",
+                            "Provider menolak kandidat sebelum alias berpindah.")
             stable()
             rollback = upload(withdrawal, withdraw_message)
             path = f"/deployments/{deployment[0]}"
