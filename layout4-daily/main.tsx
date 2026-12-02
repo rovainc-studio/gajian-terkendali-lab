@@ -1,0 +1,290 @@
+import { useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Layout4 } from '../engineering/layout4/client';
+import type { Draft, Intent, Review, Stamp, State } from '../engineering/layout4/finance';
+import { projection } from '../engineering/layout4/finance';
+import { DenseSheetsGrid } from '../engineering/layout4/sheets-grid';
+import { MARKER, decode } from '../engineering/layout4/wire';
+import { statusAt } from '../engineering/m3_1-native/account-registry';
+import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
+import { Button, Input, Select } from '../src/m2/ui';
+import { CurrencyInput } from '../src/native-preview/CurrencyInput';
+import { canArchive, defaultCategory } from '../src/native-preview/categories';
+import '../layout4-review/style.css';
+import './style.css';
+
+const time = '2026-12-01T10:00:00.000Z';
+const binding = { marker: MARKER, fileId: 'dummy-daily-file', datasetId: 'dummy-daily-ledger', ownerId: 'dummy-daily-owner' } as const;
+const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
+const format = new Intl.NumberFormat('id-ID');
+const money = (value: string) => 'Rp' + format.format(BigInt(value));
+type Client = Awaited<ReturnType<typeof Layout4.create>>;
+type Entry = Readonly<{ id: string; draft: Draft }>;
+type Edit = Readonly<{ entry: Entry; review: Review }>;
+
+function snapshot(client: Client) {
+  const { state } = client.device.read();
+  if (!state || state.pending) throw new Error('Belum ada checkpoint terverifikasi.');
+  return { state: decode<State>(state.checkpoint), version: state.proof.head.version };
+}
+
+function TransactionFields({ state, edit, submit, close }: {
+  state: State; edit?: Edit; submit: (draft: Draft, reason: string) => void; close: () => void;
+}) {
+  const [kind, setKind] = useState<Draft['kind']>(edit?.entry.draft.kind ?? 'expense');
+  const [date, setDate] = useState(edit?.entry.draft.date ?? state.today);
+  const [account, setAccount] = useState(edit?.entry.draft.account ?? '');
+  const [destination, setDestination] = useState(edit?.entry.draft.destination ?? '');
+  const [category, setCategory] = useState(edit?.entry.draft.categoryId ?? defaultCategory(kind));
+  const [amount, setAmount] = useState(edit?.entry.draft.amount ?? '');
+  const [fee, setFee] = useState(edit?.entry.draft.fee ?? '0');
+  const [note, setNote] = useState(edit?.entry.draft.note ?? '');
+  const [reason, setReason] = useState('');
+  function save(event: FormEvent) {
+    event.preventDefault();
+    const common = { kind, date, account, amount, categoryId: category, note: note.trim() };
+    submit(kind === 'income' ? common : kind === 'expense' ? { ...common, fee: fee || '0' }
+      : { ...common, fee: fee || '0', destination }, reason.trim());
+  }
+  const eligible = state.accounts.filter(row => ['active', 'hidden'].includes(statusAt(row, date)));
+  const options = (except?: string) => eligible.filter(row => row.id !== except)
+    .map(row => <option key={row.id} value={row.id}>{row.label}</option>);
+  return <form onSubmit={save}>
+    <div className="fields">
+      <Select label="Jenis transaksi" value={kind} disabled={!!edit} onChange={event => {
+        const next = event.target.value as Draft['kind'];
+        setKind(next);
+        setCategory(defaultCategory(next));
+      }}>{Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>
+      <Input label="Tanggal transaksi" required type="date" min={state.baseline.date} max={state.today} value={date} onChange={event => setDate(event.target.value)} />
+      <Select label="Rekening asal" required value={account} onChange={event => {
+        setAccount(event.target.value);
+        if (event.target.value === destination) setDestination('');
+      }}>
+        <option value="">Pilih rekening</option>{options()}
+      </Select>
+      {kind === 'transfer' && <Select label="Rekening tujuan" required value={destination} onChange={event => setDestination(event.target.value)}>
+        <option value="">Pilih rekening</option>{options(account)}
+      </Select>}
+      <CurrencyInput label="Nominal (Rp)" name="amount" required value={amount} onValueChange={setAmount} />
+      {kind !== 'income' && <CurrencyInput label="Biaya (Rp)" value={fee} onValueChange={setFee} />}
+      <Select label="Kategori transaksi" value={category} disabled={kind === 'transfer'} onChange={event => setCategory(event.target.value)}>
+        {state.categories.filter(row => row.kind === kind && (!row.archived || row.id === edit?.entry.draft.categoryId))
+          .map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      </Select>
+      <Input label="Catatan contoh" value={note} maxLength={120} onChange={event => setNote(event.target.value)} />
+      {edit && <Input label="Alasan koreksi" value={reason} required maxLength={120} onChange={event => setReason(event.target.value)} />}
+    </div>
+    {kind === 'transfer' && <p>Rekening tujuan menerima nominal yang sama. Biaya dibebankan ke rekening asal.</p>}
+    <Button type="submit" variant="primary">{edit ? 'Simpan koreksi' : 'Simpan transaksi'}</Button>
+    {edit && <Button onClick={close}>Kembali ke transaksi baru</Button>}
+  </form>;
+}
+
+function registrySubmit(event: FormEvent<HTMLFormElement>, action: (data: FormData) => void) {
+  event.preventDefault();
+  action(new FormData(event.currentTarget));
+}
+
+function Accounts({ state, write }: { state: State; write: (intent: (stamp: Stamp) => Intent) => void }) {
+  return <section aria-labelledby="accounts">
+    <h2 id="accounts">Rekening</h2>
+    <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'account', payload: {
+      kind: 'open', accountId: 'rek-' + stamp.id, expectedVersion: stamp.expectedVersion, label: String(data.get('label')).trim(),
+      type: data.get('type') === 'savings' ? 'savings' : 'operational',
+    } })))}>
+      <div className="fields"><Input name="label" label="Nama rekening baru" required maxLength={60} />
+        <Select name="type" label="Jenis rekening"><option value="operational">Operasional</option><option value="savings">Simpanan</option></Select></div>
+      <Button type="submit">Buka rekening</Button>
+    </form>
+    {state.accounts.map(row => <details key={row.id}><summary>{row.label} · {statusAt(row, state.today) === 'hidden' ? 'Disembunyikan' : 'Aktif'}</summary>
+      <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'account', payload: {
+        kind: 'rename', id: row.id, accountId: row.id, expectedVersion: stamp.expectedVersion, label: String(data.get('label')).trim(),
+      } })))}>
+        <Input key={row.label} name="label" label="Nama rekening" defaultValue={row.label} required maxLength={60} />
+        <Button type="submit">Ubah nama</Button>
+        <Button onClick={() => write(stamp => ({ ...stamp, kind: 'account', payload: {
+          kind: 'visibility', id: row.id, accountId: row.id, expectedVersion: stamp.expectedVersion, hidden: statusAt(row, state.today) !== 'hidden',
+        } }))}>{statusAt(row, state.today) === 'hidden' ? 'Tampilkan' : 'Sembunyikan'}</Button>
+      </form>
+    </details>)}
+  </section>;
+}
+
+function Categories({ state, write }: { state: State; write: (intent: (stamp: Stamp) => Intent) => void }) {
+  return <section aria-labelledby="categories">
+    <h2 id="categories">Kategori</h2>
+    <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'category', payload: {
+      action: 'create', categoryId: 'kat-' + stamp.id, expectedVersion: stamp.expectedVersion,
+      kind: data.get('kind') === 'income' ? 'income' : 'expense',
+      style: { name: String(data.get('label')).trim(), icon: 'list', color: 'sage', budgetGroup: '' },
+    } })))}>
+      <div className="fields"><Input name="label" label="Nama kategori baru" required maxLength={60} />
+        <Select name="kind" label="Jenis kategori"><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option></Select></div>
+      <Button type="submit">Buat kategori</Button>
+    </form>
+    {state.categories.filter(row => row.origin === 'custom' || canArchive(row)).map(row => <details key={row.id}>
+      <summary>{row.name} · {kinds[row.kind]}{row.archived ? ' · Diarsipkan' : ''}</summary>
+      {row.origin === 'custom' && <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'category', payload: {
+        action: 'edit', id: row.id, categoryId: row.id, expectedVersion: stamp.expectedVersion,
+        style: { name: String(data.get('label')).trim(), icon: row.icon, color: row.color, budgetGroup: row.budgetGroup },
+      } })))}>
+        <Input key={row.name} name="label" label="Nama kategori" defaultValue={row.name} required maxLength={60} />
+        <Button type="submit">Ubah nama kategori</Button>
+      </form>}
+      {canArchive(row) && <Button onClick={() => write(stamp => ({ ...stamp, kind: 'category', payload: {
+        action: row.archived ? 'restore' : 'archive', id: row.id, categoryId: row.id, expectedVersion: stamp.expectedVersion,
+      } }))}>{row.archived ? 'Pulihkan kategori' : 'Arsipkan kategori'}</Button>}
+    </details>)}
+  </section>;
+}
+
+function Payday({ state, write }: { state: State; write: (intent: (stamp: Stamp) => Intent) => void }) {
+  const [estimate, setEstimate] = useState(state.estimate ?? '');
+  return <section aria-labelledby="payday">
+    <h2 id="payday">Gajian</h2>
+    {state.payday.map(rule => <p key={rule.from}>Hari ke-{rule.day} mulai {rule.from}</p>)}
+    <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'cycle',
+      payload: { day: Number(data.get('day')), estimate: estimate || null },
+    })))}>
+      <div className="fields">
+        <Input name="day" label="Hari gajian" type="number" min={1} max={31} required defaultValue={state.payday.at(-1)?.day ?? 25} />
+        <CurrencyInput label="Perkiraan gaji (Rp)" value={estimate} onValueChange={setEstimate} />
+      </div>
+      <Button type="submit">Simpan jadwal gajian</Button>
+    </form>
+  </section>;
+}
+
+function App() {
+  const [client, setClient] = useState<Client>();
+  const [confirmed, setConfirmed] = useState<ReturnType<typeof snapshot>>();
+  const [accounts, setAccounts] = useState({ ops: '900000', savings: '80000' });
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [edit, setEdit] = useState<Edit>();
+  const [entryForm, setEntryForm] = useState(0);
+  const [status, setStatus] = useState('Siapkan saldo contoh.');
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(false);
+  const lock = useRef(false);
+  const sequence = useRef(0);
+  const afterPending = useRef<() => void>(undefined);
+
+  function run(action: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    void action().catch(error => {
+      const blocked = !!client?.device.read().state?.pending;
+      setPending(blocked);
+      setStatus(blocked ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : String(error instanceof Error ? error.message : error));
+    }).finally(() => { lock.current = false; setBusy(false); });
+  }
+
+  function setup(event: FormEvent) {
+    event.preventDefault();
+    run(async () => {
+      const next = await Layout4.create(binding, { id: 'setup-dummy', actorId: 'aktor-sintetis', recordedAt: time, opening: {
+        date: '2026-11-01',
+        accounts: [{ id: 'ops', label: 'Kas operasional', type: 'operational' }, { id: 'save', label: 'Dana simpanan', type: 'savings' }],
+        balances: [{ accountId: 'ops', amount: accounts.ops }, { accountId: 'save', amount: accounts.savings }],
+      } }, undefined, () => new Date(time), new DenseSheetsGrid());
+      setClient(next);
+      setConfirmed(snapshot(next));
+      setStatus('Saldo contoh terverifikasi.');
+    });
+  }
+
+  function write(make: (stamp: Stamp) => Intent | Promise<Intent>, accepted?: (intent: Intent) => void) {
+    if (!client || pending) return;
+    run(async () => {
+      const intent = await make(client.stamp('latihan-' + ++sequence.current));
+      afterPending.current = accepted && (() => accepted(intent));
+      await client.commit(intent);
+      afterPending.current?.();
+      afterPending.current = undefined;
+      setConfirmed(snapshot(client));
+      setStatus('Perubahan terverifikasi.');
+    });
+  }
+
+  function retry() {
+    if (!client) return;
+    run(async () => {
+      await client.retry();
+      afterPending.current?.();
+      afterPending.current = undefined;
+      setPending(false);
+      setConfirmed(snapshot(client));
+      setStatus('Perubahan terverifikasi.');
+    });
+  }
+
+  const state = confirmed?.state;
+  const report = state && projection(state);
+  const totals: [string, string][] = report ? [
+    ['Saldo tercatat', report.tracked], ['Pemasukan', report.income], ['Pengeluaran', report.expenses],
+    ['Biaya', report.fees], ['Selisih', report.difference],
+  ] : [];
+  const control = (children: ReactNode) => <fieldset disabled={busy || pending}>{children}</fieldset>;
+  return <main>
+    <h1>Jurnal latihan GT2</h1>
+    <p>Gunakan angka dan nama fiktif. Sesi lokal hilang saat halaman dimuat ulang.</p>
+    <p role="status">{status}</p>
+    {pending && <Button onClick={retry} disabled={busy}>Periksa ulang simpan</Button>}
+    {!state || !report || !client ? <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
+      {control(<form onSubmit={setup}><div className="fields">
+        <CurrencyInput label="Kas operasional (Rp)" required value={accounts.ops} onValueChange={ops => setAccounts({ ...accounts, ops })} />
+        <CurrencyInput label="Dana simpanan (Rp)" required value={accounts.savings} onValueChange={savings => setAccounts({ ...accounts, savings })} />
+      </div><Button type="submit" variant="primary">Mulai sesi latihan</Button></form>)}</section> : <>
+      <section aria-labelledby="report">
+        <h2 id="report">Laporan terverifikasi</h2>
+        <p>Sampai 1 Desember 2026 · versi {confirmed.version}</p>
+        <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
+        <dl>{report.accounts.map(row => <div key={row.id}><dt>{state.accounts.find(item => item.id === row.id)?.label}</dt>
+          <dd>{money(row.amount)}</dd></div>)}</dl>
+      </section>
+      {control(<>
+        <section aria-labelledby="transaction">
+          <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
+          <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
+            submit={(draft, reason) => write(stamp => edit ? { ...stamp, kind: 'correct', payload: { target: edit.review, replacement: draft, reason } }
+              : { ...stamp, kind: 'post', payload: draft }, intent => {
+              const id = intent.kind === 'correct' ? transactionEventId(intent.id) : intent.id;
+              setEntries(rows => [{ id, draft }, ...rows.filter(row => row.id !== edit?.entry.id)]);
+              setEntryForm(value => value + 1);
+              setEdit(undefined);
+            })} />
+        </section>
+        <section aria-labelledby="history">
+          <h2 id="history">Transaksi aktif sesi ini</h2>
+          {!entries.length && <p>Belum ada transaksi.</p>}
+          {entries.map(entry => <details key={entry.id}>
+            <summary>{kinds[entry.draft.kind]} · {entry.draft.date} · {money(entry.draft.amount)}</summary>
+            <Button onClick={() => run(async () => {
+              setEdit({ entry, review: await client.review(entry.id) });
+              requestAnimationFrame(() => document.querySelector<HTMLElement>('#transaction')?.focus());
+            })}>Tinjau untuk koreksi</Button>
+            <form onSubmit={event => registrySubmit(event, data => write(async stamp => ({
+              ...stamp, kind: 'cancel',
+              payload: { target: await client.review(entry.id), reason: String(data.get('reason')).trim() },
+            }), () => {
+              setEntries(rows => rows.filter(row => row.id !== entry.id));
+              setEdit(current => current?.entry.id === entry.id ? undefined : current);
+            }))}>
+              <Input name="reason" label="Alasan pembatalan" required maxLength={120} />
+              <Button type="submit">Batalkan transaksi</Button>
+            </form>
+          </details>)}
+        </section>
+        <Accounts state={state} write={write} />
+        <Categories state={state} write={write} />
+        <Payday state={state} write={write} />
+      </>)}
+    </>}
+    <p className="limits">Anggaran, utang, penyesuaian saldo, dan transfer dengan nominal kirim dan terima berbeda belum tersedia. Seluruh perubahan disimulasikan dalam sesi ini.</p>
+  </main>;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);
