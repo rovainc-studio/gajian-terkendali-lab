@@ -46,7 +46,7 @@ describe('Layout 4 dense synthetic cells', () => {
     expect(() => new MockWorkbook(binding, opening, undefined, grid)).toThrow(/sudah diinisialisasi/);
   });
 
-  it('backs off a metered 429 and authenticates historical source and external witness', async () => {
+  it('backs off a metered 429 and authenticates the active journal and external witness', async () => {
     let now = 59000;
     const meter = new RequestMeter({ clock: () => now, perUser: 2, project: new ProjectQuota() });
     const client = await Layout4.create(binding, opening, meter, clock, new DenseSheetsGrid());
@@ -65,6 +65,22 @@ describe('Layout 4 dense synthetic cells', () => {
     const original = JSON.parse(await client.exportArchive()).records[0];
     now += 60_000;
     client.workbook.tamper('record', 1, original.replace('Belanja sintetis', 'Bukti dipalsukan'));
-    await expect(client.open()).rejects.toThrow(/Segmen aktif/);
+    await expect(client.open()).rejects.toThrow(/Jurnal aktif/);
   });
+
+  it('rejects a changed source from a closed segment while preserving the accepted balances', async () => {
+    const grid = new DenseSheetsGrid();
+    const client = await Layout4.create(binding, opening, undefined, clock, grid);
+    await client.commit(post(client, 'closed-source'));
+    for (let i = 2; i <= 251; i++) await client.commit(post(client, 'rot-' + i));
+    const target = await client.review('closed-source');
+    expect(client.witness().head.active.segment).toBe(1);
+    const original = grid.get('record/1')!;
+    client.workbook.tamper('record', 1, original.replace('Belanja sintetis', 'Bukti dipalsukan'));
+    await expect(client.commit({ ...client.stamp('cancel-source'), kind: 'cancel', payload: { target, reason: 'Uji sumber' } }))
+      .rejects.toThrow();
+    expect(client.witness().head.version).toBe(251);
+    expect(client.workbook.meter.totals.writes).toBe(251);
+    expect((await client.open()).difference).toBe('0');
+  }, 30_000);
 });
