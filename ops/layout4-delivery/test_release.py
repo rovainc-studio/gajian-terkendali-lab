@@ -41,9 +41,32 @@ class ReleaseGateTest(unittest.TestCase):
 
     def read(self, *, bootstrap=False, **extras):
         evidence = {"author_association": "OWNER", "issue_url": f"https://api.github.com/repos/{release.REPO}/issues/41",
+                    "id": 123, "user": {"login": release.BOOTSTRAP_OWNER},
                     "body": "GT2 private release evidence\n\n```json\n" + json.dumps(self.gate | extras) + "\n```"}
-        with (patch.dict(os.environ, self.env, clear=True), patch.object(release, 'github', return_value=evidence)):
+        with (patch.dict(os.environ, self.env, clear=True), patch.object(release, 'github', return_value=[evidence] if bootstrap else evidence)):
             return release.load_gate(bootstrap=bootstrap)
+
+    def test_bootstrap_evidence_is_bound_to_issue_and_named_owner(self):
+        trusted = {"id": 123, "user": {"login": release.BOOTSTRAP_OWNER}}
+        with patch.object(release, "github", return_value=[trusted]) as github:
+            self.assertEqual(release.bootstrap_evidence("test-only", "123"), trusted)
+            github.assert_called_once_with("test-only", "/issues/41/comments?per_page=100")
+        with patch.object(release, "github", return_value=[trusted | {"user": {"login": "someone-else"}}]):
+            with self.assertRaisesRegex(release.GateError, "owner"):
+                release.bootstrap_evidence("test-only", "123")
+
+    def test_only_proven_prewrite_rejection_is_exempt(self):
+        run = {"id": release.PREWRITE_REJECTION_RUN, "head_sha": release.PREWRITE_REJECTION_SHA}
+        job = {"id": 143603991463, "name": release.BOOTSTRAP_JOB, "conclusion": "failure"}
+        with patch.dict(os.environ, self.env, clear=True):
+            for head in (run["head_sha"], self.commit):
+                runs = {"total_count": 1, "workflow_runs": [run | {"head_sha": head}]}
+                with patch.object(release, "github", side_effect=[runs, {"total_count": 1, "jobs": [job]}]):
+                    if head == release.PREWRITE_REJECTION_SHA:
+                        release.first_bootstrap_attempt("test-only", release.BOOTSTRAP_JOB)
+                    else:
+                        with self.assertRaisesRegex(release.GateError, "sebelumnya ditemukan"):
+                            release.first_bootstrap_attempt("test-only", release.BOOTSTRAP_JOB)
 
     def test_bootstrap_without_numeric_quota_requires_cost_sources_and_a_new_alias(self):
         del self.gate["freeRemaining"]

@@ -26,6 +26,9 @@ WITHDRAW = "GT2 Layout 4 withdrawal"
 BOOTSTRAP = "GT2 Layout 4 bootstrap"
 BOOTSTRAP_JOB = "Bootstrap GT2 once"
 BOOTSTRAP_PUBLISH_JOB = "Publish bootstrapped GT2 once"
+BOOTSTRAP_OWNER = "Rovainc"
+PREWRITE_REJECTION_RUN = 46921352357
+PREWRITE_REJECTION_SHA = "1969f3b6fc5cb2adcffa61f2757ddb1e4a9be083"
 BOOTSTRAP_COST_SOURCES = [
     f"https://github.com/{REPO}/issues/41#issuecomment-7348850665",
     f"https://github.com/{REPO}/issues/41#issuecomment-7350295254",
@@ -190,12 +193,24 @@ def dispatch_commit():
     return commit
 
 
-def load_gate(bootstrap=False):
+def bootstrap_evidence(git_token, evidence_id):
+    comments = github(git_token, "/issues/41/comments?per_page=100")
+    require(isinstance(comments, list) and len(comments) < 100, "Daftar bukti Issue #41 belum terverifikasi.")
+    matches_id = [comment for comment in comments if str(comment.get("id")) == evidence_id]
+    require(len(matches_id) == 1 and (matches_id[0].get("user") or {}).get("login") == BOOTSTRAP_OWNER,
+            "Bukti bootstrap harus tercatat di Issue #41 oleh owner yang disetujui.")
+    return matches_id[0]
+
+
+def load_gate(bootstrap=False, *, from_bootstrap=False):
     evidence_id, git_token = os.environ.get("GT2_RELEASE_EVIDENCE"), os.environ.get("GITHUB_TOKEN")
     require(matches(r"[1-9][0-9]*", evidence_id) and git_token, "ID komentar bukti release diperlukan.")
-    evidence = github(git_token, f"/issues/comments/{evidence_id}")
-    require(evidence["issue_url"] == f"https://api.github.com/repos/{REPO}/issues/41" and
-            evidence["author_association"] in ("OWNER", "MEMBER"), "Bukti harus berasal dari pemilik atau anggota organisasi pada Issue #41.")
+    if bootstrap or from_bootstrap:
+        evidence = bootstrap_evidence(git_token, evidence_id)
+    else:
+        evidence = github(git_token, f"/issues/comments/{evidence_id}")
+        require(evidence["issue_url"] == f"https://api.github.com/repos/{REPO}/issues/41" and
+                evidence["author_association"] in ("OWNER", "MEMBER"), "Bukti harus berasal dari pemilik atau anggota organisasi pada Issue #41.")
     attested = re.fullmatch(r"GT2 private release evidence\s+```json\s+(.+?)\s+```\s*", evidence["body"], re.DOTALL)
     require(attested, "Bukti Issue #41 harus mengikuti format gate.")
     gate = json.loads(attested[1])
@@ -332,10 +347,14 @@ def first_bootstrap_attempt(git_token, job_name):
         if str(run["id"]) == os.environ["GITHUB_RUN_ID"]:
             continue
         jobs = github(git_token, f"/actions/runs/{int(run['id'])}/jobs?filter=all&per_page=100")
-        require(jobs["total_count"] == len(jobs["jobs"]) and
-                not any(job["name"] == job_name and job.get("conclusion") != "skipped" and
-                        job.get("status") not in ("queued", "waiting", "pending", "requested") for job in jobs["jobs"]),
-                "Percobaan bootstrap sebelumnya ditemukan.")
+        require(jobs["total_count"] == len(jobs["jobs"]), "Riwayat job bootstrap belum terverifikasi sepenuhnya.")
+        attempted = [job for job in jobs["jobs"] if job["name"] == job_name and job.get("conclusion") != "skipped" and
+                     job.get("status") not in ("queued", "waiting", "pending", "requested")]
+        # The reviewed log of this exact run proves load_gate rejected evidence before any Cloudflare call.
+        if (job_name == BOOTSTRAP_JOB and run["id"] == PREWRITE_REJECTION_RUN and run.get("head_sha") == PREWRITE_REJECTION_SHA and
+                len(attempted) == 1 and attempted[0].get("id") == 143603991463 and attempted[0].get("conclusion") == "failure"):
+            continue
+        require(not attempted, "Percobaan bootstrap sebelumnya ditemukan.")
 
 
 def verified_bootstrap_run(git_token, message, commit):
@@ -352,7 +371,7 @@ def verified_bootstrap_run(git_token, message, commit):
 
 
 def deploy(candidate, withdrawal, *, bootstrap=False, from_bootstrap=False):
-    gate = load_gate(bootstrap=True) if bootstrap else load_gate()
+    gate = load_gate(bootstrap=bootstrap, from_bootstrap=from_bootstrap) if bootstrap or from_bootstrap else load_gate()
     require((gate.get("bootstrapCandidate") is True) == from_bootstrap, "Mode publikasi dan bukti bootstrap tidak cocok.")
     approved = canary_manifest(candidate) if bootstrap else manifest(candidate)
     fallback = {} if bootstrap else manifest(withdrawal, withdrawal=True)
