@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 v0.6.0 · Prototipe utang dan kalender finansial
+
+Pratinjau lokal menambahkan koreksi dan pembatalan pembayaran serta pencairan bertahap pada salinan data contoh. Kalender baca-saja menampilkan gajian dan cicilan. Target tabungan mengikuti setoran neto dan alokasi siklus. [Tampilan dan paket keputusan](docs/GT2_V060_UTANG_KALENDER.md)
+
 ## GT2 v0.6.0 · Simulasi beli dan rencana harian
 
 Pratinjau lokal membandingkan saldo hingga gajian sebelum dan sesudah pembelian tunai contoh. Jadwal terbuka tetap diperhitungkan saat pokok mencapai Rp0. Laporan menampilkan hari pengeluaran dan kontribusi tiap transaksi dalam kategori. [Tampilan dan usulan kebijakan](docs/GT2_V060_SIMULASI.md)

@@ -1,0 +1,51 @@
+GT2 v0.6.0 · Prototipe utang dan kalender finansial · Issue #41
+Basis: main 9abaa9c73064c20e7851b00100fd48362eaada69
+Node 24.22.3 · Vitest 5.1.2 · Chromium 156 · Playwright 1.65.2 + axe
+Seluruh pengujian memakai fixture sintetis atau Google tiruan.
+
+npm run typecheck
+  Lulus.
+npm test -- --maxWorkers=4
+  562 tes lulus di 28 berkas. Percobaan saat beberapa browser berjalan
+  bersamaan sempat mencapai timeout 5 detik pada regresi Google tiruan.
+  Suite diulang setelah browser selesai dengan batas waktu tes yang sama.
+TZ=America/Los_Angeles npm test -- tests/v060-core-preview.test.ts tests/v060-daily.test.ts tests/v060-report.test.ts
+  26 tes lulus di zona tambahan. Ekspektasi independen mencakup debit
+  pengganti lintas rekening/siklus/bulan, pembatalan, alokasi tak diketahui,
+  histori, rekonsiliasi kas dan anggaran, stale/retry/duplikasi, plafon,
+  kalender, setoran neto, basis berubah, dan batas 64 versi.
+
+node tests/v060-core-browser.mjs
+  Chromium + axe WCAG A/AA lulus pada 320×640, 390×844, 820×1180 dan
+  1440×1000 dalam tema terang dan gelap. Alur mencakup kalender, target,
+  koreksi, pembatalan, dua termin, kas dan data sumber tetap sama,
+  pembukaan ulang prototipe dengan salinan baru, CSP, serta viewport.
+  Enam belas screenshot dari Chromium menunjukkan empat alur.
+node tests/v050-browser.mjs
+node tests/v060-browser.mjs
+  Regresi K05/K06/K07/K08, mata uang, tanggal, laporan, proyeksi beli,
+  tema, aksesibilitas, CAS dan pemulihan mock lulus.
+node tests/m2-browser.mjs
+  Lulus 18 kombinasi ukuran dan tema, kontras, caret/paste, tanggal,
+  penyimpanan, safe-area serta motion/reduced motion.
+node tests/native-preview-browser.mjs
+node tests/native-preview-browser.mjs --sandbox
+  Delapan kombinasi per mode lulus untuk loopback, CSP, setup, rekening,
+  transaksi, penyesuaian, kategori, koreksi K05, dan input rupiah.
+node tests/connected-alpha-browser.mjs (intersepsi HTTPS dari build lokal)
+node tests/v050-connected-browser.mjs --build
+node tests/v050-connected-browser.mjs --https
+  Lulus dengan Google tiruan. Uji akses, jalur dan origin, CSP, proof,
+  isolasi, transaksi, diagnostik, retry, pending, readback dan pemulihan.
+
+Lima build lokal lulus. dist, dist-sandbox dan dist-alpha identik byte
+per byte terhadap 9abaa9c. dist-v050-connected dan dist-v050-https berubah
+pada HTML dan JS karena kerangka bersama. CSS sama. Pemeriksaan bundle
+tidak menemukan layar prototipe utang atau kalender dalam artefak Connected.
+Peringatan resolusi font juga muncul pada build basis. Font yang disalin
+dipakai oleh pratinjau dan terlihat di screenshot.
+
+WebKit tidak terpasang dan akses CDN ditolak HTTP 403. Pemeriksaan Safari
+fisik, aset/Access/header/hash/analytics hosted, akun kedua dan konflik
+atau pairing perangkat fisik masih terbuka. Suite pengemas yang membuat
+arsip tidak dijalankan.
