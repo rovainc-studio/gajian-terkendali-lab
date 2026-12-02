@@ -85,6 +85,7 @@ dist-sandbox
 dist-alpha
 dist-v050-connected
 dist-v050-https
+dist-layout4-private
 .output
 
 # NitroJS

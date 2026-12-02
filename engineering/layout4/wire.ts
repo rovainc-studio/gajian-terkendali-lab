@@ -4,7 +4,8 @@ import { keys, parseCanonical, validDigest, validId } from '../../src/native-pre
 
 export { canonicalJson as encode, check, keys, validDigest, validId };
 export const decode = <T>(raw: string) => parseCanonical(raw) as T;
-export const bytes = (raw: string) => Buffer.byteLength(raw, 'utf8');
+const utf8 = new TextEncoder();
+export const bytes = (raw: string) => typeof Buffer === 'undefined' ? utf8.encode(raw).length : Buffer.byteLength(raw, 'utf8');
 export const hash = (raw: string) => createHash('sha256').update(raw).digest('hex');
 export const digest = (value: unknown) => hash(canonicalJson(value));
 export const MARKER = 'GT2_NATIVE_LAYOUT4_REVIEW_DUMMY';
