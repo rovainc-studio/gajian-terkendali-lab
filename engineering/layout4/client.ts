@@ -1,0 +1,188 @@
+import { projection } from './finance';
+import type { Intent, RecordEntry, Review, Setup, Stamp, State } from './finance';
+import { bootstrap, expectedReadback, lookupReview, prepare, readPlan, readbackPlan,
+  verifyReadback, verifyTrusted, verifyView } from './journal';
+import type { Batch, View } from './journal';
+import { MockWorkbook } from './mock';
+import type { Archive, Fault, RequestMeter } from './mock';
+import { LIMIT, bytes, check, decode, encode, encodeEqual, keys, validId } from './wire';
+import type { Binding, Proof } from './wire';
+
+type LocalState = Readonly<{ proof: Proof; checkpoint: string; pending?: string }>;
+
+export class MemoryDevice {
+  private revision = 0;
+  private data?: LocalState;
+
+  read() { return { revision: this.revision, state: structuredClone(this.data) }; }
+  isCurrent(revision: number) { return revision === this.revision; }
+  compareAndSet(revision: number, next: LocalState) {
+    check(this.isCurrent(revision), 'Checkpoint berubah pada tab lain.');
+    this.data = structuredClone(next);
+    this.revision++;
+    return this.revision;
+  }
+}
+
+export class Layout4 {
+  constructor(readonly workbook: MockWorkbook, readonly device = new MemoryDevice(), private readonly clock = () => new Date()) {}
+
+  static async create(binding: Binding, setup: Setup, meter?: RequestMeter, clock = () => new Date()) {
+    check(setup.recordedAt <= clock().toISOString(), 'Waktu saldo awal melebihi jam perangkat.');
+    const { proof } = bootstrap(binding, setup);
+    const client = new Layout4(new MockWorkbook(binding, setup, meter), new MemoryDevice(), clock);
+    await client.pair(proof);
+    return client;
+  }
+
+  async pair(independentlyTrusted: Proof) {
+    const proof = structuredClone(independentlyTrusted);
+    verifyTrusted(this.workbook.binding, proof);
+    const { revision, state } = this.device.read();
+    check(!state, 'Perangkat ini sudah memiliki bukti.');
+    const plan = readPlan(proof, undefined);
+    const raw = await this.workbook.read(plan);
+    const { view, state: snapshot } = verifyView(this.workbook.binding, proof, plan, raw);
+    this.device.compareAndSet(revision, { proof, checkpoint: view.checkpoint });
+    return projection(snapshot);
+  }
+
+  private local() {
+    const local = this.device.read();
+    check(local.state, 'Bukti perangkat independen diperlukan.');
+    return { ...local, state: local.state };
+  }
+
+  witness() {
+    const { state } = this.local();
+    check(!state.pending, 'Selesaikan pending sebelum mengekspor bukti.');
+    return state.proof;
+  }
+
+  stamp(id: string, actorId = 'aktor-sintetis'): Stamp {
+    return { id, actorId, recordedAt: this.clock().toISOString(), expectedVersion: this.local().state.proof.head.version };
+  }
+
+  async open() {
+    const { revision, state } = this.local();
+    check(!state.pending, 'Selesaikan pending dengan memeriksa batch persis.');
+    const plan = readPlan(state.proof, undefined);
+    const raw = await this.workbook.read(plan);
+    const snapshot = verifyView(this.workbook.binding, state.proof, plan, raw).state;
+    this.requireCurrentRevision(revision);
+    return projection(snapshot);
+  }
+
+  async review(id: string): Promise<Review> {
+    check(validId(id), 'ID transaksi tidak sah.');
+    const { revision, state } = this.local();
+    check(!state.pending, 'Selesaikan pending sebelum meninjau transaksi.');
+    const { proof } = state;
+    const plan = readPlan(proof, undefined, undefined, id);
+    const first = verifyView(this.workbook.binding, proof, plan, await this.workbook.read(plan));
+    this.requireCurrentRevision(revision);
+    const sequence = lookupReview(proof, first.cells, id);
+    check(typeof sequence === 'number', 'Lokasi transaksi tidak sah.');
+    const second = { ...plan, row: sequence, cells: [] };
+    const view = verifyView(this.workbook.binding, proof, second, await this.workbook.read(second));
+    this.requireCurrentRevision(revision);
+    check(view.view.row !== null, 'Transaksi asal hilang.');
+    const result = lookupReview(proof, first.cells, id, view.view.row);
+    check(typeof result !== 'number', 'Bukti transaksi tidak lengkap.');
+    return result;
+  }
+
+  async commit(intent: Intent, fault?: Fault) {
+    const candidate = decode<Intent>(encode(intent));
+    const { revision, state } = this.local();
+    check(!state.pending, 'Hanya kandidat pending yang dapat diulang.');
+    check(candidate.recordedAt <= this.clock().toISOString(), 'Waktu operasi melebihi jam perangkat.');
+    const request = readPlan(state.proof, decode<State>(state.checkpoint), candidate);
+    const raw = await this.workbook.read(request);
+    const verified = verifyView(this.workbook.binding, state.proof, request, raw);
+    const batch = prepare(state.proof, verified.state, verified.active, verified.cells, verified.view.row, candidate);
+    const payload = encode(batch);
+    check(bytes(payload) <= LIMIT.batchBytes && bytes(raw) + bytes(expectedReadback(this.workbook.binding, batch, verified.view)) <= LIMIT.routineBytes,
+      'Anggaran byte simpan rutin terlampaui. Perubahan belum dikirim.');
+    const pending = this.device.compareAndSet(revision, { ...state, pending: payload });
+    await this.workbook.atomic(payload, fault);
+    return this.confirm(pending, batch);
+  }
+
+  private async confirm(revision: number, batch: Batch) {
+    const result = verifyReadback(this.workbook.binding, batch, await this.workbook.read(readbackPlan(batch)));
+    return this.accept(revision, batch, result);
+  }
+
+  private accept(revision: number, batch: Batch, state: State) {
+    this.device.compareAndSet(revision, { proof: batch.proof, checkpoint: batch.checkpoint });
+    return { proof: batch.proof, projection: projection(state) };
+  }
+
+  private requireCurrentRevision(revision: number) {
+    check(this.device.isCurrent(revision), 'Checkpoint berubah selama pembacaan. Ulangi dari head terverifikasi.');
+  }
+
+  async retry(fault?: Fault) {
+    const { revision, state } = this.local();
+    check(state.pending, 'Tidak ada batch pending.');
+    const batch = decode<Batch>(state.pending);
+    const next = await this.workbook.read(readbackPlan(batch));
+    if ((JSON.parse(next) as View).proof === encode(batch.proof)) {
+      return this.accept(revision, batch, verifyReadback(this.workbook.binding, batch, next));
+    }
+    const { intent } = decode<RecordEntry>(batch.record);
+    const plan = readPlan(state.proof, decode<State>(state.checkpoint), intent);
+    const view = verifyView(this.workbook.binding, state.proof, plan, await this.workbook.read(plan));
+    const computed = prepare(state.proof, view.state, view.active, view.cells, view.view.row, intent);
+    check(encode(computed) === state.pending, 'Kandidat pending berbeda dari batch semula.');
+    await this.workbook.atomic(state.pending, fault);
+    return this.confirm(revision, batch);
+  }
+
+  async exportArchive() {
+    const { revision, state } = this.local();
+    check(!state.pending, 'Cadangan membutuhkan head terverifikasi tanpa pending.');
+    const raw = await this.workbook.exportRaw();
+    verifyArchive(this.workbook.binding, raw, state.proof);
+    this.requireCurrentRevision(revision);
+    return raw;
+  }
+}
+
+export function verifyArchive(binding: Binding, raw: string, independentlyTrusted: Proof) {
+  const trusted = structuredClone(independentlyTrusted);
+  verifyTrusted(binding, trusted);
+  check(bytes(raw) <= LIMIT.archiveBytes, 'Cadangan Layout 4 terlalu besar.');
+  const archive = decode<Archive>(raw);
+  check(keys(archive, ['layout', 'binding', 'setup', 'proof', 'checkpoint', 'records', 'guards', 'manifests']) && archive.layout === 4 &&
+    encodeEqual(archive.binding, binding) && archive.proof === encode(trusted) &&
+    Array.isArray(archive.records) && Array.isArray(archive.guards) && Array.isArray(archive.manifests) &&
+    archive.records.length === trusted.head.version && archive.guards.length === trusted.head.version + 1 &&
+    archive.manifests.length === trusted.head.active.segment, 'Arsip tidak sesuai head dari sumber tepercaya.');
+  const initial = bootstrap(binding, archive.setup);
+  let { proof, checkpoint } = initial;
+  check(archive.guards[0] === encode(initial.guard), 'Guard pembukaan arsip berubah.');
+  const workbook = new MockWorkbook(binding, archive.setup);
+  for (const [index, record] of archive.records.entries()) {
+    check(typeof record === 'string' && bytes(record) <= LIMIT.recordBytes, 'Baris arsip hilang atau terlalu besar.');
+    const { intent } = decode<RecordEntry>(record);
+    const plan = readPlan(proof, decode<State>(checkpoint), intent);
+    const view = verifyView(binding, proof, plan, workbook.read(plan, false));
+    const batch = prepare(proof, view.state, view.active, view.cells, view.view.row, intent);
+    check(batch.record === record && archive.guards[index + 1] === encode(batch.guard) &&
+      (!batch.closed || archive.manifests[batch.closed.closed.segment] === encode(batch.closed)),
+    'Arsip tidak cocok dengan replay transaksi, receipt, guard atau manifest.');
+    workbook.atomic(encode(batch), undefined, false);
+    ({ proof, checkpoint } = batch);
+  }
+  check(encodeEqual(proof, trusted) && archive.checkpoint === checkpoint, 'Replay arsip berbeda dari head tepercaya.');
+  return { workbook, proof, checkpoint, projection: projection(decode<State>(checkpoint)) };
+}
+
+export function restoreLayout4(binding: Binding, archive: string, proof: Proof, clock?: () => Date) {
+  const verified = verifyArchive(binding, archive, proof);
+  const device = new MemoryDevice();
+  device.compareAndSet(0, { proof: verified.proof, checkpoint: verified.checkpoint });
+  return new Layout4(verified.workbook, device, clock);
+}

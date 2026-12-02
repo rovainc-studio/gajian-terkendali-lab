@@ -1,0 +1,258 @@
+import { renameAccount, setAccountVisibility } from '../m3_1-native/account-registry';
+import type { Account, AccountType } from '../m3_1-native/account-registry';
+import { markCommittedHistory, openAccountAfterBaseline } from '../m3_1-native/baseline';
+import type { ConfirmedBaseline } from '../m3_1-native/baseline';
+import { classifyDateCoverage, resolveBusinessDate } from '../m3_1-native/business-date';
+import { accountPostings, classifyFlows, validateLedgerEvent } from '../m3_1-native/ledger-events';
+import type { PostedTransaction } from '../m3_1-native/ledger-events';
+import { parseIdr } from '../m3_1-native/money';
+import { applyAuditPayload, canonicalOperation, operationDate, transactionEventId } from '../m3_1-native/operation-audit';
+import type { OperationAuditEntry, TransactionChange } from '../m3_1-native/operation-audit';
+import { cycleAt, requireIdr } from '../m3_1-native/payday-plan';
+import type { PaydayRule } from '../m3_1-native/payday-plan';
+import { ADMIN_CATEGORY, applyCategoryCommand, initialCategories } from '../../src/native-preview/categories';
+import type { Category, CategoryCommand } from '../../src/native-preview/categories';
+import type { AccountCommand, TransactionDetails } from '../../src/native-preview/controller';
+import type { Intent as NativeIntent } from '../../src/native-preview/alpha/incremental/model';
+import { replay } from '../../src/native-preview/alpha/incremental/replay';
+import { balance, updateTimeline } from './timeline';
+import type { Delta, Timeline } from './timeline';
+import { Cells, check, encodeEqual, keys, validDigest, validId } from './wire';
+
+type BaselinePayload = Extract<NativeIntent, { kind: 'baseline' }>['payload'];
+export type Setup = Readonly<{ id: string; actorId: string; recordedAt: string; opening: BaselinePayload }>;
+export type Stamp = Readonly<{ id: string; actorId: string; recordedAt: string; expectedVersion: number }>;
+export type Draft = Readonly<{
+  kind: 'income' | 'expense' | 'transfer'; date: string; account: string; amount: string; categoryId: string; note: string;
+  fee?: string; destination?: string;
+}>;
+export type Review = Readonly<{ version: number; entry: string; originalId: string; event: PostedTransaction }>;
+export type Intent = Stamp & (
+  | Readonly<{ kind: 'post'; payload: Draft }>
+  | Readonly<{ kind: 'correct'; payload: { target: Review; replacement: Draft; reason: string } }>
+  | Readonly<{ kind: 'cancel'; payload: { target: Review; reason: string } }>
+  | Readonly<{ kind: 'account'; payload: AccountCommand & { accountId: string } }>
+  | Readonly<{ kind: 'category'; payload: CategoryCommand & { categoryId: string } }>
+  | Readonly<{ kind: 'cycle'; payload: { day: number; estimate: string | null } }>
+);
+
+type AccountFact = Pick<Account, 'id' | 'label' | 'type' | 'openedOn'>;
+export type Transaction = Readonly<{
+  event: PostedTransaction; details: TransactionDetails; accounts: readonly AccountFact[];
+}>;
+export type RecordEntry = Readonly<{
+  version: number; previous: string; segment: number; intent: Intent;
+  transaction: Transaction | null; audit: OperationAuditEntry | null;
+}>;
+export type State = Readonly<{
+  recordedAt: string; today: string; accounts: readonly Account[]; baseline: ConfirmedBaseline;
+  categories: readonly Category[]; roots: Timeline; opening: string;
+  income: string; expenses: string; fees: string; count: number;
+  payday: readonly PaydayRule[]; estimate: string | null;
+}>;
+
+function value<T>(result: { ok: true; value: T } | { ok: false; error: { code: string } }) {
+  check(result.ok, 'Aturan finansial Layout 4: ' + (!result.ok ? result.error.code : ''));
+  return result.value;
+}
+
+const accountSeries = (id: string) => 'a:' + id;
+const typeSeries = (type: AccountType) => 'type:' + type;
+const TRACKED = 'tracked';
+
+function forPosting(accounts: readonly Account[], accountId: string, on: string, amount: bigint): Delta[] {
+  const account = accounts.find(row => row.id === accountId);
+  check(account, 'Rekening posting tidak tersedia.');
+  return [accountSeries(accountId), typeSeries(account.type), TRACKED].map(series => ({ series, on, amount }));
+}
+
+export function stampDay(stamp: Pick<Stamp, 'id' | 'actorId' | 'recordedAt'>) {
+  check(validId(stamp.id) && validId(stamp.actorId) && typeof stamp.recordedAt === 'string' &&
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(stamp.recordedAt), 'Identitas atau jam operasi tidak sah.');
+  return value(resolveBusinessDate(stamp.recordedAt));
+}
+
+export function initialState(setup: Setup) {
+  check(keys(setup, ['id', 'actorId', 'recordedAt', 'opening']) && setup.id !== 'genesis', 'Setup Layout 4 tidak sah.');
+  const { id, actorId, recordedAt, opening } = setup;
+  stampDay(setup);
+  const base = replay([
+    { version: 0, previousDigest: null, digest: '', intent: {
+      id: 'genesis', actorId, recordedAt, kind: 'genesis', payload: { categories: initialCategories },
+    } },
+    { version: 1, previousDigest: '', digest: '', intent: { id, actorId, recordedAt, kind: 'baseline', payload: opening } },
+  ]).snapshot;
+  check(base.baseline.status === 'confirmed', 'Saldo awal Layout 4 belum terkonfirmasi.');
+  const deltas = base.baseline.confirmation.balances.flatMap(row =>
+    forPosting(base.accounts, row.accountId, base.baseline.date, BigInt(row.amount)));
+  return { deltas, state: { recordedAt, today: base.today, accounts: base.accounts, baseline: base.baseline, categories: base.categories,
+    roots: {}, opening: String(deltas.filter(row => row.series === TRACKED).reduce((sum, row) => sum + row.amount, 0n)),
+    income: '0', expenses: '0', fees: '0', count: 0, payday: [], estimate: null } satisfies State };
+}
+
+function draftEvent(draft: Draft, id: string): PostedTransaction {
+  const base = ['kind', 'date', 'account', 'amount', 'categoryId', 'note'];
+  check(draft && validId(id) && (draft.kind === 'income' || draft.kind === 'expense' || draft.kind === 'transfer') &&
+    keys(draft, draft.kind === 'income' ? base : draft.kind === 'expense' ? [...base, 'fee'] : [...base, 'fee', 'destination']) &&
+    validId(draft.account) && validId(draft.categoryId) && typeof draft.note === 'string' &&
+    draft.note.length <= 120 && draft.note.trim() === draft.note, 'Draf transaksi Layout 4 tidak sah.');
+  value(parseIdr(draft.amount, 'positive'));
+  const head = { id, date: draft.date, account: draft.account, status: 'posted' } as const;
+  if (draft.kind === 'income') return { ...head, kind: 'income', amount: draft.amount };
+  check(typeof draft.fee === 'string' && parseIdr(draft.fee, 'nonnegative').ok, 'Biaya transaksi tidak sah.');
+  if (draft.kind === 'expense') return { ...head, kind: 'expense', amount: draft.amount, fee: draft.fee };
+  check(validId(draft.destination), 'Rekening tujuan tidak sah.');
+  return { ...head, kind: 'transfer', sent: draft.amount, received: draft.amount, fee: draft.fee, destination: draft.destination };
+}
+
+function validateIntent(intent: Intent, expectedVersion: number) {
+  check(keys(intent, ['id', 'actorId', 'recordedAt', 'expectedVersion', 'kind', 'payload']) &&
+    intent.expectedVersion === expectedVersion && ['post', 'correct', 'cancel', 'account', 'category', 'cycle'].includes(intent.kind),
+  'Jenis intent Layout 4 tidak tersedia atau versi sudah usang.');
+  if (intent.kind === 'correct' || intent.kind === 'cancel') {
+    const p = intent.payload;
+    check(keys(p, intent.kind === 'correct' ? ['target', 'reason', 'replacement'] : ['target', 'reason']) &&
+      keys(p.target, ['version', 'entry', 'originalId', 'event']) && Number.isSafeInteger(p.target.version) &&
+      p.target.version > 0 && p.target.version <= expectedVersion && validDigest(p.target.entry) &&
+      validId(p.target.originalId) && validId(p.target.event?.id) && typeof p.reason === 'string' &&
+      p.reason.length > 0 && p.reason.length <= 120 && p.reason === p.reason.trim(), 'Tinjauan koreksi tidak sah.');
+  }
+  return stampDay(intent);
+}
+
+export function planFinance(state: State, intent: Intent, version: number) {
+  const today = validateIntent(intent, version);
+  check(intent.recordedAt >= state.recordedAt, 'Jam operasi mundur.');
+  const target = intent.kind === 'correct' || intent.kind === 'cancel' ? intent.payload.target : undefined;
+  const replacement = intent.kind === 'post' ? draftEvent(intent.payload, intent.id)
+    : intent.kind === 'correct' ? draftEvent(intent.payload.replacement, transactionEventId(intent.id)) : undefined;
+  const deltas = new Map<string, Delta>();
+  function include(event: PostedTransaction | undefined, sign: bigint) {
+    if (!event) return;
+    check(['income', 'expense', 'transfer'].includes(event.kind) &&
+      value(classifyDateCoverage(event.date, state.baseline.date, today)) === 'covered', 'Tanggal transaksi di luar histori terkonfirmasi.');
+    const issue = validateLedgerEvent(event, new Map(state.accounts.map(row => [row.id, row])), today);
+    check(!issue, 'Aturan transaksi: ' + issue?.code);
+    for (const { accountId, delta } of accountPostings(event)) for (const part of forPosting(state.accounts, accountId, event.date, delta * sign)) {
+      const key = part.series + '/' + part.on;
+      deltas.set(key, { ...part, amount: (deltas.get(key)?.amount ?? 0n) + part.amount });
+    }
+  }
+  include(target?.event, -1n);
+  include(replacement, 1n);
+  return { today, target, replacement, deltas: [...deltas.values()].filter(row => row.amount !== 0n) };
+}
+
+function snapshotTransaction(state: State, draft: Draft, event: PostedTransaction, old?: Transaction): Transaction {
+  const category = old?.details.category.id === draft.categoryId ? old.details.category :
+    state.categories.find(row => row.id === draft.categoryId && !row.archived);
+  check(category && category.kind === event.kind, 'Kategori tidak aktif atau jenis tidak cocok.');
+  const feeCategory = event.kind !== 'income' && event.fee !== '0'
+    ? old?.details.feeCategory ?? state.categories.find(row => row.id === ADMIN_CATEGORY) : undefined;
+  const accounts = [event.account, ...(event.kind === 'transfer' ? [event.destination] : [])].map(accountId => {
+    const { id, label, type, openedOn } = state.accounts.find(row => row.id === accountId)!;
+    return { id, label, type, openedOn };
+  });
+  return { event, details: { category, note: draft.note, ...(feeCategory ? { feeCategory } : {}) }, accounts };
+}
+
+export function applyFinance(before: State, intent: Intent, plan: ReturnType<typeof planFinance>, cells: Cells, old?: Transaction) {
+  const { today, target, replacement, deltas } = plan;
+  let state: State = { ...before, today, recordedAt: intent.recordedAt };
+  let transaction: Transaction | null = null;
+  let audit: OperationAuditEntry | null = null;
+  switch (intent.kind) {
+    case 'account': {
+      const p = intent.payload;
+      const common = ['kind', 'expectedVersion', 'accountId'];
+      check(p?.expectedVersion === intent.expectedVersion && validId(p.accountId), 'Perintah rekening tidak sah.');
+      if (p.kind === 'open') {
+        check(keys(p, [...common, 'label', 'type']), 'Payload rekening baru tidak sah.');
+        state = { ...state, ...value(openAccountAfterBaseline(state.accounts, state.baseline, {
+          id: p.accountId, label: p.label, type: p.type, today, openedOn: today, expectedVersion: state.baseline.version,
+        })) };
+      } else {
+        check(p.id === p.accountId && (p.kind === 'rename' && keys(p, [...common, 'id', 'label']) ||
+          p.kind === 'visibility' && keys(p, [...common, 'id', 'hidden']) && typeof p.hidden === 'boolean'),
+        'Payload pengelolaan rekening tidak sah.');
+        const accounts = p.kind === 'rename' ? value(renameAccount(state.accounts, p.id, p.label, today))
+          : value(setAccountVisibility(state.accounts, { accountId: p.id, hidden: p.hidden, effectiveOn: today, today }));
+        state = { ...state, accounts };
+      }
+      break;
+    }
+    case 'category': {
+      const p = intent.payload;
+      const common = ['action', 'expectedVersion', 'categoryId'];
+      check(validId(p?.categoryId) && p.expectedVersion === intent.expectedVersion &&
+        (p.action === 'create' ? keys(p, [...common, 'kind', 'style']) :
+          p.id === p.categoryId && (p.action === 'edit' ? keys(p, [...common, 'id', 'style']) :
+            (p.action === 'archive' || p.action === 'restore') && keys(p, [...common, 'id']))), 'Payload kategori tidak sah.');
+      if (p.action === 'edit' || p.action === 'create') {
+        check(keys(p.style, ['name', 'icon', 'color', 'budgetGroup']), 'Style kategori tidak sah.');
+      }
+      const categories = value(applyCategoryCommand(state.categories, p, p.categoryId));
+      check(categories.length <= 256, 'Registry kategori melebihi batas mock.');
+      state = { ...state, categories };
+      break;
+    }
+    case 'cycle': {
+      const { day, estimate } = intent.payload;
+      check(keys(intent.payload, ['day', 'estimate']) && Number.isInteger(day) && day >= 1 && day <= 31, 'Hari gajian tidak sah.');
+      if (estimate !== null) requireIdr(estimate, 'positive');
+      const active = state.payday.filter(rule => rule.from <= today).at(-1);
+      const payday = !active ? [{ from: state.baseline.date, day }] :
+        active.day === day ? [active] : [active, { from: cycleAt(today, state.payday).end, day }];
+      state = { ...state, payday, estimate };
+      break;
+    }
+    case 'post':
+      transaction = snapshotTransaction(state, intent.payload, replacement!);
+      state = { ...state, baseline: value(markCommittedHistory(state.baseline, { id: intent.id, status: 'posted' })) };
+      break;
+    case 'correct':
+    case 'cancel': {
+      check(old && target && encodeEqual(old.event, target.event), 'Fakta transaksi asal berbeda dari tinjauan.');
+      if (intent.kind === 'correct') transaction = snapshotTransaction(state, intent.payload.replacement, replacement!, old);
+      const origin = { originalId: target.originalId, event: old.event };
+      const payload: TransactionChange = replacement
+        ? { kind: 'correct_transaction', target: origin, replacement }
+        : { kind: 'cancel_transaction', target: origin };
+      const operation = value(canonicalOperation({ operationId: intent.id, actorId: intent.actorId,
+        recordedAt: intent.recordedAt, expectedVersion: intent.expectedVersion, reason: intent.payload.reason, payload }));
+      const result = value(applyAuditPayload({
+        events: new Map([[old.event.id, old.event]]), transactionRoots: new Map([[old.event.id, target.originalId]]),
+        adjustmentRoots: new Map(), allocationVersions: new Map(),
+      }, operation));
+      audit = { ...operation, ...result, effectiveOn: operationDate(payload), resultingVersion: intent.expectedVersion + 1 };
+      break;
+    }
+  }
+  if (old || transaction) {
+    const previous = old ? classifyFlows(old.event) : {};
+    const next = transaction ? classifyFlows(transaction.event) : {};
+    const income = BigInt(before.income) + (next.externalIncome ?? 0n) - (previous.externalIncome ?? 0n);
+    const expenses = BigInt(before.expenses) + (next.ordinaryExpenses ?? 0n) - (previous.ordinaryExpenses ?? 0n);
+    const fees = BigInt(before.fees) + (next.transactionFees ?? 0n) - (previous.transactionFees ?? 0n);
+    for (const total of [income, expenses, fees, expenses + fees]) {
+      check(parseIdr(String(total), 'nonnegative').ok, 'Total arus kas melampaui batas IDR.');
+    }
+    state = { ...state, roots: updateTimeline(cells, state.roots, deltas), income: String(income), expenses: String(expenses),
+      fees: String(fees), count: before.count + Number(!!transaction) - Number(!!old) };
+  }
+  check(projection(state).difference === '0', 'Rekonsiliasi Layout 4 berbeda.');
+  return { state, transaction, audit };
+}
+
+export function projection(state: State) {
+  const tracked = balance(state.roots, TRACKED);
+  const operational = balance(state.roots, typeSeries('operational'));
+  const savings = balance(state.roots, typeSeries('savings'));
+  const accounts = state.accounts.map(row => ({ id: row.id, amount: String(balance(state.roots, accountSeries(row.id))) }));
+  const expected = BigInt(state.opening) + BigInt(state.income) - BigInt(state.expenses) - BigInt(state.fees);
+  const difference = tracked - expected;
+  check(operational + savings === tracked && accounts.reduce((sum, row) => sum + BigInt(row.amount), 0n) === tracked,
+    'Subtotal rekening tidak cocok.');
+  return { accounts, tracked: String(tracked), operational: String(operational), savings: String(savings), difference: String(difference),
+    income: state.income, expenses: state.expenses, fees: state.fees, count: state.count };
+}
