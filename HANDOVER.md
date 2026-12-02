@@ -178,3 +178,7 @@ PR #44 di-merge pada `3d4c2c6` dan menjadi basis tahap kesiapan Issue #41. Mode 
 ## GT2 — Layout 4 penyimpanan sintetis bersegmen
 
 Draft PR #47 berbasis `ad83a43`. Layout 4 memakai mock Node owner-only, jurnal append-only, guard atomik per versi, snapshot terverifikasi, indeks terautentikasi dan pemulihan dengan bukti terpisah. Revisi `ac715bb` menahan pembacaan saat status simpan di tab lain berubah dan memvalidasi rantai serta ambang rotasi sebelum batch. Typecheck dan 583 tes reguler lulus. Benchmark 10.000 commit serta restore berekonsiliasi Rp0. Lima build lama identik. Pemetaan alamat ke sel fisik Sheets, witness komersial, pairing lintas perangkat dan gate hosted/migrasi masih terbuka. Review independen dan bukti head tercatat pada PR #47. Rollback kode sebelum merge cukup dengan menutup draft. [Draft PR #47](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/47) · [Desain, hasil dan gate Layout 4](docs/GT2_LAYOUT4_REVIEW.md)
+
+## GT2 Layout 4 · Autonomous Delivery Loop
+
+PR #47 di-merge pada `1575872` setelah review independen atas head `591e0ed`. Pratinjau browser sintetis dan workflow Direct Upload disiapkan terpisah. Publikasi menunggu kuota Cloudflare, Access dan rollback yang terverifikasi. [Runbook review privat](docs/GT2_LAYOUT4_PRIVATE_DELIVERY.md)

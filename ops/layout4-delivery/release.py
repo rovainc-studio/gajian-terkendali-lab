@@ -97,11 +97,16 @@ def owns_alias(item):
     return any(alias in (ALIAS, "https://" + ALIAS) for alias in item.get("aliases") or [])
 
 
-def access_required(host, path, team):
+def access_team(host, path):
     status, headers, _ = request(f"https://{host}{path}")
     location = urlsplit(headers.get("Location", ""))
-    require(status in (302, 303) and location.scheme == "https" and location.netloc == team and
+    require(status in (302, 303) and location.scheme == "https" and matches(r"[a-z0-9-]+\.cloudflareaccess\.com", location.netloc) and
             location.path.startswith("/cdn-cgi/access/login/"), "Access tidak terverifikasi untuk origin dan aset.")
+    return location.netloc
+
+
+def access_required(host, path, team):
+    require(access_team(host, path) == team, "Origin memakai team Access yang berbeda.")
 
 
 def verify_host(host, team, access, entries):
@@ -138,13 +143,26 @@ def github(token, path):
     return json.loads(body)
 
 
-def load_gate():
-    gate = json.loads(os.environ.get("GT2_PRIVATE_RELEASE", "{}"))
+def dispatch_commit():
     require(os.environ.get("GITHUB_REPOSITORY") == REPO and os.environ.get("GITHUB_REF") == "refs/heads/main" and
             os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch", "Release memerlukan dispatch eksplisit dari main.")
     commit = os.environ.get("GITHUB_SHA")
-    require(matches(SHA, commit) and commit == os.environ.get("GT2_REVIEWED_SHA") == gate.get("commit"),
-            "SHA dispatch, main, dan gate harus sama.")
+    require(matches(SHA, commit) and commit == os.environ.get("GT2_REVIEWED_SHA"), "SHA dispatch harus sama dengan main.")
+    return commit
+
+
+def load_gate():
+    evidence_id, git_token = os.environ.get("GT2_RELEASE_EVIDENCE"), os.environ.get("GITHUB_TOKEN")
+    require(matches(r"[1-9][0-9]*", evidence_id) and git_token, "ID komentar bukti release diperlukan.")
+    evidence = github(git_token, f"/issues/comments/{evidence_id}")
+    require(evidence["issue_url"] == f"https://api.github.com/repos/{REPO}/issues/41" and
+            evidence["author_association"] in ("OWNER", "MEMBER"), "Bukti harus berasal dari pemilik atau anggota organisasi pada Issue #41.")
+    attested = re.fullmatch(r"GT2 private release evidence\s+```json\s+(.+?)\s+```\s*", evidence["body"], re.DOTALL)
+    require(attested, "Bukti Issue #41 harus mengikuti format gate.")
+    gate = json.loads(attested[1])
+    require(isinstance(gate, dict) and gate.get("project") == PROJECT and gate.get("branch") == BRANCH,
+            "Bukti Issue #41 tidak cocok dengan target.")
+    require(dispatch_commit() == gate.get("commit"), "SHA dispatch, main, dan gate harus sama.")
     require(matches(SHA, gate.get("reviewedHead")) and matches(SHA, gate.get("reviewedBase")) and
             type(gate.get("reviewPr")) is int and gate["reviewPr"] > 0 and
             type(gate.get("reviewComment")) is int and gate["reviewComment"] > 0, "Referensi review independen diperlukan.")
@@ -159,8 +177,6 @@ def load_gate():
             "Bukti Access apex, alias, dan aset langsung diperlukan.")
     require(gate.get("freePlan") is True and type(gate.get("freeRemaining")) is int and gate["freeRemaining"] >= 2 and
             gate.get("wildcardPreviewAccess") is True, "Konfirmasi Free dan proteksi wildcard diperlukan.")
-    require(matches(r"https://github\.com/" + REPO + r"/issues/41#issuecomment-[0-9]+", gate.get("evidence")),
-            "Tautan bukti kuota, Access dan rollback diperlukan.")
     now = datetime.now(timezone.utc)
     expiry = datetime.fromisoformat(gate["expiresAt"])
     require(expiry.tzinfo is not None and now < expiry <= now + timedelta(hours=24), "Gate harus berlaku maksimal 24 jam.")
@@ -177,16 +193,42 @@ def prepare(candidate, destination):
     print(f"Rollback SHA-256 {manifest_digest(manifest(destination, withdrawal=True))}")
 
 
+def pages_credentials():
+    account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID"), os.environ.get("CLOUDFLARE_API_TOKEN")
+    require(matches(r"[0-9a-f]{32}", account) and token, "Kredensial Cloudflare Pages pada Actions diperlukan.")
+    return account, token
+
+
+def stable_deployment(project):
+    canonical = project.get("canonical_deployment") or {}
+    require(project.get("name") == PROJECT and project.get("subdomain") == HOST and project.get("source") is None and
+            type(project.get("production_branch")) is str and project["production_branch"] != BRANCH and
+            canonical.get("environment") == "production" and matches(ID, canonical.get("id")),
+            "Proyek Direct Upload atau deployment produksi yang diharapkan tidak ditemukan.")
+    return canonical["id"]
+
+
+def preflight(candidate, _unused):
+    dispatch_commit()
+    account, token = pages_credentials()
+    stable = stable_deployment(cloudflare(account, token))
+    print(f"Cloudflare Pages terautentikasi untuk target Direct Upload. Deployment stabil {stable}.")
+    entries = manifest(candidate)
+    team = access_team(HOST, "/")
+    for path in ("/", "/index.html", "/_headers", *("/" + name for name in entries if name.startswith(("assets/", "licenses/")))):
+        access_required(ALIAS, path, team)
+    print("Apex dan rute kandidat pada alias menolak akses anonim. Kuota Cloudflare dan hash-host baru belum dibuktikan.")
+
+
 def deploy(candidate, withdrawal):
     gate = load_gate()
     approved, fallback = manifest(candidate), manifest(withdrawal, withdrawal=True)
     require(manifest_digest(approved) == gate["candidate"] and manifest_digest(fallback) == gate["withdrawal"],
             "Hash kandidat atau rollback berbeda dari gate.")
-    account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID"), os.environ.get("CLOUDFLARE_API_TOKEN")
+    account, token = pages_credentials()
     access_id, access_secret = os.environ.get("CF_ACCESS_CLIENT_ID"), os.environ.get("CF_ACCESS_CLIENT_SECRET")
     git_token = os.environ.get("GITHUB_TOKEN")
-    require(matches(r"[0-9a-f]{32}", account) and token and access_id and access_secret and git_token,
-            "Akses Pages dan Access yang sudah diotorisasi diperlukan.")
+    require(access_id and access_secret and git_token, "Kredensial Access yang sudah diotorisasi diperlukan.")
     access = {"CF-Access-Client-Id": access_id, "CF-Access-Client-Secret": access_secret}
     commit = gate["commit"]
     run = f"{os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}"
@@ -203,23 +245,12 @@ def deploy(candidate, withdrawal):
             review["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR") and
             all(value in review["body"] for value in (gate["reviewedHead"], gate["reviewedBase"], "GT2 independent review: pass")),
             "Catatan review independen yang cocok diperlukan.")
-    evidence_id = gate["evidence"].rsplit("-", 1)[-1]
-    evidence = github(git_token, f"/issues/comments/{evidence_id}")
-    require(evidence["issue_url"] == f"https://api.github.com/repos/{REPO}/issues/41" and
-            evidence["author_association"] in ("OWNER", "MEMBER"), "Bukti harus berasal dari pemilik atau anggota organisasi pada Issue #41.")
-    attested = re.fullmatch(r"GT2 private release evidence\s+```json\s+(.+?)\s+```\s*", evidence["body"], re.DOTALL)
-    expected_evidence = {key: value for key, value in gate.items() if key != "evidence"}
-    require(attested and json.loads(attested[1]) == {**expected_evidence, "project": PROJECT, "branch": BRANCH},
-            "Bukti Issue #41 tidak cocok dengan gate, hash, target, kuota, Access dan rollback.")
 
     def pages(path="", method="GET", allow_missing=False):
         return cloudflare(account, token, path, method, allow_missing)
 
     def stable():
-        project = pages()
-        require(project.get("name") == PROJECT and project.get("subdomain") == HOST and project.get("source") is None and
-                isinstance(project.get("production_branch"), str) and project["production_branch"] != BRANCH and
-                project["canonical_deployment"]["id"] == gate["stableDeployment"],
+        require(stable_deployment(pages()) == gate["stableDeployment"],
                 "Target Direct Upload atau deployment stabil berbeda dari gate.")
 
     def protected(host, asset):
@@ -321,8 +352,9 @@ if __name__ == "__main__":
     try:
         action, candidate_arg, withdrawal_arg = sys.argv[1:]
         candidate_dir, withdrawal_dir = map(lambda value: Path(value).resolve(), (candidate_arg, withdrawal_arg))
-        require(action in ("prepare", "publish"), "Mode release tidak sah.")
-        (prepare if action == "prepare" else deploy)(candidate_dir, withdrawal_dir)
+        modes = {"prepare": prepare, "preflight": preflight, "publish": deploy}
+        require(action in modes, "Mode release tidak sah.")
+        modes[action](candidate_dir, withdrawal_dir)
     except (GateError, ValueError, KeyError, OSError, subprocess.TimeoutExpired) as error:
         # OS, JSON and subprocess error strings can contain sensitive input.
         print(str(error) if isinstance(error, GateError) else "Input release tidak sah atau verifikasi tidak tersedia.", file=sys.stderr)
