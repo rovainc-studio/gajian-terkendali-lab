@@ -7,7 +7,7 @@ import type { ReportCategory, ReportPeriod, ReportRange, ReportTotals } from './
 import type { Workspace } from './notebook';
 import { cycleText, dateText, Panel, PanelHead, Progress, ScreenHead } from './views';
 
-export type ReportDrill = { label: string; range: ReportRange; ids: string[] };
+export type ReportDrill = { label: string; range: ReportRange; categoryKey?: string };
 const metrics = [
   ['income', 'Pemasukan'], ['expense', 'Pengeluaran ekonomi'], ['financing', 'Pencairan pinjaman (bruto)'],
   ['principal', 'Pokok utang dibayar'], ['savings', 'Perpindahan ke tabungan (neto)'],
@@ -34,11 +34,11 @@ function downloadReport(range: ReportRange, observed: ReportRange, totals: Repor
 
 function ExpenseBreakdown({ rows, total, onOpen }: {
   rows: ReportCategory[];
-  total: bigint; onOpen: (label: string, ids: string[]) => void;
+  total: bigint; onOpen: (label: string, categoryKey: string) => void;
 }) {
   if (!rows.length) return <p className="v-empty">Tidak ada pengeluaran ekonomi tercatat.</p>;
   return <ul className="v-breakdown">{rows.map(row => <li key={row.key}>
-    <div><button type="button" onClick={() => onOpen(row.name, row.ids)}>{row.name}</button><strong>{money(String(row.amount))}</strong></div>
+    <div><button type="button" onClick={() => onOpen(row.name, row.key)}>{row.name}</button><strong>{money(String(row.amount))}</strong></div>
     <Progress actual={String(row.amount)} target={String(total)} title={row.name + ' dari pengeluaran ekonomi'} />
   </li>)}</ul>;
 }
@@ -58,7 +58,7 @@ export function Reports({ state, drill, local }: { state: Workspace; drill: (sco
   const confirmed = current && 'totals' in current ? current : null;
   const years = Array.from({ length: +state.native.today.slice(0, 4) - +state.native.baseline.date.slice(0, 4) + 1 },
     (_, index) => String(+state.native.today.slice(0, 4) - index));
-  const open = (label: string, ids: string[]) => { if (confirmed) drill({ label, ids, range: confirmed.observed }); };
+  const open = (label: string, categoryKey?: string) => { if (confirmed) drill({ label, range: confirmed.observed, categoryKey }); };
   return <>
     <ScreenHead title="Laporan" subtitle="Arus kas dan pengeluaran per periode." actions={local && range && confirmed &&
       <Button onClick={() => downloadReport(range, confirmed.observed, confirmed.totals, confirmed.status, confirmed.classificationPartial)}>Unduh CSV contoh</Button>} />
@@ -98,7 +98,8 @@ export function Reports({ state, drill, local }: { state: Workspace; drill: (sco
     {confirmed && <>
       {confirmed.status === 'partial' && <Feedback tone="pending">
         {range && (confirmed.observed.start !== range.start || confirmed.observed.end !== range.end) &&
-          <>Cakupan sebagian. Angka mencakup {periodLabel(confirmed.observed)}. </>}
+          <>{confirmed.observed.start === range.start ? 'Angka tersedia sampai tanggal tercatat. ' : 'Cakupan awal sebagian. '}
+            Data mencakup {periodLabel(confirmed.observed)}. </>}
         {confirmed.classificationPartial && 'Sebagian debit masih menunggu klasifikasi.'}
       </Feedback>}
       <Panel className="v-report-balance">
@@ -109,7 +110,7 @@ export function Reports({ state, drill, local }: { state: Workspace; drill: (sco
       <div className="v-grid">
         <Panel>
           <PanelHead title="Rincian arus kas" action={confirmed.eventIds.length > 0 &&
-            <Button variant="quiet" onClick={() => open('Arus kas laporan', confirmed.eventIds)}>Lihat di Riwayat</Button>} />
+            <Button variant="quiet" onClick={() => open('Arus kas laporan')}>Lihat di Riwayat</Button>} />
           <dl className="v-facts">
             {metrics.map(([key, label]) => <div key={key}><dt>{label}</dt>
               <dd>{money(String(confirmed.totals[key]), key === 'savings' || key === 'adjustments')}</dd></div>)}
@@ -117,7 +118,13 @@ export function Reports({ state, drill, local }: { state: Workspace; drill: (sco
           <p className="v-note">Kas awal ditambah perubahan bersih menghasilkan kas akhir. Perpindahan tabungan terjadi antarrekening sendiri.</p>
         </Panel>
         <div className="v-stack">
-          <Panel><PanelHead title="Pengeluaran per kategori" />
+          <Panel>
+            <PanelHead title="Pengeluaran per kategori" />
+            {confirmed.expenseDays > 0 && <p className="v-note v-report-pattern">
+              {confirmed.classificationPartial ? 'Pengeluaran terklasifikasi' : 'Pengeluaran tercatat'} pada <strong>{confirmed.expenseDays} hari</strong>.
+              {' '}Rata-rata <strong>{money(String(confirmed.totals.expense / BigInt(daysBetween(confirmed.observed.start, confirmed.observed.end) + 1)))}</strong>
+              {' '}per hari tercakup.
+            </p>}
             <ExpenseBreakdown rows={confirmed.categories} total={confirmed.totals.expense} onOpen={open} />
           </Panel>
           <Panel><PanelHead title="Bandingkan periode" />

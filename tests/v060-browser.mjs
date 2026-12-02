@@ -77,15 +77,19 @@ try {
       assert.equal(await page.getByTestId('v050-cash').textContent(), 'Rp6.297.500');
       await page.getByText('Rp1.380.000', { exact: true }).waitFor();
       await page.getByText(/23 hari lagi/).waitFor();
+      await page.getByText('Anggaran sebagian.').waitFor();
       await overflow(page);
       await accessible(page);
       await capture(page, width, theme, 'ringkasan');
 
-      await button(page, 'Lihat laporan arus kas').click();
+      if (width <= 750) await page.getByRole('navigation', { name: 'Navigasi seluler' }).getByRole('link', { name: 'Laporan' }).click();
+      else await button(page, 'Lihat laporan arus kas').click();
       await heading(page, 'Laporan').waitFor();
       await page.waitForFunction(() => document.activeElement?.textContent === 'Laporan');
       await page.getByText('Rp2.002.500', { exact: true }).waitFor();
       await page.getByText(/16 Desember 2025 – 24 Desember 2025 · 9 hari/).waitFor();
+      await page.locator('.v-report-pattern').getByText('5 hari').waitFor();
+      await page.locator('.v-report-pattern').getByText('Rp222.500').waitFor();
       await overflow(page);
       await accessible(page);
       await capture(page, width, theme, 'laporan');
@@ -103,6 +107,8 @@ try {
       await page.getByText('Belanja mingguan', { exact: true }).waitFor();
       assert.equal(await page.getByText('Belanja dapur', { exact: true }).count(), 0);
       await page.getByText('Dari Laporan · Makan').waitFor();
+      await page.getByText('Jumlah pada baris yang ditampilkan Rp325.000').waitFor();
+      await page.getByText('Di kategori ini Rp325.000').waitFor();
       await button(page, 'Filter (3)').click();
       await page.getByRole('dialog').waitFor();
       await overflow(page);
@@ -112,10 +118,21 @@ try {
       await heading(page, 'Laporan').waitFor();
       assert.equal(await page.getByLabel('Awal periode').inputValue(), '2025-12-27');
       assert.equal(await page.getByLabel('Akhir periode').inputValue(), '2026-01-01');
+
+      const nav = page.getByRole('navigation', { name: width <= 750 ? 'Navigasi seluler' : 'Navigasi utama' });
+      await nav.getByRole('link', { name: 'Rencana' }).click();
+      await heading(page, 'Rencana').waitFor();
+      await page.getByTestId('forecast-before-payday').filter({ hasText: 'Rp2.247.500' }).waitFor();
+      await page.getByLabel('Harga termasuk seluruh biaya (Rp)').fill('2300000');
+      await page.getByTestId('purchase-after').filter({ hasText: '−Rp52.500' }).waitFor();
+      await page.getByText('Defisit setelah pembelian Rp52.500.').waitFor();
+      await overflow(page);
+      await accessible(page);
+      await capture(page, width, theme, 'rencana');
       assert.deepEqual(external, []);
       assert.deepEqual(errors, []);
       await context.close();
-      console.log(`Lulus ${engine} ${width}×${height} ${theme}: Ringkasan, laporan, drill, tanggal, Escape dan axe`);
+      console.log(`Lulus ${engine} ${width}×${height} ${theme}: Ringkasan, laporan, drill, proyeksi, beli, tanggal, Escape dan axe`);
     }
   }
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
@@ -136,20 +153,45 @@ try {
   assert.match(await readFile(await download.path(), 'utf8'),
     /2025-01-01,2025-12-31,2025-10-25,2025-12-31,partial,confirmed,6650000,1725000,/);
 
-  await open(page, 'rencana', 'Rencana');
-  await page.getByRole('heading', { name: 'Simulasi hingga gajian' }).waitFor();
-  await page.locator('.v-scenario dd').filter({ hasText: /^Rp300[.]000$/ }).waitFor();
-  await page.getByText('Rp2.247.500', { exact: true }).waitFor();
-  await page.getByLabel('Asumsi belanja lain per hari').selectOption('300000');
-  await page.getByText('−Rp3.502.500', { exact: true }).waitFor();
-  await page.getByLabel('Sisihkan sisa target tabungan').check();
-  await page.getByText('−Rp3.632.500', { exact: true }).waitFor();
-  if (output) await page.locator('.v-scenario').screenshot({ path: resolve(output, 'desktop-simulasi-defisit.png'), animations: 'disabled' });
-  await page.getByLabel('Asumsi belanja lain per hari').selectOption('');
-  await page.getByText(/Hasil ditahan/).waitFor();
-  await accessible(page);
+  await periods.selectOption('cycle');
+  await page.getByLabel('Siklus laporan').selectOption('');
+  await button(page, 'Biaya Admin').click();
+  await heading(page, 'Riwayat').waitFor();
+  await page.getByText('Setor tabungan', { exact: true }).waitFor();
+  await page.getByText('Jumlah pada baris yang ditampilkan Rp2.500').waitFor();
+  await page.getByText('Di kategori ini Rp2.500').waitFor();
 
   await open(page, 'pengaturan', 'Pengaturan');
+  const originalVersion = await page.getByTestId('v050-version').textContent();
+  await open(page, 'rencana', 'Rencana');
+  const forecast = page.getByTestId('forecast-before-payday');
+  const projectedPurchase = page.getByTestId('purchase-after');
+  const purchasePrice = page.getByLabel('Harga termasuk seluruh biaya (Rp)');
+  const daily = page.getByLabel('Asumsi belanja lain per hari');
+  await forecast.filter({ hasText: 'Rp2.247.500' }).waitFor();
+  await purchasePrice.fill('2247500');
+  assert.equal(await purchasePrice.inputValue(), '2.247.500');
+  await projectedPurchase.filter({ hasText: /^Rp0$/ }).waitFor();
+  await page.getByText('Dana tersisa tepat Rp0 dalam skenario ini.').waitFor();
+  await purchasePrice.fill('2247501');
+  await page.getByText('Defisit setelah pembelian Rp1.').waitFor();
+  await purchasePrice.fill('0');
+  await page.getByText('Gunakan nominal contoh dalam rupiah bulat positif.').waitFor();
+  assert.equal(await projectedPurchase.count(), 0);
+  await purchasePrice.fill('800000');
+  await daily.selectOption('300000');
+  await forecast.filter({ hasText: '−Rp3.502.500' }).waitFor();
+  await page.getByLabel('Sisihkan sisa target tabungan').check();
+  await forecast.filter({ hasText: '−Rp3.632.500' }).waitFor();
+  await projectedPurchase.filter({ hasText: '−Rp4.432.500' }).waitFor();
+  await daily.selectOption('');
+  await page.getByText(/Hasil ditahan/).waitFor();
+  assert.equal(await projectedPurchase.count(), 0);
+  await accessible(page);
+  await open(page, 'ringkasan', 'Ringkasan');
+  assert.equal(await page.getByTestId('v050-cash').textContent(), 'Rp6.297.500');
+  await open(page, 'pengaturan', 'Pengaturan');
+  assert.equal(await page.getByTestId('v050-version').textContent(), originalVersion);
   await button(page, 'Mulai dengan data contoh').click();
   await page.getByRole('dialog', { name: 'Mulai dengan data contoh' }).waitFor();
   await button(page, 'Coba Catat').click();
@@ -165,7 +207,23 @@ try {
   await page.getByLabel('Cari kategori').fill('transport');
   await page.getByText('Transportasi', { exact: true }).waitFor();
   assert.equal(await page.getByText('Kebutuhan Anak', { exact: true }).count(), 0);
-  console.log('Lulus mode bulan/tahun, unduh CSV contoh, proyeksi negatif/tertahan, panduan, Catat kategori terakhir, dan pencarian kategori');
+  await open(page, 'utang', 'Utang & cicilan');
+  await button(page, 'Tampilkan tersembunyi').click();
+  await page.getByRole('button', { name: /Sepeda harian/ }).click();
+  await button(page, 'Catat pembayaran').click();
+  const editor = page.getByRole('dialog');
+  await editor.getByLabel('Pembagian belum diketahui').check();
+  await button(editor, 'Simpan catatan').click();
+  await editor.waitFor({ state: 'hidden' });
+  await open(page, 'rencana', 'Rencana');
+  await page.getByText(/Sisa kewajiban sebelum gajian belum dapat dipastikan/).waitFor();
+  assert.equal(await forecast.count(), 0);
+  console.log('Lulus CSV, drill biaya transfer, batas beli Rp0/Rp1, defisit, kewajiban belum pasti, versi ledger, panduan dan Catat');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.equal(await page.locator('.v-sidebar').evaluate(node => getComputedStyle(node).transitionDuration), '0.14s, 0.14s, 0.14s');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await page.locator('.v-sidebar').evaluate(node => getComputedStyle(node).transitionDuration), '0s');
+  console.log('Lulus transisi tema dengan dan tanpa reduced motion');
 } finally {
   await browser.close();
 }

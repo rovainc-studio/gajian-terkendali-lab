@@ -33,7 +33,7 @@ export function reportRange(state: Workspace, period: ReportPeriod, anchor: stri
     : { start: month, end: anchor + '-12-31' };
 }
 
-export type ReportCategory = { key: string; name: string; amount: bigint; ids: string[] };
+export type ReportCategory = { key: string; name: string; amount: bigint; contributions: Map<string, bigint> };
 export type ReportTotals = {
   income: bigint; expense: bigint; financing: bigint; principal: bigint; savings: bigint;
   adjustments: bigint; unknown: bigint; unmapped: bigint; net: bigint; opening: bigint; closing: bigint;
@@ -42,7 +42,7 @@ type ReportSlice =
   | { status: 'missing' | 'unconfirmed' }
   | {
     status: 'complete' | 'partial'; observed: ReportRange; classificationPartial: boolean;
-    totals: ReportTotals; categories: ReportCategory[]; eventIds: string[];
+    totals: ReportTotals; categories: ReportCategory[]; eventIds: string[]; expenseDays: number;
   };
 
 export function compareReports(state: Workspace, range: ReportRange) {
@@ -79,13 +79,14 @@ export function compareReports(state: Workspace, range: ReportRange) {
     const totals: ReportTotals = { income: 0n, expense: 0n, financing: 0n, principal: 0n, savings: 0n,
       adjustments: 0n, unknown: 0n, unmapped: 0n, net: 0n, opening, closing: BigInt(closing.balances.tracked) };
     const categories = new Map<string, ReportCategory>();
+    const expenseDays = new Set<string>();
     function recordCategory(id: string, amount: bigint, category?: { id: string; name: string }) {
       if (amount === 0n) return;
       const name = category?.name ?? 'Tanpa snapshot kategori';
       const key = JSON.stringify([category?.id, name]);
-      const row = categories.get(key) ?? { key, name, amount: 0n, ids: [] };
+      const row = categories.get(key) ?? { key, name, amount: 0n, contributions: new Map() };
       row.amount += amount;
-      if (!row.ids.includes(id)) row.ids.push(id);
+      row.contributions.set(id, (row.contributions.get(id) ?? 0n) + amount);
       categories.set(key, row);
     }
 
@@ -102,7 +103,9 @@ export function compareReports(state: Workspace, range: ReportRange) {
       const fees = flow.transactionFees ?? 0n;
       const financingCosts = flow.financingFees ?? 0n;
       totals.income += flow.externalIncome ?? 0n;
-      totals.expense += ordinary + fees + financingCosts;
+      const expense = ordinary + fees + financingCosts;
+      if (expense > 0n) expenseDays.add(event.date);
+      totals.expense += expense;
       totals.financing += flow.loanDisbursement ?? 0n;
       totals.principal += flow.principalRepayment ?? 0n;
       totals.unknown += flow.unclassifiedOutflow ?? 0n;
@@ -128,7 +131,7 @@ export function compareReports(state: Workspace, range: ReportRange) {
     totals.net = totals.income + totals.financing - totals.expense - totals.principal - totals.unknown + totals.adjustments;
     if (totals.net !== totals.closing - totals.opening) return { status: 'unconfirmed' };
     return { status: observed.start === start && observed.end === end && !classificationPartial ? 'complete' : 'partial',
-      observed, classificationPartial, totals, eventIds,
+      observed, classificationPartial, totals, eventIds, expenseDays: expenseDays.size,
       categories: [...categories.values()].sort((a, b) => a.amount === b.amount ? a.name.localeCompare(b.name, 'id') : a.amount > b.amount ? -1 : 1) };
   }
 

@@ -1,0 +1,54 @@
+GT2 v0.6.0 · Batch lanjutan Issue #41
+Basis: main d40e04910f689bd34a6387bb7bc2efc445b7fc81
+Node 24.22.3 · Vitest 5.1.2 · Chromium 156.0.8078.79 · Playwright 1.65.2 + axe
+Fixture sintetis atau Google tiruan untuk seluruh pengujian.
+
+npm run typecheck
+  Lulus.
+npm test
+  27 berkas dan 555 tes lulus, termasuk M1/M2, Native, layout 2/3, dan Google tiruan.
+TZ=America/Los_Angeles npm test -- tests/v060-daily.test.ts tests/v060-report.test.ts
+  19 tes lulus di zona tambahan. Ekspektasi independen mencakup utang tersembunyi,
+  bunga tersisa pada pokok Rp0, tunggakan, nominal/alokasi belum pasti, batas gajian,
+  sisa pokok di luar jadwal, perubahan basis, setoran neto, pembulatan negatif,
+  pembelian tepat Rp0 dan defisit Rp1, serta atribusi biaya dan hari belanja.
+
+GT_BROWSER_TOOLS=<direktori Playwright> node tests/v060-browser.mjs
+  Chromium + axe WCAG A/AA lulus pada 320×640, 390×844, 820×1180 dan 1440×1000
+  dalam tema terang dan gelap. Skenario mencakup navigasi, fokus dan Escape,
+  tanggal dan overflow, periode, CSV, kontribusi biaya transfer di Riwayat,
+  harga berformat rupiah, beli Rp0/Rp1, defisit, kewajiban tidak pasti, versi ledger
+  yang tetap sama selama simulasi, panduan, Catat dan reduced motion.
+  Dua belas screenshot Chromium menampilkan Ringkasan, Laporan dan Rencana.
+node tests/v050-browser.mjs
+  Lulus K05/K06/K07, koreksi, pembatalan, transfer berbiaya, pemetaan, validasi,
+  pemulihan, CSP loopback, CAS mock, pending dan retry.
+node tests/m2-browser.mjs
+  Lulus 18 kombinasi ukuran/tema, input rupiah, caret/paste, tanggal, fokus,
+  kontras, safe-area, dashboard, penyimpanan dan reduced motion.
+node tests/native-preview-browser.mjs
+node tests/native-preview-browser.mjs --sandbox
+  Delapan kombinasi per mode. Uji loopback/CSP, setup, kelola rekening, kategori,
+  koreksi K05, penyesuaian, riwayat, dan input IDR.
+node tests/connected-alpha-browser.mjs (intersepsi HTTPS dari dist lokal)
+  Lulus gate origin, header/aset, CSP, K05, rekonsiliasi, retry, pairing,
+  pemulihan dan isolasi akun melalui Google tiruan.
+node tests/v050-connected-browser.mjs --build
+node tests/v050-connected-browser.mjs --https
+  Lulus dua build lokal pada tiga ukuran. Pengujian mencakup mock auth,
+  bootstrap, cek origin/alias, guard, proof, diagnostik, readback, pending,
+  retry, dan verifikasi bahwa local CSV/skenario tidak muncul di Connected.
+  Pengujian memakai intersepsi jaringan dengan Google tiruan.
+
+Lima build lokal lulus. dist, dist-sandbox dan dist-alpha identik byte per byte
+dengan d40e049. dist-v050-connected dan dist-v050-https berubah pada HTML,
+JS dan CSS karena memakai layar laporan, ringkasan dan utang yang sama.
+Pemeriksaan bundle tidak menemukan antarmuka/fungsi tampilan pembelian
+dan proyeksi lokal pada artefak Connected. Peringatan font saat build juga
+muncul pada basis; aset font disalin dan pratinjau menggunakannya.
+
+Playwright WebKit tidak dapat berjalan karena browser tidak terpasang dan
+akses CDN instalasi ditolak HTTP 403. Bukti tanggal/viewport berasal dari
+Chromium. Safari fisik, akses hosted, aset dan analytics aktual, akun kedua
+nyata, serta konflik/pairing perangkat fisik masih terbuka.
+Regresi pengemas yang membuat ZIP dilewati.

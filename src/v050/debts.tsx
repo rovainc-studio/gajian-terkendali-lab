@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { basisFor } from '../../engineering/m3_1-native/payday-plan';
-import { debtPosition, installmentRatio } from '../../engineering/m3_1-native/debt-plan';
+import { installmentRatio } from '../../engineering/m3_1-native/debt-plan';
 import { readAccountRegistry } from '../../engineering/m3_1-native/account-registry';
 import type { Debt } from '../../engineering/m3_1-native/debt-plan';
 import type { RepaymentSplit } from '../../engineering/m3_1-native/adjustment-engine';
 import { Button, Dialog, Feedback, Icon, Select } from '../m2/ui';
 import { CurrencyInput } from '../native-preview/CurrencyInput';
 import { money } from '../native-preview/presentation';
-import { effective, exampleDisbursement, planningFacts } from './notebook';
+import { debtPositions } from './daily-planning';
+import { exampleDisbursement, planningFacts } from './notebook';
 import type { Action, Workspace } from './notebook';
 import type { Write } from './planning';
 import { historicalDay, paymentOptions as options, profiles } from './connected/presets';
@@ -29,12 +30,10 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
   const [unknown, setUnknown] = useState(false);
   const [due, setDue] = useState('');
   const [details, setDetails] = useState('');
-  const events = effective(state.native);
-  const all = state.debts.filter(debt => !debt.removed).map(debt =>
-    debtPosition(debt, events, state.prior, state.links, state.native.today));
+  const { actual, events } = planningFacts(state);
+  const all = debtPositions(state, events);
   const visible = all.filter(item => showHidden || !item.debt.hidden);
   const item = visible.find(row => row.debt.id === selected) ?? visible[0];
-  const { actual } = planningFacts(state);
   const basis = basisFor(actual, state.estimate, false);
   const ratio = installmentRatio(all, basis.salary);
   const percent = ratio.tenths?.padStart(2, '0');
@@ -86,7 +85,8 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
         <ul className="v-debt-list">{visible.map(row => <li key={row.debt.id}>
           <button type="button" aria-pressed={row.debt.id === item?.debt.id} onClick={() => { setSelected(row.debt.id); setDetails(''); }}>
             <span className="v-square"><Icon name="bill-list-broken" /></span>
-            <span><strong>{row.debt.name}</strong><small>{row.debt.hidden ? 'Disembunyikan' : row.remaining === '0' ? 'Lunas' : 'Sisa pokok'}</small></span>
+            <span><strong>{row.debt.name}</strong><small>{row.debt.hidden ? 'Disembunyikan · ' : ''}{row.settled ? 'Pokok dan jadwal selesai' :
+              row.remaining === '0' ? 'Pokok Rp0 · jadwal terbuka' : 'Sisa pokok'}</small></span>
             <strong>{row.remaining === null ? '—' : money(row.remaining)}</strong>
           </button>
         </li>)}</ul>
@@ -101,8 +101,11 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
             <div><dt>Pokok awal</dt><dd>{money(item.debt.principal)}</dd></div>
             <div><dt>Pokok terbayar diketahui</dt><dd>{money(item.paid)}</dd></div>
             <div><dt>Sisa pokok</dt><dd>{item.remaining === null ? 'Belum terkonfirmasi' : money(item.remaining)}</dd></div>
+            <div><dt>Jadwal tercatat</dt><dd>{item.next ? item.next.remaining === null ? 'Sisa belum pasti' : 'Masih terbuka' : 'Terpenuhi'}</dd></div>
           </dl>
           {(item.excess || item.historicalExcess) && <Feedback tone="validation">Bukti historis melebihi pokok. Tinjau histori.</Feedback>}
+          {item.remaining === '0' && item.next && <Feedback tone="pending">Pokok sudah Rp0. Jadwal masih terbuka untuk bunga atau pembayaran yang perlu ditinjau.</Feedback>}
+          {!item.next && !item.settled && <Feedback tone="pending">Jadwal tercatat terpenuhi, tetapi sisa pokok belum selesai atau belum pasti.</Feedback>}
           {item.pending && <Feedback tone="pending">Alokasikan debit yang belum terbagi untuk mengonfirmasi sisa pokok.</Feedback>}
           {fault && !editor && <Feedback tone="error">{fault}</Feedback>}
           <div className="v-actions">
@@ -119,12 +122,14 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
           </div>}
         </Panel>
         <Panel><PanelHead title="Jadwal cicilan" />
-          <p className="v-note">Pokok dan bunga terkonfirmasi dihitung pada jadwal yang dipilih. Administrasi dan denda tetap tercatat sebagai biaya.</p>
+          <p className="v-note">Pokok dan bunga terkonfirmasi mengurangi sisa jadwal. Administrasi dan denda tetap tercatat sebagai biaya.</p>
+          {item.unlinked && <p className="v-note">Tinjau pembayaran tanpa tautan untuk memastikan sisa jadwal.</p>}
           <ul className="v-simple-list">{item.scheduled.map(slot => <li key={slot.due}>
             <span><strong>{dateText(slot.due, true)}</strong><small>{item.debt.monthly === null ? 'Nominal belum diketahui' : slot.status === 'unknown' && slot.pending ?
                 'Menunggu pembagian' : dueLabel[slot.status]}
                 {slot.pending && slot.status === 'partial' && ' · Menunggu pembagian'}</small></span>
-            <span className="v-slot-value"><strong>{item.debt.monthly === null ? '—' : money(item.debt.monthly)}</strong>
+            <span className="v-slot-value"><strong>{slot.remaining === null ? 'Belum pasti' : money(slot.remaining)}</strong>
+              <small>{item.debt.monthly === null ? 'Nominal jadwal belum diketahui' : 'Sisa dari ' + money(item.debt.monthly)}</small>
               {slot.fulfilled !== '0' && <small>{money(slot.fulfilled)} terkonfirmasi</small>}</span>
           </li>)}</ul>
         </Panel>

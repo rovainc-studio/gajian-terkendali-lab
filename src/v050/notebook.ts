@@ -62,12 +62,13 @@ export function planningFacts(state: Workspace, start?: string) {
   const metadata = new Map([...state.native.transactionDetails].map(([id, row]) => [id, {
     incomeCategory: row.category.id, expenseGroup: row.category.budgetGroup, feeGroup: row.feeCategory?.budgetGroup,
   }]));
+  const events = effective(state.native);
   const actual = cycleActual({ cycle, baseline: baseline.date, asOf: state.native.today,
     complete: projection.ok && projection.value.cashStatus === 'confirmed' && state.native.historyCoverage === 'complete',
-    events: effective(state.native), metadata,
+    events, metadata,
     accountTypes: new Map(state.native.accounts.map(account => [account.id, account.type])),
   });
-  return { cycle, actual, plan: state.plans.filter(plan => plan.start === cycle.start).at(-1) };
+  return { cycle, actual, events, projection, plan: state.plans.filter(plan => plan.start === cycle.start).at(-1) };
 }
 
 function appendCash(snapshot: PreviewSnapshot, event: LedgerEvent) {

@@ -17,6 +17,7 @@ import { controllerFor, MockNotebook, mockVersionLimit } from './notebook';
 import type { Action, Workspace } from './notebook';
 import { captureNative } from './native-intent';
 import { Planning } from './planning';
+import { compareReports } from './report';
 import { Reports } from './reports';
 import type { ReportDrill } from './reports';
 import { LocalScenario } from './scenario';
@@ -79,7 +80,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
     if (!command) return;
     const category = localPreview && categoryId && state.native.categories.find(row => row.id === categoryId && !row.archived && row.kind === 'expense');
     open({ kind: 'entry', command: category
-      ? { ...command, draft: { ...command.draft, kind: 'expense', categoryId: category.id, destination: '' } }
+      ? { ...command, draft: { ...command.draft, kind: 'expense', categoryId: category.id, destination: '', amount: '', fee: '0', note: '' } }
       : command });
   };
 
@@ -147,12 +148,16 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   }
   function clearFilters() { setFilters(blank); setReportDrill(undefined); }
   const ledger = useMemo(() => activity(state, revision), [state, revision]);
-  const reportIds = reportDrill && new Set(reportDrill.ids);
+  const drilled = useMemo(() => reportDrill ? compareReports(state, reportDrill.range).current : null, [state, reportDrill]);
+  const sourceReport = drilled && 'totals' in drilled ? drilled : null;
+  const drilledCategory = sourceReport?.categories.find(row => row.key === reportDrill?.categoryKey);
+  const reportIds = reportDrill ? new Set(reportDrill.categoryKey ? drilledCategory?.contributions.keys() : sourceReport?.eventIds) : null;
   const categorySearch = categoryQuery.trim().toLocaleLowerCase('id-ID');
   const matchingCategories = state.native.categories.filter(row =>
     (row.name + ' ' + (row.budgetGroup ? budgetGroups[row.budgetGroup] : '')).toLocaleLowerCase('id-ID').includes(categorySearch));
-  const recentCategory = localPreview && ledger.find(row => row.active && row.kind === 'expense' &&
+  const recentExpense = localPreview && ledger.find(row => row.active && row.kind === 'expense' &&
     state.native.categories.some(category => category.id === row.categoryId && !category.archived));
+  const recentCategory = recentExpense && state.native.categories.find(category => category.id === recentExpense.categoryId);
   const query = search.trim().toLocaleLowerCase('id-ID');
   const filtered = ledger.filter(row =>
     (!reportIds || reportIds.has(row.id)) && (!query || [row.title, row.category, row.account, row.amount, money(row.amount), row.reason].some(value => value?.toLocaleLowerCase('id-ID').includes(query))) &&
@@ -160,6 +165,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
     (!filters.category || row.categoryId === filters.category) && (!filters.start || row.date >= filters.start) &&
     (!filters.end || row.date <= filters.end) && (!filters.status || String(row.active) === filters.status)
   );
+  const drilledTotal = drilledCategory && filtered.reduce((sum, row) => sum + (drilledCategory.contributions.get(row.id) ?? 0n), 0n);
   const filterCount = Object.values(filters).filter(Boolean).length;
   const byAccount = new Map(balances?.balances.accounts.map(row => [row.accountId, row.balance]));
   const registry = revision.registry;
@@ -171,8 +177,8 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   }
   function navigate(mobile = false) {
     return <nav className={mobile ? 'v-bottom' : 'v-nav'} aria-label={mobile ? 'Navigasi seluler' : 'Navigasi utama'}>
-      {links.filter(link => !mobile || !['rekening', 'laporan'].includes(link.id)).map(link => <a key={link.id} href={'#' + link.id}
-        aria-current={screen === link.id || mobile && ['rekening', 'laporan'].includes(screen) && link.id === 'pengaturan' ? 'page' : undefined}>
+      {links.filter(link => !mobile || !['rekening', 'utang'].includes(link.id)).map(link => <a key={link.id} href={'#' + link.id}
+        aria-current={screen === link.id || mobile && ['rekening', 'utang'].includes(screen) && link.id === 'pengaturan' ? 'page' : undefined}>
         <Icon name={link.icon + '-broken'} /><span>{mobile && link.id === 'pengaturan' ? 'Lainnya' : link.label}</span></a>)}
     </nav>;
   }
@@ -191,8 +197,8 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
         <header className="v-topbar">
           <a className="v-brand v-mobile-brand" href="#ringkasan"><span className="v-brand-mark" aria-hidden="true">GT</span><strong>Gajian Terkendali</strong></a>
           <div className="v-top-actions">
-            {screen !== 'ringkasan' && <Button className="v-top-entry" variant="quiet" disabled={blocked} onClick={() => startEntry()}>
-              <Icon name="add-circle-bold-duotone" />Catat</Button>}
+            {screen !== 'ringkasan' && <Button aria-label="Catat" className="v-top-entry" variant="quiet" disabled={blocked} onClick={() => startEntry()}>
+              <Icon name="add-circle-bold-duotone" /><span>Catat</span></Button>}
             <span className="v-dummy" aria-live="polite" title={balances ? "Data contoh · kas direkonsiliasi" : "Data contoh · kas belum terkonfirmasi"}><i />{connection?.label ?? (balances ? "Data contoh" : "Kas belum terkonfirmasi")}</span>
             <Button className="v-theme" aria-label="Tema gelap" aria-pressed={dark} onClick={() => setDark(value => !value)}>
               <svg className="theme-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
@@ -207,15 +213,13 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
             {connection.notice} <button className="v-status-link" onClick={() => select('pengaturan')}>Buka Pengaturan</button>
           </Feedback>}
           {screen === 'ringkasan' && <Overview state={state} controller={revision} onEntry={() => startEntry()} select={select} blocked={blocked}
-            recent={recentCategory ? { label: recentCategory.category, open: () => startEntry(recentCategory.categoryId) } : undefined}
+            recent={recentCategory ? { label: recentCategory.name, open: () => startEntry(recentCategory.id) } : undefined}
             activityRows={ledger} />}
           {reportVisited && <div className="v-report-view" hidden={screen !== 'laporan'} inert={screen !== 'laporan'}>
             <Reports state={state} drill={drill} local={localPreview} />
           </div>}
-          {screen === 'rencana' && <>
-            <Planning state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write} />
-            {localPreview && <LocalScenario state={state} />}
-          </>}
+          {screen === 'rencana' && <Planning state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write}
+            daily={localPreview && <LocalScenario state={state} />} />}
           {screen === 'utang' && <Debts state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write} />}
           {screen === 'riwayat' && <>
             <ScreenHead title="Riwayat" subtitle="Temukan transaksi dan tinjau perubahannya." actions={
@@ -241,10 +245,13 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
                   <Icon name="menu-dots-bold-duotone" />Filter{filterCount > 0 && ' (' + filterCount + ')'}</Button>
               </div>
               <p className="v-note" aria-live="polite">{filtered.length} transaksi {(filterCount > 0 || reportDrill) && <Button variant="quiet" onClick={clearFilters}>Hapus filter</Button>}</p>
-              {reportDrill && <div className="v-inline"><span>Dari Laporan · {reportDrill.label}</span>
+              {reportDrill && <div className="v-inline v-report-drill">
+                <div><strong>Dari Laporan · {reportDrill.label}</strong>
+                  {reportDrill.categoryKey && sourceReport && <small>Jumlah pada baris yang ditampilkan {money(String(drilledTotal ?? 0n))}</small>}
+                  {!sourceReport && <small>Rincian belum terkonfirmasi.</small>}</div>
                 <Button variant="quiet" onClick={() => select('laporan')}>Kembali ke laporan</Button></div>}
               {fault && !editor && <Feedback tone="error">{fault}</Feedback>}
-              <Feed grouped rows={filtered} actions={blocked ? undefined : revise} />
+              <Feed grouped rows={filtered} contributions={drilledCategory?.contributions} actions={blocked ? undefined : revise} />
             </Panel>
           </>}
           {screen === 'rekening' && <>
@@ -270,6 +277,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
             <Panel><PanelHead title="Jelajahi GT2" />
               <div className="v-actions">
                 <Button onClick={() => select('laporan')}>Laporan</Button>
+                <Button onClick={() => select('utang')}>Utang &amp; cicilan</Button>
                 {localPreview && <Button onClick={() => open({ kind: 'setup' })}>Mulai dengan data contoh</Button>}
               </div>
             </Panel>
@@ -339,7 +347,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
         <form className="entry-form" onSubmit={event => {
           event.preventDefault();
           if (draft.start && draft.end && draft.start > draft.end) { setFault('Tanggal awal harus mendahului tanggal akhir.'); return; }
-          setFilters(draft); setReportDrill(undefined); close();
+          setFilters(draft); close();
         }}>
           <Select label="Jenis" value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value })}>
             <option value="">Semua jenis</option>

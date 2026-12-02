@@ -242,7 +242,6 @@
   .v050 .v-dummy { font-size: .67rem; padding-inline: .42rem; }
 }
 @media (max-width: 355px) {
-  .v-top-actions .v-top-entry { display: none; }
   .v-mobile-brand { font-size: .81rem; }
   .v-date-grid { grid-template-columns: 1fr; }
 }
@@ -257,7 +256,7 @@
   .v-bottom a[aria-current="page"] .icon { transform: translateY(-1px); }
 }
 
-.v-slot-value { text-align: right; flex: none; }
+.v-slot-value { text-align: right; min-inline-size: 0; flex: 0 1 auto; overflow-wrap: anywhere; }
 
 .v-connect-shell { display: block; }
 .v-connect-shell .v-content { max-width: 43rem; }
@@ -294,7 +293,6 @@
 .v-overview-due > .button { margin-top: .3rem; }
 .v-overview-due .v-simple-list li:last-child { padding-bottom: .4rem; }
 .v-scenario { display: grid; gap: .65rem; }
-.v-scenario-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: .75rem; }
 .v-scenario .v-report-balance { background: var(--v-inset); border-radius: .85rem; padding: .85rem; }
 .v-feed-groups { display: grid; gap: .6rem; margin-top: .65rem; }
 .v-feed-groups section + section { padding-top: .6rem; border-top: 1px solid var(--line); }
@@ -306,11 +304,64 @@
 .v050 input[type="date"]::-webkit-date-and-time-value { min-inline-size: 0; text-align: start; }
 
 @media (max-width: 560px) {
-  .v-report-period, .v-scenario-controls { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+  .v-report-period { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
   .v-report-period > .field:only-of-type { max-width: none; }
   .v-report-balance { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
   .v-report-balance > div { grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: baseline; }
   .v-report-balance > div + div { padding: .55rem 0 0; border-inline-start: 0; border-block-start: 1px solid var(--line); }
   .v-report-balance strong { text-align: end; }
   .v050 .v-top-actions .v-theme { min-block-size: 2.65rem; min-inline-size: 2.65rem; }
+}
+
+.v-overview-entry { justify-content: flex-end; gap: .25rem .35rem; }
+.v-budget-note, .v-report-pattern {
+  background: var(--v-inset);
+  border-radius: .65rem;
+  padding: .6rem .75rem;
+  margin-block: .55rem;
+}
+.v-report-pattern { line-height: 1.5; }
+.v-report-pattern strong, .v-budget-note strong { color: var(--text); }
+.v-report-drill { justify-content: space-between; }
+.v-report-drill > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.v-feed-amount .v-feed-contribution { color: var(--primary); font-weight: 650; }
+.v-scenario-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: .85rem; }
+.v-scenario-column {
+  display: grid; gap: .55rem; align-content: start; min-inline-size: 0;
+  border: 1px solid var(--line); border-radius: .85rem; padding: clamp(.8rem, 2vw, 1.1rem);
+}
+.v-scenario-column h3 { font-size: 1rem; font-weight: 700; letter-spacing: -.02em; }
+.v-purchase h3 { display: flex; align-items: center; gap: .45rem; }
+.v-purchase { background: var(--v-inset); }
+.v-purchase .v-facts > div { align-items: baseline; }
+.v-purchase .v-facts dd { font-size: 1.12rem; }
+.v-forecast-result {
+  display: grid; gap: .25rem; border-radius: .72rem; background: var(--tint); padding: .8rem;
+}
+.v-forecast-result > span { font-size: .81rem; font-weight: 650; color: var(--primary); }
+.v-forecast-result strong { font-size: clamp(1.4rem, 3.2vw, 2.05rem); letter-spacing: -.045em; overflow-wrap: anywhere; }
+.v-forecast-result small { font-size: .78rem; color: var(--muted); }
+.v-scenario .v-guide { margin-inline: .2rem; }
+.v-scenario .v-guide .v-simple-list { margin-inline: .4rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .v-sidebar, .v-bottom, .v-panel, .v-hero, .v-scenario-column {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+}
+@media (max-width: 660px) {
+  .v-scenario-layout { grid-template-columns: minmax(0, 1fr); }
+  .v-overview-entry { justify-content: flex-start; }
+}
+@media (max-width: 355px) {
+  .v-top-actions .v-top-entry {
+    display: inline-flex;
+    inline-size: 2.5rem;
+    min-block-size: 2.65rem;
+    justify-content: center;
+  }
+  .v-top-entry span { display: none; }
+  .v-top-entry .icon { display: block; }
+  .v-mobile-brand, .v-dummy { min-inline-size: 0; }
+  .v050 .v-dummy { white-space: normal; }
 }

@@ -162,3 +162,7 @@ PR #40 di-merge pada `52b09f0`. Screenshot pemilik di apex protected menunjukkan
 ## GT2 v0.6.0 — Draft Issue #41
 
 Basis `52b09f0`. Ringkasan, laporan K08, penyaringan ke Riwayat, serta Catat dan panduan contoh tersedia untuk review. Proyeksi dan CSV sintetis dibatasi ke pratinjau lokal. Bukti browser, batas cakupan dan usulan keputusan simulasi tersedia di panduan review. Rollback sebelum merge dengan menutup draft PR atau menghentikan pratinjau lokal. [Review dan verifikasi](docs/GT2_V060_REVIEW.md)
+
+## GT2 v0.6.0 — Simulasi beli dan rencana harian
+
+PR #42 di-merge pada `d40e049` dan menjadi basis batch lanjutan Issue #41. Pratinjau lokal membandingkan proyeksi sebelum dan sesudah satu pembelian tunai hipotetis. Perhitungan mempertahankan jadwal dengan pokok Rp0 jika sisa bunga masih ada atau belum pasti. Laporan mencatat hari pengeluaran dan kontribusi kategori yang dapat diperiksa di Riwayat. Rollback draft dengan menutup PR. Pemeriksaan hosted v0.5.0, perangkat fisik dan gate komersial di atas tetap terbuka. [Persetujuan pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/42#issuecomment-7342932965) · [Tampilan, bukti otomatis dan usulan kontrak](docs/GT2_V060_SIMULASI.md)
