@@ -15,8 +15,9 @@ export class MemoryDevice {
   private data?: LocalState;
 
   read() { return { revision: this.revision, state: structuredClone(this.data) }; }
+  isCurrent(revision: number) { return revision === this.revision; }
   compareAndSet(revision: number, next: LocalState) {
-    check(revision === this.revision, 'Checkpoint berubah pada tab lain.');
+    check(this.isCurrent(revision), 'Checkpoint berubah pada tab lain.');
     this.data = structuredClone(next);
     this.revision++;
     return this.revision;
@@ -62,26 +63,30 @@ export class Layout4 {
   }
 
   async open() {
-    const { state } = this.local();
+    const { revision, state } = this.local();
     check(!state.pending, 'Selesaikan pending dengan memeriksa batch persis.');
     const plan = readPlan(state.proof, undefined);
     const raw = await this.workbook.read(plan);
-    return projection(verifyView(this.workbook.binding, state.proof, plan, raw).state);
+    const snapshot = verifyView(this.workbook.binding, state.proof, plan, raw).state;
+    this.requireCurrentRevision(revision);
+    return projection(snapshot);
   }
 
   async review(id: string): Promise<Review> {
     check(validId(id), 'ID transaksi tidak sah.');
-    const { state } = this.local();
+    const { revision, state } = this.local();
     check(!state.pending, 'Selesaikan pending sebelum meninjau transaksi.');
     const { proof } = state;
     const plan = readPlan(proof, undefined, undefined, id);
     const first = verifyView(this.workbook.binding, proof, plan, await this.workbook.read(plan));
+    this.requireCurrentRevision(revision);
     const sequence = lookupReview(proof, first.cells, id);
     check(typeof sequence === 'number', 'Lokasi transaksi tidak sah.');
-    const second = { ...plan, row: sequence };
+    const second = { ...plan, row: sequence, cells: [] };
     const view = verifyView(this.workbook.binding, proof, second, await this.workbook.read(second));
+    this.requireCurrentRevision(revision);
     check(view.view.row !== null, 'Transaksi asal hilang.');
-    const result = lookupReview(proof, view.cells, id, view.view.row);
+    const result = lookupReview(proof, first.cells, id, view.view.row);
     check(typeof result !== 'number', 'Bukti transaksi tidak lengkap.');
     return result;
   }
@@ -113,6 +118,10 @@ export class Layout4 {
     return { proof: batch.proof, projection: projection(state) };
   }
 
+  private requireCurrentRevision(revision: number) {
+    check(this.device.isCurrent(revision), 'Checkpoint berubah selama pembacaan. Ulangi dari head terverifikasi.');
+  }
+
   async retry(fault?: Fault) {
     const { revision, state } = this.local();
     check(state.pending, 'Tidak ada batch pending.');
@@ -135,7 +144,7 @@ export class Layout4 {
     check(!state.pending, 'Cadangan membutuhkan head terverifikasi tanpa pending.');
     const raw = await this.workbook.exportRaw();
     verifyArchive(this.workbook.binding, raw, state.proof);
-    check(this.device.read().revision === revision, 'Checkpoint berubah saat membuat cadangan.');
+    this.requireCurrentRevision(revision);
     return raw;
   }
 }

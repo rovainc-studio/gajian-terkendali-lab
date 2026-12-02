@@ -1,6 +1,6 @@
 import { bootstrap, verifyTrusted } from './journal';
 import type { Batch, ReadPlan, View } from './journal';
-import type { Setup } from './finance';
+import type { RecordEntry, Setup } from './finance';
 import { LIMIT, bytes, check, decode, describeSegment, digest, encode, encodeEqual, guardFor, hash, hashEntry } from './wire';
 import type { Binding, Proof } from './wire';
 
@@ -118,6 +118,13 @@ export class MockWorkbook {
       next.cells.every(([address, value]) => /^(ib|ih|t)\//.test(address) && typeof value === 'string'),
     'Batch mock tidak lengkap.');
     const { segment, first, count } = old.head.active;
+    check(bytes(next.record) <= LIMIT.recordBytes, 'Baris jurnal mock melebihi batas.');
+    const record = decode<RecordEntry>(next.record);
+    check(record.version === version && record.previous === old.digest &&
+      record.segment === segment + Number(!!next.closed), 'Baris jurnal tidak terhubung ke head dan segmen yang tepat.');
+    const unrotatedBytes = bytes(next.closed ? encode({ ...record, segment }) : next.record);
+    check(!!next.closed === (count === LIMIT.operations || old.head.active.size + unrotatedBytes + 1 > LIMIT.segmentBytes),
+      'Ambang rotasi segmen mock tidak cocok.');
     const previousActive = this.records.slice(first - 1, first - 1 + count);
     check(previousActive.every(row => row !== null) && encodeEqual(describeSegment(segment, first, previousActive as string[]), old.head.active),
       'Segmen aktif berubah sebelum batch.');

@@ -7,7 +7,7 @@ import type { Batch, ReadPlan, View } from '../../engineering/layout4/journal';
 import { MockWorkbook, ProjectQuota, RequestMeter } from '../../engineering/layout4/mock';
 import type { Archive, Fault } from '../../engineering/layout4/mock';
 import { timelineAddresses } from '../../engineering/layout4/timeline';
-import { LIMIT, decode, describeSegment, digest, encode, guardFor, hash, proofFor } from '../../engineering/layout4/wire';
+import { LIMIT, decode, describeSegment, digest, encode, guardFor, hash, hashEntry, proofFor } from '../../engineering/layout4/wire';
 import { at, binding, clock, expense, fill, income, opening, post, start, transfer } from './fixtures';
 
 function state(client: Layout4) { return decode<State>(client.device.read().state!.checkpoint); }
@@ -160,6 +160,34 @@ describe('Layout 4 operasional sintetis', () => {
 });
 
 describe('Trust, konkurensi, kuota dan pemulihan Layout 4', () => {
+  it('withholds in-flight balances and transaction review when another tab starts a pending save', async () => {
+    const a = await start();
+    await a.commit(post(a, 'original'));
+    const tab = new Layout4(a.workbook, a.device, clock);
+    const [save, open, review] = await Promise.allSettled([
+      a.commit(post(a, 'pending'), 'before'), tab.open(), tab.review('original'),
+    ]);
+    expect(save).toMatchObject({ status: 'rejected', reason: { message: expect.stringMatching(/sebelum batch/) } });
+    for (const read of [open, review]) {
+      expect(read).toMatchObject({ status: 'rejected', reason: { message: expect.stringMatching(/Checkpoint berubah/) } });
+    }
+    await a.retry();
+    expect(await tab.open()).toMatchObject({ count: 2, difference: '0' });
+    expect((await tab.review('original')).version).toBe(1);
+  });
+
+  it('rejects a journal entry with the wrong parent before publishing any part of the batch', async () => {
+    const a = await start();
+    await expect(a.commit(post(a, 'candidate'), 'before')).rejects.toThrow(/sebelum batch/);
+    const batch = decode<Batch>(a.device.read().state!.pending!);
+    const record = encode({ ...decode<object>(batch.record), previous: digest('unrelated head') });
+    const proof = proofFor(binding, { ...batch.proof.head,
+      entry: hashEntry(binding, record), active: describeSegment(0, 1, [record]) });
+    expect(() => a.workbook.atomic(encode({ ...batch, record, proof, guard: guardFor(proof) }))).toThrow(/tidak terhubung/);
+    expect(a.workbook.storage()).toMatchObject({ recordBytes: 0, manifestBytes: 0 });
+    expect((await a.retry()).proof).toEqual(batch.proof);
+  });
+
   it('rejects a competing writer while one CAS wins on the device and one guard wins across devices', async () => {
     const a = await start();
     const tab = new Layout4(a.workbook, a.device, clock);
