@@ -23,6 +23,15 @@ USER_AGENT = "GT2 Layout 4 CI/1.0 (GitHub Actions; Cloudflare Pages verification
 REPO = "rovainc-studio/gajian-terkendali-lab"
 REVIEW = "GT2 Layout 4 private review"
 WITHDRAW = "GT2 Layout 4 withdrawal"
+BOOTSTRAP = "GT2 Layout 4 bootstrap"
+BOOTSTRAP_JOB = "Bootstrap GT2 once"
+BOOTSTRAP_PUBLISH_JOB = "Publish bootstrapped GT2 once"
+BOOTSTRAP_COST_SOURCES = [
+    f"https://github.com/{REPO}/issues/41#issuecomment-7348850665",
+    f"https://github.com/{REPO}/issues/41#issuecomment-7350295254",
+    "https://developers.cloudflare.com/pages/get-started/direct-upload/",
+    "https://developers.cloudflare.com/pages/functions/pricing/",
+]
 ROOT = Path(__file__).resolve().parent
 CSP = dict(line.strip().split(": ", 1) for line in (ROOT / "../../layout4-review/public/_headers").read_text().splitlines()[1:])
 ASSET = r"assets/index-[A-Za-z0-9_-]+\.(?:css|js)"
@@ -89,6 +98,16 @@ def manifest(directory, withdrawal=False):
 
 def manifest_digest(entries):
     return hash_bytes(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode())
+
+
+def canary_manifest(directory):
+    paths = list(directory.iterdir())
+    require({path.name for path in paths} == {"_headers", "404.html", "index.html", "canary.css"} and
+            all(path.is_file() and not path.is_symlink() and path.stat().st_size <= 4096 for path in paths),
+            "Berkas bootstrap di luar daftar izin statis.")
+    require((directory / "_headers").read_bytes() == (ROOT / "../../layout4-review/public/_headers").read_bytes(),
+            "Header bootstrap berbeda dari artefak review.")
+    return {path.name: hash_bytes(path.read_bytes()) for path in paths}
 
 
 def preview_host(host):
@@ -171,7 +190,7 @@ def dispatch_commit():
     return commit
 
 
-def load_gate():
+def load_gate(bootstrap=False):
     evidence_id, git_token = os.environ.get("GT2_RELEASE_EVIDENCE"), os.environ.get("GITHUB_TOKEN")
     require(matches(r"[1-9][0-9]*", evidence_id) and git_token, "ID komentar bukti release diperlukan.")
     evidence = github(git_token, f"/issues/comments/{evidence_id}")
@@ -186,17 +205,29 @@ def load_gate():
     require(matches(SHA, gate.get("reviewedHead")) and matches(SHA, gate.get("reviewedBase")) and
             type(gate.get("reviewPr")) is int and gate["reviewPr"] > 0 and
             type(gate.get("reviewComment")) is int and gate["reviewComment"] > 0, "Referensi review independen diperlukan.")
-    require(all(matches(DIGEST, gate.get(key)) for key in ("candidate", "withdrawal")) and
+    digests = ("canary",) if bootstrap else ("candidate", "withdrawal")
+    require(all(matches(DIGEST, gate.get(key)) for key in digests) and
             matches(ID, gate.get("stableDeployment")) and
             (gate.get("previousPreviewDeployment") == "none" or matches(ID, gate.get("previousPreviewDeployment"))),
             "Hash artefak, ID rollback stabil, dan status alias sebelum release diperlukan.")
     require(all(matches(r"[1-9][0-9]*", os.environ.get(key)) for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")),
             "Identitas run GitHub diperlukan.")
-    require(matches(r"[a-z0-9-]+\.cloudflareaccess\.com", gate.get("accessTeam")) and preview_host(gate.get("protectedPreview")) and
-            matches(ASSET, gate.get("stableAsset")) and matches(ASSET, gate.get("previewAsset")),
-            "Bukti Access apex, alias, dan aset langsung diperlukan.")
-    require(gate.get("freePlan") is True and type(gate.get("freeRemaining")) is int and gate["freeRemaining"] >= 2 and
-            gate.get("wildcardPreviewAccess") is True, "Konfirmasi Free dan proteksi wildcard diperlukan.")
+    require(gate.get("accessTeam") == ACCESS_TEAM and matches(ASSET, gate.get("stableAsset")) and
+            gate.get("freePlan") is True and gate.get("wildcardPreviewAccess") is True, "Bukti Free dan Access GT2 diperlukan.")
+    if bootstrap or gate.get("bootstrapCandidate") is True:
+        require(gate.get("staticDirectUploadFree") is True and gate.get("costSources") == BOOTSTRAP_COST_SOURCES and
+                gate.get("bootstrapApproval") == 7351035219 and "freeRemaining" not in gate,
+                "Bukti Direct Upload statis tanpa biaya wajib tersedia untuk bootstrap.")
+        if bootstrap:
+            require(gate.get("bootstrap") is True and gate["previousPreviewDeployment"] == "none",
+                    "Bootstrap hanya untuk alias preview yang belum ada.")
+        else:
+            require(matches(ID, gate.get("previousPreviewDeployment")) and preview_host(gate.get("protectedPreview")) and
+                    matches(DIGEST, gate.get("canary")), "Bukti immutable dan hash bootstrap diperlukan.")
+    else:
+        require(preview_host(gate.get("protectedPreview")) and matches(ASSET, gate.get("previewAsset")) and
+                type(gate.get("freeRemaining")) is int and gate["freeRemaining"] >= 2,
+                "Bukti preview dan kapasitas Direct Upload diperlukan.")
     now = datetime.now(timezone.utc)
     expiry = datetime.fromisoformat(gate["expiresAt"])
     require(expiry.tzinfo is not None and now < expiry <= now + timedelta(hours=24), "Gate harus berlaku maksimal 24 jam.")
@@ -293,10 +324,40 @@ def preflight(candidate, _unused):
     print("Kuota Direct Upload akun dan host immutable kandidat baru masih memerlukan verifikasi rilis.")
 
 
-def deploy(candidate, withdrawal):
-    gate = load_gate()
-    approved, fallback = manifest(candidate), manifest(withdrawal, withdrawal=True)
-    require(manifest_digest(approved) == gate["candidate"] and manifest_digest(fallback) == gate["withdrawal"],
+def first_bootstrap_attempt(git_token, job_name):
+    require(os.environ.get("GITHUB_RUN_ATTEMPT") == "1", "Bootstrap tidak boleh dijalankan ulang.")
+    runs = github(git_token, "/actions/workflows/gt2-layout4-private.yml/runs?event=workflow_dispatch&per_page=100")
+    require(runs["total_count"] == len(runs["workflow_runs"]), "Riwayat bootstrap belum dapat diverifikasi sepenuhnya.")
+    for run in runs["workflow_runs"]:
+        if str(run["id"]) == os.environ["GITHUB_RUN_ID"]:
+            continue
+        jobs = github(git_token, f"/actions/runs/{int(run['id'])}/jobs?filter=all&per_page=100")
+        require(jobs["total_count"] == len(jobs["jobs"]) and
+                not any(job["name"] == job_name and job.get("conclusion") != "skipped" and
+                        job.get("status") not in ("queued", "waiting", "pending", "requested") for job in jobs["jobs"]),
+                "Percobaan bootstrap sebelumnya ditemukan.")
+
+
+def verified_bootstrap_run(git_token, message, commit):
+    recorded = re.fullmatch(re.escape(BOOTSTRAP) + r" ([1-9][0-9]*)/1", message or "")
+    require(recorded, "Identitas CI pada deployment canary tidak sah.")
+    path = f"/actions/runs/{recorded[1]}"
+    run = github(git_token, path)
+    require(run.get("head_sha") == commit and run.get("event") == "workflow_dispatch" and
+            run.get("path") == ".github/workflows/gt2-layout4-private.yml", "Run canary berbeda dari review.")
+    jobs = github(git_token, path + "/attempts/1/jobs?per_page=100")
+    canary_jobs = [job for job in jobs["jobs"] if job["name"] == BOOTSTRAP_JOB]
+    require(jobs["total_count"] == len(jobs["jobs"]) and len(canary_jobs) == 1 and
+            canary_jobs[0]["conclusion"] == "success", "Preflight dan readback canary belum lulus CI.")
+
+
+def deploy(candidate, withdrawal, *, bootstrap=False, from_bootstrap=False):
+    gate = load_gate(bootstrap=True) if bootstrap else load_gate()
+    require((gate.get("bootstrapCandidate") is True) == from_bootstrap, "Mode publikasi dan bukti bootstrap tidak cocok.")
+    approved = canary_manifest(candidate) if bootstrap else manifest(candidate)
+    fallback = {} if bootstrap else manifest(withdrawal, withdrawal=True)
+    require(manifest_digest(approved) == gate["canary" if bootstrap else "candidate"] and
+            (bootstrap or manifest_digest(fallback) == gate["withdrawal"]),
             "Hash kandidat atau rollback berbeda dari gate.")
     account, token = pages_credentials()
     access = access_credentials()
@@ -324,6 +385,10 @@ def deploy(candidate, withdrawal):
     def stable():
         require(stable_deployment(pages()) == gate["stableDeployment"],
                 "Target Direct Upload atau deployment stabil berbeda dari gate.")
+        if bootstrap or from_bootstrap:
+            production = pages(f"/deployments/{gate['stableDeployment']}")
+            require(production.get("id") == gate["stableDeployment"] and production.get("environment") == "production" and
+                    (production.get("latest_stage") or {}).get("status") == "success", "Acuan rollback produksi belum terverifikasi.")
 
     def protected(host, asset):
         for path in ("/", "/" + asset):
@@ -380,20 +445,49 @@ def deploy(candidate, withdrawal):
 
     stable()
     protected(HOST, gate["stableAsset"])
-    protected(gate["protectedPreview"], gate["previewAsset"])
-    for path in ("/", "/index.html", "/_headers", *("/" + name for name in approved if name.startswith(("assets/", "licenses/")))):
+    paths = ("/", "/index.html", "/_headers", "/canary.css") if bootstrap else (
+        "/", "/index.html", "/_headers", *("/" + name for name in approved if name.startswith(("assets/", "licenses/"))))
+    for path in paths:
         access_required(ALIAS, path, gate["accessTeam"])
     previews = list_preview()
     aliases = [item["id"] for item in previews if owns_alias(item)]
     expected_aliases = [] if gate["previousPreviewDeployment"] == "none" else [gate["previousPreviewDeployment"]]
     require(aliases == expected_aliases, "Deployment yang memegang alias berbeda dari gate.")
-    for item in previews:
-        metadata = item.get("deployment_trigger", {}).get("metadata", {})
-        require(metadata.get("commit_hash") != commit or metadata.get("branch") != BRANCH,
-                "Gate commit ini sudah pernah dipakai pada cabang preview.")
     previous = {item["id"] for item in previews}
     deployment = None
+    canary_id = None
+    if bootstrap:
+        require(not any((item.get("deployment_trigger", {}).get("metadata") or {}).get("branch") == BRANCH for item in previews),
+                "Cabang preview pernah dipakai. Bootstrap dihentikan.")
+        first_bootstrap_attempt(git_token, BOOTSTRAP_JOB)
+    elif from_bootstrap:
+        first_bootstrap_attempt(git_token, BOOTSTRAP_PUBLISH_JOB)
+        canary = canary_manifest(ROOT / "canary")
+        require(manifest_digest(canary) == gate["canary"], "Hash canary berbeda dari review.")
+        prior = next(item for item in previews if item["id"] == gate["previousPreviewDeployment"])
+        metadata = prior.get("deployment_trigger", {}).get("metadata") or {}
+        require((prior.get("url") or "").rstrip("/") == f"https://{gate['protectedPreview']}" and
+                prior.get("environment") == "preview" and (prior.get("latest_stage") or {}).get("status") == "success" and
+                metadata.get("branch") == BRANCH and metadata.get("commit_hash") == commit,
+                "Deployment sebelumnya bukan canary yang disetujui.")
+        verified_bootstrap_run(git_token, metadata.get("commit_message"), commit)
+        verify_host(gate["protectedPreview"], gate["accessTeam"], access, canary)
+        verify_host(ALIAS, gate["accessTeam"], access, canary)
+        canary_id = prior["id"]
+    else:
+        protected(gate["protectedPreview"], gate["previewAsset"])
+    for item in previews:
+        metadata = item.get("deployment_trigger", {}).get("metadata") or {}
+        require(item["id"] == canary_id or metadata.get("commit_hash") != commit or metadata.get("branch") != BRANCH,
+                "Gate commit ini sudah pernah dipakai pada cabang preview.")
     require(datetime.now(timezone.utc) < datetime.fromisoformat(gate["expiresAt"]), "Gate kedaluwarsa sebelum upload.")
+    if bootstrap:
+        deployment = upload(candidate, f"{BOOTSTRAP} {run}", previous)
+        verify_host(deployment[1], gate["accessTeam"], access, approved)
+        verify_host(ALIAS, gate["accessTeam"], access, approved)
+        stable()
+        print(f"Bootstrap statis terverifikasi. Deployment {deployment[0]} pada {deployment[1]}.")
+        return
     try:
         deployment = upload(candidate, review_message, previous)
         verify_host(deployment[1], gate["accessTeam"], access, approved)
@@ -403,6 +497,10 @@ def deploy(candidate, withdrawal):
         try:
             if deployment is None:
                 deployment = find(previous, review_message, require_active=False)
+                if from_bootstrap:
+                    current = pages(f"/deployments/{deployment[0]}")
+                    require(owns_alias(current) or (current.get("latest_stage") or {}).get("status") == "success",
+                            "Provider menolak kandidat sebelum alias berpindah.")
             stable()
             rollback = upload(withdrawal, withdraw_message)
             path = f"/deployments/{deployment[0]}"
@@ -424,7 +522,9 @@ if __name__ == "__main__":
     try:
         action, candidate_arg, withdrawal_arg = sys.argv[1:]
         candidate_dir, withdrawal_dir = map(lambda value: Path(value).resolve(), (candidate_arg, withdrawal_arg))
-        modes = {"prepare": prepare, "preflight": preflight, "publish": deploy}
+        modes = {"prepare": prepare, "preflight": preflight, "publish": deploy,
+                 "bootstrap": lambda candidate, withdrawal: deploy(candidate, withdrawal, bootstrap=True),
+                 "publish-bootstrap": lambda candidate, withdrawal: deploy(candidate, withdrawal, from_bootstrap=True)}
         require(action in modes, "Mode release tidak sah.")
         modes[action](candidate_dir, withdrawal_dir)
     except (GateError, ValueError, KeyError, OSError, subprocess.TimeoutExpired) as error:
