@@ -17,12 +17,16 @@ import { controllerFor, MockNotebook, mockVersionLimit } from './notebook';
 import type { Action, Workspace } from './notebook';
 import { captureNative } from './native-intent';
 import { Planning } from './planning';
+import { Reports } from './reports';
+import type { ReportDrill } from './reports';
+import { LocalScenario } from './scenario';
 import { activity, dateText, Feed, Overview, Panel, PanelHead, ScreenHead } from './views';
 
 const links = [
   { id: 'ringkasan', label: 'Ringkasan', icon: 'home-2' },
   { id: 'riwayat', label: 'Riwayat', icon: 'bill-list' },
   { id: 'rencana', label: 'Rencana', icon: 'calendar' },
+  { id: 'laporan', label: 'Laporan', icon: 'bill-list' },
   { id: 'utang', label: 'Utang', icon: 'book' },
   { id: 'rekening', label: 'Rekening', icon: 'wallet' },
   { id: 'pengaturan', label: 'Pengaturan', icon: 'settings' },
@@ -31,7 +35,7 @@ const MockContext = ConnectedContext!;
 const blank = { kind: '', account: '', category: '', start: '', end: '', status: '' };
 type Editor = { kind: 'entry'; command: TransactionCommand } | { kind: 'correct' | 'cancel'; revision: ReviewedTransaction }
   | { kind: 'account'; account: AccountEditor } | { kind: 'adjust'; account: NonNullable<AccountEditor['row']>['account'] }
-  | { kind: 'category'; category: CategoryEditor } | { kind: 'mapping'; id: string } | { kind: 'filters' | 'reset' };
+  | { kind: 'category'; category: CategoryEditor } | { kind: 'mapping'; id: string } | { kind: 'filters' | 'reset' | 'setup' };
 
 const route = () => links.find(link => location.hash === '#' + link.id)?.id ?? 'ringkasan';
 
@@ -41,11 +45,15 @@ export type ConnectedSurface = {
 };
 
 export function App({ connection }: { connection?: ConnectedSurface } = {}) {
+  const localPreview = import.meta.env.DEV && !connection;
   const [notebook, setNotebook] = useState(() => connection ? undefined : new MockNotebook());
   const [localState, setState] = useState(() => notebook?.read());
   const state = connection?.state ?? localState!;
   const locked = Boolean(connection?.lock) || state.native.version >= mockVersionLimit - 1;
   const [screen, setScreen] = useState(route);
+  const [reportVisited, setReportVisited] = useState(screen === 'laporan');
+  const [reportDrill, setReportDrill] = useState<ReportDrill>();
+  const [categoryQuery, setCategoryQuery] = useState('');
   const [dark, setDark] = useState(false);
   const [editor, setEditor] = useState<Editor>();
   const [fault, setFault] = useState('');
@@ -65,17 +73,23 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   const projection = revision.projection;
   const balances = projection.ok && projection.value.cashStatus === 'confirmed' ? projection.value : undefined;
   const version = state.native.version;
-  const startEntry = () => {
+  const startEntry = (categoryId?: string) => {
     if (blocked) return;
     const command = revision.startTransaction();
-    if (command) open({ kind: 'entry', command });
+    if (!command) return;
+    const category = localPreview && categoryId && state.native.categories.find(row => row.id === categoryId && !row.archived && row.kind === 'expense');
+    open({ kind: 'entry', command: category
+      ? { ...command, draft: { ...command.draft, kind: 'expense', categoryId: category.id, destination: '' } }
+      : command });
   };
 
   useEffect(() => {
     const onRoute = () => {
-      setScreen(route()); setEditor(undefined); setFault('');
+      const next = route();
+      setScreen(next); setEditor(undefined); setFault('');
+      if (next === 'laporan') setReportVisited(true);
       window.scrollTo(0, 0);
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('.v-head h1')?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.v-head h1:not([hidden] *)')?.focus({ preventScroll: true }));
     };
     window.addEventListener('hashchange', onRoute);
     return () => window.removeEventListener('hashchange', onRoute);
@@ -89,7 +103,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   }, [toast]);
 
   const open = (newEditor: Editor) => {
-    if (blocked && newEditor.kind !== 'filters' && newEditor.kind !== 'reset') return;
+    if (blocked && newEditor.kind !== 'filters' && newEditor.kind !== 'reset' && newEditor.kind !== 'setup') return;
     setFault(''); setEditor(newEditor);
   };
   const close = () => { setEditor(undefined); setFault(''); };
@@ -127,10 +141,21 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
     },
   };
 
-  const ledger = activity(state, revision);
+  function drill(scope: ReportDrill) {
+    setReportDrill(scope); setFilters({ ...blank, start: scope.range.start, end: scope.range.end, status: 'true' });
+    setSearch(''); setCategories(false); select('riwayat');
+  }
+  function clearFilters() { setFilters(blank); setReportDrill(undefined); }
+  const ledger = useMemo(() => activity(state, revision), [state, revision]);
+  const reportIds = reportDrill && new Set(reportDrill.ids);
+  const categorySearch = categoryQuery.trim().toLocaleLowerCase('id-ID');
+  const matchingCategories = state.native.categories.filter(row =>
+    (row.name + ' ' + (row.budgetGroup ? budgetGroups[row.budgetGroup] : '')).toLocaleLowerCase('id-ID').includes(categorySearch));
+  const recentCategory = localPreview && ledger.find(row => row.active && row.kind === 'expense' &&
+    state.native.categories.some(category => category.id === row.categoryId && !category.archived));
   const query = search.trim().toLocaleLowerCase('id-ID');
   const filtered = ledger.filter(row =>
-    (!query || [row.title, row.category, row.account, row.amount, money(row.amount), row.reason].some(value => value?.toLocaleLowerCase('id-ID').includes(query))) &&
+    (!reportIds || reportIds.has(row.id)) && (!query || [row.title, row.category, row.account, row.amount, money(row.amount), row.reason].some(value => value?.toLocaleLowerCase('id-ID').includes(query))) &&
     (!filters.kind || row.kind === filters.kind) && (!filters.account || row.accounts.includes(filters.account)) &&
     (!filters.category || row.categoryId === filters.category) && (!filters.start || row.date >= filters.start) &&
     (!filters.end || row.date <= filters.end) && (!filters.status || String(row.active) === filters.status)
@@ -146,8 +171,8 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   }
   function navigate(mobile = false) {
     return <nav className={mobile ? 'v-bottom' : 'v-nav'} aria-label={mobile ? 'Navigasi seluler' : 'Navigasi utama'}>
-      {links.filter(link => !mobile || link.id !== 'rekening').map(link => <a key={link.id} href={'#' + link.id}
-        aria-current={screen === link.id || mobile && screen === 'rekening' && link.id === 'pengaturan' ? 'page' : undefined}>
+      {links.filter(link => !mobile || !['rekening', 'laporan'].includes(link.id)).map(link => <a key={link.id} href={'#' + link.id}
+        aria-current={screen === link.id || mobile && ['rekening', 'laporan'].includes(screen) && link.id === 'pengaturan' ? 'page' : undefined}>
         <Icon name={link.icon + '-broken'} /><span>{mobile && link.id === 'pengaturan' ? 'Lainnya' : link.label}</span></a>)}
     </nav>;
   }
@@ -155,18 +180,18 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   return <MockContext.Provider value={controls}>
     <div className="v050">
       <a className="v-skip" href="#isi-utama" onClick={event => {
-        event.preventDefault(); document.querySelector<HTMLElement>('.v-head h1')?.focus();
+        event.preventDefault(); document.querySelector<HTMLElement>('.v-head h1:not([hidden] *)')?.focus();
       }}>Langsung ke isi</a>
       <aside className="v-sidebar">
         <a className="v-brand" href="#ringkasan"><span className="v-brand-mark" aria-hidden="true">GT</span><strong>Gajian<br />Terkendali</strong></a>
         {navigate()}
-        <div className="v-sidebar-footer"><span /> GT2 v0.5.0</div>
+        <div className="v-sidebar-footer"><span /> GT2 {connection ? 'v0.5.0' : 'v0.6.0'}</div>
       </aside>
       <div className="v-body">
         <header className="v-topbar">
           <a className="v-brand v-mobile-brand" href="#ringkasan"><span className="v-brand-mark" aria-hidden="true">GT</span><strong>Gajian Terkendali</strong></a>
           <div className="v-top-actions">
-            {screen !== 'ringkasan' && <Button className="v-top-entry" variant="quiet" disabled={blocked} onClick={startEntry}>
+            {screen !== 'ringkasan' && <Button className="v-top-entry" variant="quiet" disabled={blocked} onClick={() => startEntry()}>
               <Icon name="add-circle-bold-duotone" />Catat</Button>}
             <span className="v-dummy" aria-live="polite" title={balances ? "Data contoh · kas direkonsiliasi" : "Data contoh · kas belum terkonfirmasi"}><i />{connection?.label ?? (balances ? "Data contoh" : "Kas belum terkonfirmasi")}</span>
             <Button className="v-theme" aria-label="Tema gelap" aria-pressed={dark} onClick={() => setDark(value => !value)}>
@@ -181,15 +206,25 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
           {connection?.notice && screen !== 'pengaturan' && <Feedback tone="pending">
             {connection.notice} <button className="v-status-link" onClick={() => select('pengaturan')}>Buka Pengaturan</button>
           </Feedback>}
-          {screen === 'ringkasan' && <Overview state={state} controller={revision} onEntry={startEntry} select={select} blocked={blocked} />}
-          {screen === 'rencana' && <Planning state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write} />}
+          {screen === 'ringkasan' && <Overview state={state} controller={revision} onEntry={() => startEntry()} select={select} blocked={blocked}
+            recent={recentCategory ? { label: recentCategory.category, open: () => startEntry(recentCategory.categoryId) } : undefined}
+            activityRows={ledger} />}
+          {reportVisited && <div className="v-report-view" hidden={screen !== 'laporan'} inert={screen !== 'laporan'}>
+            <Reports state={state} drill={drill} local={localPreview} />
+          </div>}
+          {screen === 'rencana' && <>
+            <Planning state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write} />
+            {localPreview && <LocalScenario state={state} />}
+          </>}
           {screen === 'utang' && <Debts state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write} />}
           {screen === 'riwayat' && <>
             <ScreenHead title="Riwayat" subtitle="Temukan transaksi dan tinjau perubahannya." actions={
               <Button onClick={() => setCategories(value => !value)} aria-expanded={categories}>{categories ? 'Tutup kategori' : 'Kelola kategori'}</Button>} />
             {categories && <Panel>
               <PanelHead title="Kategori" action={<Button variant="primary" disabled={blocked} onClick={() => open({ kind: 'category', category: { expectedVersion: version } })}>Tambah kategori</Button>} />
-              <ul className="v-simple-list">{state.native.categories.map(category => <li key={category.id}>
+              <Input label="Cari kategori" type="search" value={categoryQuery} onChange={event => setCategoryQuery(event.target.value)} maxLength={60} />
+              {!matchingCategories.length && <p className="v-empty">Tidak ada kategori yang cocok.</p>}
+              <ul className="v-simple-list">{matchingCategories.map(category => <li key={category.id}>
                 <div><CategoryBadge category={category} /><small>{category.archived ? 'Diarsipkan' :
                   category.kind === 'expense' ? (category.budgetGroup ? budgetGroups[category.budgetGroup] : 'Belum dipetakan') : ''}</small></div>
                 <div className="v-actions">
@@ -205,9 +240,11 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
                 <Button className="v-filter" onClick={() => { setDraft(filters); open({ kind: 'filters' }); }}>
                   <Icon name="menu-dots-bold-duotone" />Filter{filterCount > 0 && ' (' + filterCount + ')'}</Button>
               </div>
-              <p className="v-note" aria-live="polite">{filtered.length} transaksi {filterCount > 0 && <Button variant="quiet" onClick={() => setFilters(blank)}>Hapus filter</Button>}</p>
+              <p className="v-note" aria-live="polite">{filtered.length} transaksi {(filterCount > 0 || reportDrill) && <Button variant="quiet" onClick={clearFilters}>Hapus filter</Button>}</p>
+              {reportDrill && <div className="v-inline"><span>Dari Laporan · {reportDrill.label}</span>
+                <Button variant="quiet" onClick={() => select('laporan')}>Kembali ke laporan</Button></div>}
               {fault && !editor && <Feedback tone="error">{fault}</Feedback>}
-              <Feed rows={filtered} actions={blocked ? undefined : revise} />
+              <Feed grouped rows={filtered} actions={blocked ? undefined : revise} />
             </Panel>
           </>}
           {screen === 'rekening' && <>
@@ -230,6 +267,12 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
           {screen === 'pengaturan' && <>
             <ScreenHead title="Pengaturan" subtitle="Rekening, rekonsiliasi, dan pemulihan data contoh." />
             {connection?.notice && connection.settings}
+            <Panel><PanelHead title="Jelajahi GT2" />
+              <div className="v-actions">
+                <Button onClick={() => select('laporan')}>Laporan</Button>
+                {localPreview && <Button onClick={() => open({ kind: 'setup' })}>Mulai dengan data contoh</Button>}
+              </div>
+            </Panel>
             <Panel><PanelHead title="Rekening" action={<Button onClick={() => select('rekening')}>Kelola rekening</Button>} />
               <p className="v-note">{accounts.filter(row => row.status === 'active').length} rekening aktif</p></Panel>
             <Panel><PanelHead title="Status penyimpanan" />
@@ -296,12 +339,12 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
         <form className="entry-form" onSubmit={event => {
           event.preventDefault();
           if (draft.start && draft.end && draft.start > draft.end) { setFault('Tanggal awal harus mendahului tanggal akhir.'); return; }
-          setFilters(draft); close();
+          setFilters(draft); setReportDrill(undefined); close();
         }}>
           <Select label="Jenis" value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value })}>
             <option value="">Semua jenis</option>
             {Object.entries({ income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer', payment: 'Pembayaran utang',
-              disbursement: 'Pencairan utang' }).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              disbursement: 'Pencairan utang', adjustment: 'Penyesuaian saldo', fee: 'Biaya' }).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
           <Select label="Rekening" value={draft.account} onChange={event => setDraft({ ...draft, account: event.target.value })}>
             <option value="">Semua rekening</option>{state.native.accounts.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
@@ -322,13 +365,25 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
           <Button variant="primary" type="submit">Terapkan filter</Button>
         </form>
       </Dialog>}
+      {localPreview && editor?.kind === 'setup' && <Dialog title="Mulai dengan data contoh" onClose={close}>
+        <ol className="v-setup-list">
+          <li><strong>Periksa rekening.</strong> Lihat kas operasional, tabungan, dan saldo awal contoh.</li>
+          <li><strong>Tinjau siklus.</strong> Buka Rencana untuk memilih hari gajian dan melihat sisa alokasi.</li>
+          <li><strong>Coba Catat.</strong> Pilih nominal dan kategori contoh, lalu buka Riwayat untuk melihat hasilnya.</li>
+        </ol>
+        <p className="v-note">Pratinjau ini berjalan dalam memori tab dengan data contoh.</p>
+        <div className="v-actions">
+          <Button onClick={() => { close(); select('rekening'); }}>Buka rekening</Button>
+          <Button variant="primary" disabled={blocked} onClick={() => startEntry()}>Coba Catat</Button>
+        </div>
+      </Dialog>}
       {!connection && editor?.kind === 'reset' && <Dialog title="Reset data contoh?" onClose={close}>
         <p className="v-note">Perubahan dalam tab ini akan hilang dan data contoh awal akan muncul kembali.</p>
         <div className="v-actions">
           <Button onClick={close}>Kembali</Button>
           <Button variant="primary" disabled={busy} onClick={() => {
             const clean = new MockNotebook();
-            setNotebook(clean); setState(clean.read()); setFilters(blank); setSearch(''); setReceipt(''); close(); setToast('Data contoh direset.');
+            setNotebook(clean); setState(clean.read()); clearFilters(); setSearch(''); setReceipt(''); close(); setToast('Data contoh direset.');
           }}>Reset</Button>
         </div>
       </Dialog>}

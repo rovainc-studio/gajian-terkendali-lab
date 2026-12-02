@@ -300,6 +300,17 @@ try {
       await run.page.getByText('Lima pemeriksaan Google Sheets lulus.', { exact: true }).waitFor({ timeout: 60000 });
       assert.equal(await run.page.locator('.v-test-list li').filter({ hasText: /· Lulus/ }).count(), 5);
       await shot(run.page, 'desktop-diagnostik-mock');
+      const calls = mock.requests.length;
+      await getButton(run.page, 'Laporan').click();
+      await app(run.page, 'Laporan');
+      await see(run.page.getByRole('heading', { name: 'Rincian arus kas' }));
+      await a11y(run.page);
+      assert.equal(await getButton(run.page, 'Unduh CSV contoh').count(), 0);
+      await run.page.getByRole('navigation', { name: 'Navigasi utama' }).getByRole('link', { name: 'Rencana' }).click();
+      await app(run.page, 'Rencana');
+      assert.equal(await run.page.getByRole('heading', { name: 'Simulasi hingga gajian' }).count(), 0);
+      assert.equal(mock.requests.length, calls);
+      await settings(run.page);
       await run.page.getByText('Cadangan dan bukti', { exact: true }).click();
       const download = run.page.waitForEvent('download');
       await getButton(run.page, 'Unduh cadangan dummy').click();

@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 v0.6.0 · Draft Issue #41
+
+Ringkasan memisahkan saldo operasional dan tabungan serta menampilkan sisa alokasi dan cicilan. Laporan K08 menambahkan rentang siklus, kalender dan pilihan tanggal, perbandingan dengan rentang setara serta transaksi sumber di Riwayat. Pratinjau lokal menambahkan CSV sintetis, Catat dari kategori terakhir, panduan memulai dan simulasi hingga gajian. [Tampilan dan hasil uji](docs/GT2_V060_REVIEW.md)
+
 ## GT2 v0.5.0 · Connected dummy layout 3
 
 UI opt-in dengan Google Sheets dummy, baca balik, pending yang bertahan saat reload, serta satu rangkaian diagnostik akun uji M1. [Langkah uji dan bukti](docs/GT2_V050_CONNECTED_DUMMY.md)

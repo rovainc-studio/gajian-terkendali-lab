@@ -1,0 +1,55 @@
+GT2 v0.6.0 · Issue #41 · 2 Desember 2026
+Basis pembanding: main 52b09f0c186dcdaed0f0dc13b77f7ea8079d2bf0
+Runtime: Node 24.22.3, Vitest 5.1.2, Chromium 156.0.8078.79, Playwright dan axe
+Semua skenario memakai fixture sintetis atau Google tiruan.
+
+npm ci --cache /tmp/gt41-npm
+  Lulus. Lockfile dipakai untuk instalasi.
+npm run typecheck
+  Lulus.
+npm test
+  26 berkas, 546 tes lulus. Mencakup M1/M2, Native, layout 2/3 dan simulator Google.
+TZ=America/Los_Angeles npm test -- tests/v060-report.test.ts
+  10 tes baru lulus di zona tambahan. Ekspektasi nominal mandiri mencakup awal,
+  akhir dan perubahan kas, klasifikasi, pencairan bruto, penyesuaian, koreksi
+  lintas siklus, pembatalan, pemetaan historis, tanggal, dan pembulatan skenario.
+
+node tests/v060-browser.mjs
+  Empat ukuran (320×640, 390×844, 820×1180, 1440×1000) × dua tema.
+  Ringkasan, laporan, telusur kategori, fokus judul, Escape, rentang tanggal,
+  geometri field, ketiadaan overflow dan axe WCAG A/AA.
+  Siklus sebelumnya, kalender bulan/tahun, isi unduhan CSV, proyeksi negatif
+  dan tertahan, panduan memulai, Catat kategori terakhir, pencarian kategori.
+node tests/v050-browser.mjs
+  K06/K07, koreksi/batal, IDR miliaran, filter, transfer berbiaya, mock replay,
+  CAS, pending/retry, loopback dan CSP lulus pada Chromium.
+node tests/m2-browser.mjs
+  18 kombinasi ukuran/tema, mata uang/caret/tempel, tanggal, safe area,
+  aksesibilitas, penyimpanan, tema, dan reduced motion lulus.
+node tests/native-preview-browser.mjs
+node tests/native-preview-browser.mjs --sandbox
+  8 kombinasi per mode Chromium, cap akses, CSP, K05, kategori, pengaturan rekening,
+  transaksi, penyesuaian dan input rupiah lulus.
+node tests/connected-alpha-browser.mjs (HTTPS dilayani dari dist lokal)
+  Header/aset, 404, origin, CSP, sesi, K05, baca balik, retry, pairing,
+  pemulihan dan isolasi akun lulus terhadap Google tiruan.
+node tests/v050-connected-browser.mjs --build
+node tests/v050-connected-browser.mjs --https
+  Tiga ukuran layar per build dengan Google tiruan. Persistensi pending,
+  retry persis, baca balik, checkpoint dan diagnostik lulus. Laporan
+  membaca state terverifikasi dan pengujian mengamati nol panggilan Google
+  tambahan saat membuka Laporan dan Rencana. CSV/simulasi lokal tidak muncul.
+  Origin/alias/path terlarang, header, CSP, 404, proof lintas origin dan
+  isolasi layout 2 teruji lewat intersepsi artefak build lokal.
+
+Build produksi, sandbox, Protected Alpha, Connected v0.5 dan kandidat
+Protected HTTPS v0.5 berhasil. Build Alpha memakai ID klien sintetis
+dan pengaturan origin yang diwajibkan konfigurasi repo. diff -qr membuktikan
+dist, dist-sandbox dan dist-alpha identik byte per byte dengan basis.
+Build GT2 v0.5 lokal/HTTPS ikut berubah karena memakai UI di draft ini.
+Peringatan build font berasal dari resolusi aset CSS saat kompilasi.
+Aset font tersalin ke build dan dipakai pada screenshot.
+
+Unduhan Playwright WebKit diblokir oleh HTTP 403 pada lingkungan uji.
+Safari fisik, artefak hosted aktual, akun kedua nyata, dan pasangan perangkat
+fisik masih di luar bukti ini. Pengujian pengemas yang membuat ZIP dilewati.
