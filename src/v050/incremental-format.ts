@@ -9,7 +9,7 @@ import type { Batch, Workbook } from '../native-preview/alpha/incremental/sheet'
 import { readSheetText } from '../native-preview/alpha/sheet-literals';
 import { checkBinding } from '../native-preview/alpha/sheets/schema';
 import type { Binding, Row } from '../native-preview/alpha/sheets/schema';
-import { applyDraft, fingerprint, mockVersionLimit } from './notebook';
+import { applyDraft, fingerprint, mockVersionLimit, workspaceAtBaseline } from './notebook';
 import type { Action, Workspace } from './notebook';
 
 export const reviewLayout = 3;
@@ -70,7 +70,9 @@ export function applyReviewChange(before: Workspace, change: ReviewChange) {
   return { state, receipt: state.native.audit.length > before.native.audit.length ? receipt : undefined };
 }
 
-export async function verifyReview(binding: Binding, entries: readonly ReviewEntry[]) {
+export type ReviewPolicy = (before: Workspace, change: ReviewChange) => void;
+
+export async function verifyReview(binding: Binding, entries: readonly ReviewEntry[], validate?: ReviewPolicy) {
   check(Array.isArray(entries) && entries.length >= 2 && entries.length <= mockVersionLimit, 'Jumlah versi review tidak sah.');
   const ids = new Set<string>();
   let workspace: Workspace | undefined;
@@ -91,13 +93,14 @@ export async function verifyReview(binding: Binding, entries: readonly ReviewEnt
         const first = entries[0];
         check(first.intent.kind === 'genesis' && intent.kind === 'baseline', 'Root Native tidak sah.');
         const native = replay([{ ...first, intent: first.intent }, { ...entry, intent }]).snapshot;
-        workspace = { native, payday: [], estimate: null, estimateHistory: [], plans: [], debts: [], prior: [], links: [] };
+        workspace = workspaceAtBaseline(native);
       }
       continue;
     }
     check(workspace && intent.kind === 'change' &&
       keys(intent, ['kind', 'expectedVersion', 'id', 'actorId', 'recordedAt', 'reason', 'action',
         ...(intent.receipt === undefined ? [] : ['receipt'])]) && intent.expectedVersion === version - 1, 'Versi atau struktur intent review tidak sah.');
+    validate?.(workspace, intent);
     const applied = applyReviewChange(workspace, intent);
     check(same(applied.receipt ?? null, intent.receipt ?? null), 'Receipt review berbeda dari hasil engine.');
     workspace = applied.state;
@@ -106,7 +109,7 @@ export async function verifyReview(binding: Binding, entries: readonly ReviewEnt
   return { workspace, entries, tip: tipOf(entries.at(-1)!) };
 }
 
-export async function decodeReview(binding: Binding, book: Workbook) {
+export async function decodeReview(binding: Binding, book: Workbook, validate?: ReviewPolicy) {
   check(book.spreadsheetId === binding.fileId && same(book.sheetIds, tabs) &&
     same(spreadsheetCells(book.identity[1], 2), ['marker', reviewMarker]) &&
     same(spreadsheetCells(book.identity[2], 2), ['layout', String(reviewLayout)]),
@@ -127,5 +130,5 @@ export async function decodeReview(binding: Binding, book: Workbook) {
   });
   check(book.identity.length === 8 && same(book.identity.map(item => spreadsheetCells(item, 2)),
     reviewIdentity(binding, entries.at(-1)!).map(item => spreadsheetCells(item, 2))), 'Head atau binding review berbeda.');
-  return verifyReview(binding, entries);
+  return verifyReview(binding, entries, validate);
 }

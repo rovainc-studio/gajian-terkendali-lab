@@ -1,6 +1,7 @@
 import type { FinanceOperation } from '../../engineering/m3_1-native/adjustment-engine';
 import type { PostedTransaction } from '../../engineering/m3_1-native/ledger-events';
 import { keys, validId } from '../native-preview/alpha/incremental/model';
+import type { Revision } from '../native-preview/alpha/archive';
 import { canonicalJson, check } from '../native-preview/alpha/archive';
 import type { CategoryCommand } from '../native-preview/categories';
 import type { AccountCommand, PreviewController, TransactionDetails, TransactionDraft } from '../native-preview/controller';
@@ -19,7 +20,12 @@ export function captureNative(controller: PreviewController): NativeCommand {
   const revision = revisions[0];
   check(revisions.length === 1 && revision.version === controller.snapshot.version &&
     ['account', 'category', 'post', 'operation'].includes(revision.kind), 'Formulir harus menghasilkan satu intent Native.');
+  return nativeCommandOf(revision);
+}
+
+export function nativeCommandOf(revision: Revision): NativeCommand {
   const { id, kind, payload } = revision;
+  check(['account', 'category', 'post', 'operation'].includes(kind), 'Jenis mutasi Native tidak tersedia.');
   // Extract the accepted command. The archive snapshot is never part of the submitted intent.
   const command = JSON.parse(canonicalJson({ id, kind, payload })) as NativeCommand;
   if (command.kind === 'category' && (command.payload.action === 'create' || command.payload.action === 'edit')) {

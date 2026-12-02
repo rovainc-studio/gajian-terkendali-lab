@@ -1,18 +1,17 @@
-import { canonicalJson, check } from '../native-preview/alpha/archive';
-import { checkLocal, checkPrefix } from '../native-preview/alpha/incremental/checkpoint';
-import type { CheckpointStore, LocalState, Pending } from '../native-preview/alpha/incremental/checkpoint';
-import { keys, parseCanonical, same, validDigest, validId } from '../native-preview/alpha/incremental/model';
+import { check } from '../native-preview/alpha/archive';
+import { checkPrefix } from '../native-preview/alpha/incremental/checkpoint';
+import { parseCanonical, same, validDigest, validId } from '../native-preview/alpha/incremental/model';
 import type { Checkpoint } from '../native-preview/alpha/incremental/model';
 import { compactGuard, decodeBook, FACT_HEADER, OP_HEADER, row, tabs } from '../native-preview/alpha/incremental/sheet';
 import type { Batch, Workbook } from '../native-preview/alpha/incremental/sheet';
 import { readSheetText } from '../native-preview/alpha/sheet-literals';
 import { checkOwner, DUMMY_MARKER } from '../native-preview/alpha/sheets/schema';
 import type { Binding } from '../native-preview/alpha/sheets/schema';
-import { applyReviewChange, decodeReview, reviewBatch, reviewIdentity, reviewLayout, reviewMarker, sealReview, tipOf, verifyReview } from './incremental-format';
-import type { ReviewChange, ReviewEntry, ReviewIntent, ReviewRoot } from './incremental-format';
+import { reviewBatch, reviewIdentity, reviewMarker, sealReview, tipOf, verifyReview } from './incremental-format';
+import type { ReviewEntry, ReviewIntent, ReviewRoot } from './incremental-format';
 import { mockVersionLimit } from './notebook';
 
-type Fault = 'before' | 'after';
+import type { ReviewFault } from './incremental';
 
 export class ReviewWorkbook {
   private book: Workbook;
@@ -39,7 +38,7 @@ export class ReviewWorkbook {
     return structuredClone(this.book);
   }
 
-  apply(batch: Batch, binding: Binding, fault?: Fault) {
+  apply(batch: Batch, binding: Binding, fault?: ReviewFault) {
     this.checkAccess(binding);
     if (fault === 'before') throw new Error('Simulasi timeout sebelum commit.');
     const book = this.book;
@@ -84,105 +83,4 @@ export async function inspectLayout2ReadOnly(binding: Binding, book: Workbook, w
   return { status: witness ? 'verified-layout-2-read-only' : 'unpaired-layout-2-read-only', snapshot, tip } as const;
 }
 
-export class ReviewIncremental {
-  private readonly binding: Binding;
-
-  // The target is the local mock, with no network transport factory or feature flag for writes.
-  constructor(private readonly target: ReviewWorkbook, private readonly local: CheckpointStore) {
-    this.binding = { ...target.binding };
-  }
-
-  private observe() { return decodeReview(this.binding, this.target.read(this.binding)); }
-
-  private async save(expected: LocalState | undefined, next: LocalState) {
-    check(await this.local.compareAndSet(expected, next), 'Checkpoint berubah pada sesi lain. Buka ulang.');
-  }
-
-  async pair(witness: Checkpoint) {
-    const accepted = structuredClone(witness);
-    check(!(await this.local.read()), 'Perangkat sudah berpasangan.');
-    const book = await this.observe();
-    checkPrefix(this.binding, book.entries, accepted);
-    await this.save(undefined, { accepted });
-    return this.open();
-  }
-
-  async open(exact?: Pending) {
-    const local = await this.local.read();
-    const book = await this.observe();
-    const observed = { ...this.binding, ...book.tip };
-    if (exact) check(matches(book.entries[exact.version], exact), 'Readback tidak menemukan intent yang sama.');
-    check(!exact || local, 'Checkpoint readback hilang.');
-    if (!local) return { status: 'unpaired' as const, observed, workspace: book.workspace };
-    checkLocal(this.binding, local);
-    checkPrefix(this.binding, book.entries, local.accepted);
-    const candidate = local.pending && book.entries[local.pending.version];
-    if (local.pending && !matches(candidate, local.pending)) {
-      check(!exact, 'Checkpoint readback berbeda atau belum terverifikasi.');
-      return { status: candidate ? 'conflict-review' as const : 'unresolved-before-commit' as const, observed, workspace: book.workspace };
-    }
-    if (local.pending || !same(local.accepted, observed)) await this.save(local, { accepted: observed });
-    return { status: 'verified' as const, observed, workspace: book.workspace };
-  }
-
-  async acceptConflict(reviewed: Checkpoint) {
-    const proof = structuredClone(reviewed);
-    const local = await this.local.read();
-    check(local?.pending, 'Konflik pending belum tersedia.');
-    const book = await this.observe();
-    checkLocal(this.binding, local);
-    checkPrefix(this.binding, book.entries, local.accepted);
-    const conflicting = book.entries[local.pending.version];
-    check(conflicting && !matches(conflicting, local.pending) && same(proof, { ...this.binding, ...book.tip }),
-      'Head yang ditinjau berubah atau pending belum diketahui.');
-    await this.save(local, { accepted: proof });
-    return this.open();
-  }
-
-  async commit(change: ReviewChange, proof: Checkpoint, fault?: Fault) {
-    const requested = structuredClone(change);
-    const expected = structuredClone(proof);
-    check(keys(requested, ['id', 'actorId', 'recordedAt', 'reason', 'action']), 'Kandidat intent review tidak sah.');
-    const local = await this.local.read();
-    check(local && same(local.accepted, expected), 'Checkpoint belum tersedia atau usang.');
-    const book = await this.observe();
-    checkLocal(this.binding, local);
-    checkPrefix(this.binding, book.entries, expected);
-    const basis = await verifyReview(this.binding, book.entries.slice(0, expected.version + 1));
-    const { receipt } = applyReviewChange(basis.workspace, requested);
-    check(requested.recordedAt >= basis.entries.at(-1)!.intent.recordedAt &&
-      !basis.entries.some(entry => entry.intent.id === requested.id), 'ID duplikat atau waktu mundur.');
-    const entry = await sealReview(this.binding, basis.tip, { ...requested, kind: 'change', expectedVersion: expected.version, ...(receipt ? { receipt } : {}) });
-    const pending = { id: entry.intent.id, version: entry.version, digest: entry.digest };
-    check(!local.pending || same(local.pending, pending), 'Retry hanya menerima intent pending yang sama.');
-    if (local.pending && matches(book.entries[pending.version], pending)) return this.open(pending);
-    check(same(book.tip, basis.tip), 'Head berubah. Tinjau konflik sebelum menulis.');
-    await this.save(local, { accepted: expected, pending });
-    this.target.apply(reviewBatch(entry), this.binding, fault);
-    return this.open(pending);
-  }
-
-  async exportBackup() {
-    const local = await this.local.read();
-    check(local && !local.pending, 'Cadangan membutuhkan checkpoint terverifikasi tanpa pending.');
-    const book = await this.observe();
-    check(same(local.accepted, { ...this.binding, ...book.tip }) && same((await this.local.read()) ?? null, local),
-      'Head atau checkpoint berubah. Buka ulang sebelum membuat cadangan.');
-    return canonicalJson({ layout: reviewLayout, ...this.binding, entries: book.entries });
-  }
-}
-
-function matches(entry: ReviewEntry | undefined, pending: Pending) {
-  return entry?.digest === pending.digest && entry.intent.id === pending.id;
-}
-
-export async function verifyReviewBackup(binding: Binding, raw: string, witness: Checkpoint) {
-  check(raw.length <= 2_000_000, 'Cadangan review terlalu besar.');
-  const parsed = parseCanonical(raw) as { layout: number; fileId: string; datasetId: string; entries: readonly ReviewEntry[] };
-  check(keys(parsed, ['layout', 'fileId', 'datasetId', 'entries']) && parsed.layout === reviewLayout &&
-    parsed.fileId === binding.fileId && parsed.datasetId === binding.datasetId, 'Cadangan review berasal dari file atau layout lain.');
-  const verified = await verifyReview(binding, parsed.entries);
-  checkPrefix(binding, verified.entries, witness);
-  check(verified.tip.version === witness.version, 'Cadangan harus cocok dengan head tepercaya.');
-  return verified;
-}
+export { ReviewIncremental, verifyReviewBackup } from './incremental';

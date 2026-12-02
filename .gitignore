@@ -83,6 +83,7 @@ out
 dist
 dist-sandbox
 dist-alpha
+dist-v050-connected
 .output
 
 # NitroJS

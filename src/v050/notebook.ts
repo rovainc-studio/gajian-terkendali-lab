@@ -321,7 +321,7 @@ export class MockNotebook {
   }
 }
 
-export function exampleWorkspace(): Workspace {
+export function exampleFixture() {
   const c = new PreviewController(clock);
   let id = 0;
   c.newId = () => 'contoh-' + ++id;
@@ -349,16 +349,27 @@ export function exampleWorkspace(): Workspace {
   post({ kind: 'expense', date: '2026-01-01', amount: '160000', categoryId: 'expense-shopping', note: 'Keperluan akhir pekan' });
   post({ kind: 'expense', date: today, amount: '115000', categoryId: 'expense-food', note: 'Belanja dapur' });
   post({ kind: 'transfer', date: today, amount: '800000', categoryId: 'transfer-internal', destination: savings, fee: '2500', note: 'Setor tabungan' });
-  let state: Workspace = { native: c.snapshot, payday: [{ from: '2025-10-25', day: 25 }], estimate: '5800000', estimateHistory: [{ version: 0, from: '2025-10-25', amount: '5800000' }],
-    plans: [], debts: [], prior: [], links: [] };
   const debt: Debt = { id: 'laptop', name: 'Laptop kerja', openedOn: '2025-09-30', principal: '4800000',
     hidden: false, firstDue: '2025-12-31', installments: 6, monthly: '560000' };
-  state = applyDraft(state, { kind: 'register', debt }, 'fixture-registration');
-  state = applyDraft(state, { kind: 'history', payment: { id: 'fixture-before-baseline', debtId: debt.id, date: '2025-10-10',
-    debit: '1050000', split: { principal: '1000000', interest: '50000', admin: '0', penalty: '0' } } }, 'fixture-history');
-  state = applyDraft(state, { kind: 'pay', debtId: debt.id, account: 'rekening-awal', date: '2025-12-31', debit: '580000',
-    due: '2025-12-31', split: { principal: '500000', interest: '60000', admin: '20000', penalty: '0' } }, 'fixture-payment');
-  state = applyDraft(state, { kind: 'register', debt: { id: 'sepeda', name: 'Sepeda harian', openedOn: '2025-12-10',
-    principal: '1200000', hidden: true, firstDue: '2026-01-12', installments: 4, monthly: '300000' } }, 'fixture-bicycle');
-  return applyDraft(state, { kind: 'budget', includeExtra: false, preset: '60/25/15' }, 'fixture-budget');
+  const actions: readonly [string, Action][] = [
+    ['fixture-cycle', { kind: 'cycle', day: 25, estimate: '5800000' }],
+    ['fixture-registration', { kind: 'register', debt }],
+    ['fixture-history', { kind: 'history', payment: { id: 'fixture-before-baseline', debtId: debt.id, date: '2025-10-10',
+      debit: '1050000', split: { principal: '1000000', interest: '50000', admin: '0', penalty: '0' } } }],
+    ['fixture-payment', { kind: 'pay', debtId: debt.id, account: 'rekening-awal', date: '2025-12-31', debit: '580000',
+      due: '2025-12-31', split: { principal: '500000', interest: '60000', admin: '20000', penalty: '0' } }],
+    ['fixture-bicycle', { kind: 'register', debt: { id: 'sepeda', name: 'Sepeda harian', openedOn: '2025-12-10',
+      principal: '1200000', hidden: true, firstDue: '2026-01-12', installments: 4, monthly: '300000' } }],
+    ['fixture-budget', { kind: 'budget', includeExtra: false, preset: '60/25/15' }],
+  ];
+  return { native: c.snapshot, revisions: c.exportArchive().revisions, actions };
+}
+
+export function workspaceAtBaseline(native: PreviewSnapshot): Workspace {
+  return { native, payday: [], estimate: null, estimateHistory: [], plans: [], debts: [], prior: [], links: [] };
+}
+
+export function exampleWorkspace(): Workspace {
+  const { native, actions } = exampleFixture();
+  return actions.reduce((state, [id, action]) => applyDraft(state, action, id), workspaceAtBaseline(native));
 }

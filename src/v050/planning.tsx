@@ -5,6 +5,7 @@ import { Button, Dialog, Feedback, Icon, Select } from '../m2/ui';
 import { money } from '../native-preview/presentation';
 import { planningFacts } from './notebook';
 import type { Action, Workspace } from './notebook';
+import { salaryOptions, shareOptions } from './connected/presets';
 import { cycleText, dateText, Panel, PanelHead, Progress, ScreenHead } from './views';
 
 export type Write = (action: Action) => Promise<boolean>;
@@ -38,7 +39,7 @@ export function Planning({ state, write, busy, fault }: Props) {
 
   return <>
     <ScreenHead title="Rencana" subtitle="Atur uang untuk satu siklus gajian." actions={
-      <Button onClick={() => {
+      <Button disabled={busy} onClick={() => {
         setDay(String(future?.day ?? rule?.day ?? 25));
         setEstimate(state.estimate ?? '');
         setEditor('cycle');
@@ -53,7 +54,7 @@ export function Planning({ state, write, busy, fault }: Props) {
       </Select>
     </Panel>
     <Panel>
-      <PanelHead title="Anggaran siklus" action={isCurrent && <Button variant="primary" onClick={() => {
+      <PanelHead title="Anggaran siklus" action={isCurrent && <Button variant="primary" disabled={busy} onClick={() => {
         setExtra(plan?.includeExtra ?? false); setPreset(plan?.preset ?? '60/25/15');
         if (plan) setShares(plan.shares);
         setAcknowledged(false);
@@ -93,7 +94,7 @@ export function Planning({ state, write, busy, fault }: Props) {
           {Array.from({ length: 31 }, (_, i) => <option key={i}>{i + 1}</option>)}
         </Select>
         <Select label="Estimasi gaji contoh" value={estimate} onChange={event => setEstimate(event.target.value)}>
-          <option value="">Tanpa estimasi</option>{['5000000', '5800000', '7000000'].map(value => <option key={value} value={value}>{money(value)}</option>)}
+          <option value="">Tanpa estimasi</option>{salaryOptions.map(value => <option key={value} value={value}>{money(value)}</option>)}
         </Select>
         <p className="v-note">Jika tanggal jatuh setelah akhir bulan, siklus dimulai pada hari terakhir bulan itu. Perubahan berlaku setelah siklus berjalan berakhir.</p>
         {fault && <Feedback tone="error">{fault}</Feedback>}
@@ -118,7 +119,7 @@ export function Planning({ state, write, busy, fault }: Props) {
             setShares(next);
             setAcknowledged(false);
           }}>
-            {[...new Set([shares[index], '0', '900000', '1400000', '3600000'])].map(value => <option key={value} value={value}>{money(value)}</option>)}
+            {[...new Set([shares[index], ...shareOptions])].map(value => <option key={value} value={value}>{money(value)}</option>)}
           </Select>
         ))}
         {draftTotals && <PlanTotals totals={draftTotals} />}

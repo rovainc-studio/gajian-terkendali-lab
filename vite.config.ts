@@ -25,7 +25,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
           } catch {
             return next();
           }
-          if (path === '/v050.html') {
+          if (path === '/v050.html' || path === '/v050-connected.html') {
             response.statusCode = 404;
             response.end('Pratinjau v0.5.0 tidak aktif.');
             return;

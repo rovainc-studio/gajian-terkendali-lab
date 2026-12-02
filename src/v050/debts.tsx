@@ -10,23 +10,12 @@ import { money } from '../native-preview/presentation';
 import { effective, exampleDisbursement, planningFacts } from './notebook';
 import type { Action, Workspace } from './notebook';
 import type { Write } from './planning';
+import { historicalDay, paymentOptions as options, profiles } from './connected/presets';
 import { dateText, Panel, PanelHead, ScreenHead } from './views';
 
 type Editor = 'register' | 'pay' | 'split' | 'disburse' | 'history' | 'link';
-const profiles = [
-  { name: 'Kamera contoh', principal: '1800000', firstDue: '2026-01-02', installments: 6, monthly: '320000' },
-  { name: 'Dana pendidikan contoh', principal: '3000000', firstDue: '2026-01-31', installments: 8, monthly: null },
-];
 const dueLabel = { covered: 'Terpenuhi', partial: 'Sebagian', late: 'Lewat jatuh tempo', planned: 'Terjadwal', unknown: 'Belum terkonfirmasi' };
 const metadata = { principal: 'Pokok', interest: 'Bunga', admin: 'Administrasi', penalty: 'Denda' } as const;
-const options: { debit: string; split: RepaymentSplit }[] = [
-  { debit: '325000', split: { principal: '300000', interest: '20000', admin: '5000', penalty: '0' } },
-  { debit: '580000', split: { principal: '500000', interest: '60000', admin: '20000', penalty: '0' } },
-  { debit: '150000', split: { principal: '120000', interest: '20000', admin: '5000', penalty: '5000' } },
-  { debit: '325000', split: { principal: '290000', interest: '25000', admin: '10000', penalty: '0' } },
-  { debit: '580000', split: { principal: '490000', interest: '65000', admin: '20000', penalty: '5000' } },
-  { debit: '150000', split: { principal: '115000', interest: '25000', admin: '5000', penalty: '5000' } },
-];
 
 export function Debts({ state, write, busy, fault }: { state: Workspace; write: Write; busy: boolean; fault: string }) {
   const [selected, setSelected] = useState('laptop');
@@ -56,7 +45,6 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
   const close = () => setEditor(undefined);
   const dateOptions = [...new Set([state.native.today, '2026-01-01', '2025-12-31'])]
     .filter(date => date >= state.native.baseline.date && (!item || date >= item.debt.openedOn));
-  const historicalDay = '2025-10-12';
   const loan = item ? exampleDisbursement(item.debt) : null;
   const pendingDebit = item?.effective.find(row => row.id === pending)?.debit;
 
@@ -82,7 +70,7 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
 
   return <>
     <ScreenHead title="Utang & cicilan" subtitle="Lihat sisa pokok, jadwal, dan pembayaran." actions={
-      <Button variant="primary" onClick={() => { setProfile(0); setEditor('register'); }}><Icon name="add-circle-bold-duotone" />Daftarkan utang</Button>} />
+      <Button variant="primary" disabled={busy} onClick={() => { setProfile(0); setEditor('register'); }}><Icon name="add-circle-bold-duotone" />Daftarkan utang</Button>} />
     <Panel className="v-debt-summary">
       <div><small>Cicilan bulanan diketahui</small><strong>{money(ratio.monthly)}</strong></div>
       <div><small>{basis.origin === 'estimate' ? 'Rasio dari estimasi gaji' : 'Rasio dari gaji tercatat'}</small><strong>{percent ? percent.slice(0, -1) + ',' + percent.slice(-1) + '%' : '—'}</strong>
@@ -105,7 +93,7 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
       </Panel>
       {item && <div className="v-stack">
         <Panel>
-          <PanelHead title={item.debt.name} action={<Button variant="primary" disabled={!accounts.length} onClick={() => {
+          <PanelHead title={item.debt.name} action={<Button variant="primary" disabled={busy || !accounts.length} onClick={() => {
             setAccount(accounts[0].id); setPayment(item.debt.id === 'laptop' ? 1 : 0); setUnknown(false); setDue(item.next?.due ?? ''); setPaymentDate(state.native.today);
             setEditor('pay');
           }}>Catat pembayaran</Button>} />
@@ -122,7 +110,7 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
               {item.debt.hidden ? 'Tampilkan utang' : 'Sembunyikan utang'}
             </Button>
             {!events.some(row => row.kind === 'disbursement' && row.debtId === item.debt.id) &&
-              <Button variant="quiet" disabled={!accounts.length} onClick={() => { setAccount(accounts[0].id); setEditor('disburse'); }}>Catat pencairan</Button>}
+              <Button variant="quiet" disabled={busy || !accounts.length} onClick={() => { setAccount(accounts[0].id); setEditor('disburse'); }}>Catat pencairan</Button>}
             <Button variant="quiet" disabled={busy} onClick={() => setDetails(value => value ? '' : item.debt.id)}>Opsi penghapusan</Button>
           </div>
           {details === item.debt.id && <div className="v-inline">
@@ -141,7 +129,7 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
           </li>)}</ul>
         </Panel>
         <Panel><PanelHead title="Bukti pembayaran" action={item.debt.openedOn <= historicalDay &&
-          historicalDay < state.native.baseline.date && <Button variant="quiet" onClick={() => {
+          historicalDay < state.native.baseline.date && <Button variant="quiet" disabled={busy} onClick={() => {
             setPayment(2); setUnknown(false); setEditor('history');
           }}>Tambah bukti lama</Button>} />
           {item.effective.length + item.prior.length === 0 && <p className="v-empty">Belum ada pembayaran.</p>}
@@ -152,8 +140,8 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
               {row.split && <small>{Object.entries(metadata).map(([key, label]) =>
                 label + ' ' + money(row.split![key as keyof RepaymentSplit])).join(' · ')}</small>}</span>
               <div className="v-actions">
-              <Button variant="quiet" onClick={() => { setPending(row.id); setDue(row.due ?? ''); setEditor('link'); }}>Atur tautan jadwal</Button>
-              {row.date >= state.native.baseline.date && <Button variant="quiet" onClick={() => {
+              <Button variant="quiet" disabled={busy} onClick={() => { setPending(row.id); setDue(row.due ?? ''); setEditor('link'); }}>Atur tautan jadwal</Button>
+              {row.date >= state.native.baseline.date && <Button variant="quiet" disabled={busy} onClick={() => {
                 setPending(row.id); setPayment(options.findIndex(choice => choice.debit === row.debit)); setEditor('split');
               }}>{row.split ? 'Koreksi pembagian' : 'Tinjau pembagian'}</Button>}</div>
               {state.native.audit.some(audit => audit.payload.kind === 'confirm_allocation' && audit.references.originalRecordId === row.id) &&
