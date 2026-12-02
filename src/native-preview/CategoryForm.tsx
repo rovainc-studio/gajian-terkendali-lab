@@ -37,7 +37,7 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
 
   function save(command: CategoryCommand, message: string) {
     if (import.meta.env.MODE === 'connected-alpha' && connected) {
-      const prepared = command.action === 'edit' || command.action === 'create'
+      const prepared = !(import.meta.env.DEV && connected.syntheticFreeInput) && (command.action === 'edit' || command.action === 'create')
         ? { ...command, style: { name: style.name, icon: style.icon, color: style.color, budgetGroup: '' as const } }
         : command;
       void connected.commit<unknown, PreviewIssue>(working => working.manageCategory(prepared), () => onSaved(message), setError);
@@ -60,7 +60,7 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
     {notice}
     <form className="entry-form" noValidate onSubmit={submit}>
       {fixed ? <p><CategoryBadge category={category} /> · {transactionTypes[category.kind]}</p>
-        : import.meta.env.MODE === 'connected-alpha' && connected ? <Select label="Nama kategori contoh" name="category-name"
+        : import.meta.env.MODE === 'connected-alpha' && connected && !(import.meta.env.DEV && connected.syntheticFreeInput) ? <Select label="Nama kategori contoh" name="category-name"
           value={categoryNames.some(name => name === style.name) ? style.name : ''} onChange={event => change('name', event.target.value)}>
           <option value="">Pilih nama contoh</option>
           {categoryNames.map(name => <option key={name}>{name}</option>)}
@@ -84,7 +84,7 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
           {Object.entries(categoryColors).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </Select>
       </div>}
-      {(import.meta.env.MODE === 'connected-alpha' && connected ? false : kind === 'expense') && <Select label="Kelompok anggaran" value={style.budgetGroup}
+      {(import.meta.env.MODE === 'connected-alpha' && connected && !(import.meta.env.DEV && connected.syntheticFreeInput) ? false : kind === 'expense') && <Select label="Kelompok anggaran" value={style.budgetGroup}
         onChange={event => change('budgetGroup', event.target.value as CategoryStyle['budgetGroup'])}>
         <option value="">Belum dipetakan</option>
         {Object.entries(budgetGroups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -92,7 +92,7 @@ export function CategoryForm({ controller, editor, notice, onClose, onSaved }: {
       {error && error.field !== 'categoryName' && <Feedback tone="validation">{issueMessage(error)}</Feedback>}
       <div className="modal-actions">
         <Button onClick={onClose}>Tutup</Button>
-        {(!fixed || (import.meta.env.MODE === 'connected-alpha' && connected ? false : kind === 'expense')) && <Button variant="primary" type="submit">Simpan kategori</Button>}
+        {(!fixed || (import.meta.env.MODE === 'connected-alpha' && connected && !(import.meta.env.DEV && connected.syntheticFreeInput) ? false : kind === 'expense')) && <Button variant="primary" type="submit">Simpan kategori</Button>}
       </div>
     </form>
     {category && canArchive(category) && <div className="entry-form">

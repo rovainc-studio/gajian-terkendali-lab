@@ -1,7 +1,7 @@
 # Gajian Terkendali 2.0 Lab
 Rovainc Studio | Lab v0.2.2 · Review perbaikan Catat
 
-Produk 1.x tetap live; 2.0 adalah jalur eksperimen terpisah. Target: sekali bayar, biaya langganan infrastruktur Rp0, data finansial milik pengguna, update terpusat. Tidak ada feature freeze baru.
+Produk 1.x tetap live; 2.0 adalah jalur eksperimen terpisah. Target: sekali bayar, biaya langganan infrastruktur Rp0, data finansial milik pengguna, update terpusat. Issue #41 membekukan penambahan wishlist selama persiapan Private Beta.
 
 Mulai dari [HANDOVER.md](HANDOVER.md), lalu [roadmap](docs/ROADMAP.md) dan [arsitektur](docs/ARCHITECTURE.md). PROGRESS.csv dapat diimpor ke Google Sheets.
 
@@ -14,3 +14,5 @@ Jalankan `npm ci` lalu `npm run dev` untuk membuka ruang demo. Diagnostik M1 ter
 Pratinjau sintetis GT2 v0.5.0 berjalan terpisah dengan `npm run dev:v050`. [Tampilan dan panduan review](docs/GT2_V050_REVIEW.md)
 
 Connected v0.5.0 memakai entry opt-in di origin M1 lokal. [Satu urutan uji Google Sheets dummy](docs/GT2_V050_CONNECTED_DUMMY.md)
+
+Mode harian sintetis tersedia melalui `npm run dev:v050` di `http://127.0.0.1:5179/v050.html?harian=1`. [Cakupan, bukti dan kriteria Private Beta](docs/GT2_PRIVATE_BETA_READINESS.md)

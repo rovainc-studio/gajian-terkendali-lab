@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { allocate, basisFor, budgetTotals, budgetNeedsReview, budgetPresets, cyclesThrough } from '../../engineering/m3_1-native/payday-plan';
 import type { BudgetPreset, BudgetShares } from '../../engineering/m3_1-native/payday-plan';
 import { Button, Dialog, Feedback, Icon, Select } from '../m2/ui';
+import { parseIdr } from '../../engineering/m3_1-native/money';
+import { CurrencyInput } from '../native-preview/CurrencyInput';
 import { allocationLabels as labels, budgetCoverage, remainingAllocations } from './daily-planning';
 import { money } from '../native-preview/presentation';
 import { planningFacts } from './notebook';
@@ -11,10 +13,11 @@ import { salaryOptions, shareOptions } from './connected/presets';
 import { cycleText, dateText, Panel, PanelHead, Progress, ScreenHead } from './views';
 
 export type Write = (action: Action) => Promise<boolean>;
-type Props = { state: Workspace; write: Write; busy: boolean; fault: string; daily?: ReactNode; calendar?: ReactNode };
+type Props = { state: Workspace; write: Write; busy: boolean; fault: string; daily?: ReactNode; calendar?: ReactNode; freeInput?: boolean };
 const sourceLabel = { salary: 'Gaji tercatat', estimate: 'Estimasi gaji', missing: 'Basis belum tersedia' };
 
-export function Planning({ state, write, busy, fault, daily, calendar }: Props) {
+export function Planning({ state, write, busy, fault, daily, calendar, freeInput = false }: Props) {
+  const editable = import.meta.env.DEV && freeInput;
   const [period, setPeriod] = useState('');
   const [editor, setEditor] = useState<'cycle' | 'budget'>();
   const [day, setDay] = useState('25');
@@ -28,7 +31,9 @@ export function Planning({ state, write, busy, fault, daily, calendar }: Props) 
   const { cycle, actual, plan } = period ? planningFacts(state, period) : current;
   const isCurrent = cycle.start === current.cycle.start;
   const proposal = basisFor(current.actual, state.estimate, extra);
-  const draftTotals = proposal.total ? budgetTotals(proposal.total,
+  const invalidShares = editable && preset === 'manual' && shares.some(value => !parseIdr(value, 'nonnegative').ok);
+  const invalidEstimate = editable && estimate !== '' && !parseIdr(estimate, 'positive').ok;
+  const draftTotals = proposal.total && !invalidShares ? budgetTotals(proposal.total,
     preset === 'manual' ? shares : allocate(proposal.total, preset)) : undefined;
   const savedTotals = plan?.basis.total ? budgetTotals(plan.basis.total, plan.shares) : undefined;
   const needsReview = isCurrent && plan && budgetNeedsReview(plan, basisFor(actual, state.estimate, plan.includeExtra));
@@ -60,6 +65,7 @@ export function Planning({ state, write, busy, fault, daily, calendar }: Props) 
       <PanelHead title="Anggaran siklus" action={isCurrent && <Button variant="primary" disabled={busy} onClick={() => {
         setExtra(plan?.includeExtra ?? false); setPreset(plan?.preset ?? '60/25/15');
         if (plan) setShares(plan.shares);
+        else if (editable) setShares(['0', '0', '0']);
         setAcknowledged(false);
         setEditor('budget');
       }}>{plan ? 'Ubah rencana' : 'Susun rencana'}</Button>} />
@@ -98,20 +104,22 @@ export function Planning({ state, write, busy, fault, daily, calendar }: Props) 
       </dl>
     </Panel>
     {editor === 'cycle' && <Dialog drawer title="Atur siklus gajian" onClose={() => setEditor(undefined)} busy={busy}>
-      <form className="entry-form" onSubmit={event => { event.preventDefault(); void save({ kind: 'cycle', day: Number(day), estimate: estimate || null }); }}>
+      <form className="entry-form" onSubmit={event => { event.preventDefault(); if (invalidEstimate) return; void save({ kind: 'cycle', day: Number(day), estimate: estimate || null }); }}>
         <Select label="Hari gajian" value={day} onChange={event => setDay(event.target.value)}>
           {Array.from({ length: 31 }, (_, i) => <option key={i}>{i + 1}</option>)}
         </Select>
-        <Select label="Estimasi gaji contoh" value={estimate} onChange={event => setEstimate(event.target.value)}>
-          <option value="">Tanpa estimasi</option>{salaryOptions.map(value => <option key={value} value={value}>{money(value)}</option>)}
-        </Select>
+        {editable ? <CurrencyInput label="Estimasi gaji (Rp, opsional)" value={estimate} onValueChange={setEstimate}
+          error={invalidEstimate ? 'Masukkan rupiah bulat lebih dari Rp0 atau kosongkan.' : undefined} />
+          : <Select label="Estimasi gaji contoh" value={estimate} onChange={event => setEstimate(event.target.value)}>
+            <option value="">Tanpa estimasi</option>{salaryOptions.map(value => <option key={value} value={value}>{money(value)}</option>)}
+          </Select>}
         <p className="v-note">Jika tanggal jatuh setelah akhir bulan, siklus dimulai pada hari terakhir bulan itu. Perubahan berlaku setelah siklus berjalan berakhir.</p>
         {fault && <Feedback tone="error">{fault}</Feedback>}
-        <Button variant="primary" type="submit" disabled={busy}>Simpan pengaturan</Button>
+        <Button variant="primary" type="submit" disabled={busy || invalidEstimate}>Simpan pengaturan</Button>
       </form>
     </Dialog>}
     {editor === 'budget' && <Dialog drawer title="Rencana anggaran" onClose={() => setEditor(undefined)} busy={busy}>
-      <form className="entry-form" onSubmit={event => { event.preventDefault(); if (draftTotals?.deficit && !acknowledged) return;
+      <form className="entry-form" onSubmit={event => { event.preventDefault(); if (invalidShares || draftTotals?.deficit && !acknowledged) return;
         void save({ kind: 'budget', preset, includeExtra: extra, ...(preset === 'manual' ? { shares } : {}),
           ...(draftTotals?.deficit && acknowledged ? { overageAcknowledged: true } : {}) }); }}>
         <div className="v-inline"><Icon name="info-circle-bold-duotone" />
@@ -119,18 +127,21 @@ export function Planning({ state, write, busy, fault, daily, calendar }: Props) 
         </div>
         <label className="v-check"><input type="checkbox" checked={extra} onChange={event => { setExtra(event.target.checked); setAcknowledged(false); }} /> Sertakan pemasukan tambahan</label>
         <Select label="Pembagian" value={preset} onChange={event => { setPreset(event.target.value as typeof preset); setAcknowledged(false); }}>
-          {Object.keys(budgetPresets).map(value => <option key={value}>{value}</option>)}<option value="manual">Manual (contoh)</option>
+          {Object.keys(budgetPresets).map(value => <option key={value}>{value}</option>)}<option value="manual">{editable ? 'Manual' : 'Manual (contoh)'}</option>
         </Select>
-        {preset === 'manual' && labels.map((label, index) => (
-          <Select key={label} label={'Pilihan ' + label} value={shares[index]} onChange={event => {
+        {preset === 'manual' && labels.map((label, index) => {
+          function change(value: string) {
             const next: [string, string, string] = [...shares];
-            next[index] = event.target.value;
+            next[index] = value;
             setShares(next);
             setAcknowledged(false);
-          }}>
-            {[...new Set([shares[index], ...shareOptions])].map(value => <option key={value} value={value}>{money(value)}</option>)}
-          </Select>
-        ))}
+          }
+          return editable ? <CurrencyInput key={label} label={label + ' (Rp)'} value={shares[index]} onValueChange={change}
+            error={!parseIdr(shares[index], 'nonnegative').ok ? 'Masukkan rupiah bulat minimal Rp0.' : undefined} />
+            : <Select key={label} label={'Pilihan ' + label} value={shares[index]} onChange={event => change(event.target.value)}>
+              {[...new Set([shares[index], ...shareOptions])].map(value => <option key={value} value={value}>{money(value)}</option>)}
+            </Select>;
+        })}
         {draftTotals && <PlanTotals totals={draftTotals} />}
         {draftTotals?.deficit && <>
           <Feedback tone="validation">Alokasi melebihi basis. Konfirmasi ini berlaku untuk rencana contoh dan tidak mengubah kas.</Feedback>
@@ -138,7 +149,7 @@ export function Planning({ state, write, busy, fault, daily, calendar }: Props) 
             onChange={event => setAcknowledged(event.target.checked)} /> Saya memahami defisit rencana ini</label>
         </>}
         {fault && <Feedback tone="error">{fault}</Feedback>}
-        <Button variant="primary" type="submit" disabled={busy || !proposal.total || Boolean(draftTotals?.deficit && !acknowledged)}>Konfirmasi rencana</Button>
+        <Button variant="primary" type="submit" disabled={busy || invalidShares || !proposal.total || Boolean(draftTotals?.deficit && !acknowledged)}>Konfirmasi rencana</Button>
       </form>
     </Dialog>}
   </>;

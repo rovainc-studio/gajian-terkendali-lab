@@ -63,7 +63,7 @@ export function AccountForm({ controller, editor, notice, onClose, onSaved }: {
         ? `Rekening baru bisa dibuka mulai ${earliest.value} (Asia/Jakarta), setelah tanggal saldo awal.`
         : 'Tanggal pembukaan setelah saldo awal berada di luar rentang kalender.'}</Feedback>}
     <form className="entry-form" noValidate onSubmit={save}>
-      {import.meta.env.MODE === 'connected-alpha' && connected ? <Select label="Nama rekening contoh" name="account-label"
+      {import.meta.env.MODE === 'connected-alpha' && connected && !(import.meta.env.DEV && connected.syntheticFreeInput) ? <Select label="Nama rekening contoh" name="account-label"
         value={accountNames[account?.type ?? type].includes(label) ? label : ''}
         onChange={event => { setLabel(event.target.value); setError(undefined); }}>
         <option value="">Pilih nama contoh</option>
@@ -72,7 +72,7 @@ export function AccountForm({ controller, editor, notice, onClose, onSaved }: {
         error={error?.field === 'label' ? issueMessage(error) : undefined}
         onChange={event => { setLabel(event.target.value); setError(undefined); }} />}
       {!account && <Select label="Jenis rekening" value={type} disabled={!canOpen}
-        onChange={import.meta.env.MODE === 'connected-alpha' && connected ? event => {
+        onChange={import.meta.env.MODE === 'connected-alpha' && connected && !(import.meta.env.DEV && connected.syntheticFreeInput) ? event => {
           setType(event.target.value as AccountType);
           setLabel('');
         } : event => setType(event.target.value as AccountType)}>
