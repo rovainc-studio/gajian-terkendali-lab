@@ -174,3 +174,7 @@ PR #43 di-merge pada `9abaa9c` dan menjadi basis batch lanjutan Issue #41. Korek
 ## GT2 — Feature freeze dan kesiapan Private Beta
 
 PR #44 di-merge pada `3d4c2c6` dan menjadi basis tahap kesiapan Issue #41. Mode loopback harian memakai tanggal Asia/Jakarta, input bebas terverifikasi, setup rekening dan gajian serta pemeriksaan cadangan dengan bukti head di tab. Fixture deterministik dan Connected dummy tetap tersedia. Batas layout 3 memblokir pemakaian rutin dan pengukuran layout 2 menunjukkan kebutuhan baca terbatas. Keputusan berikutnya mencakup layout beta bersegmen, pemulihan lintas perangkat, dan kontrak utang yang masih terbuka. Bukti hosted dan gate rilis sebelumnya tetap berlaku. Rollback dengan menutup draft atau PR revert. [Keputusan, kriteria rilis, screenshot dan hasil otomatis](docs/GT2_PRIVATE_BETA_READINESS.md)
+
+## GT2 — Layout 4 penyimpanan sintetis bersegmen
+
+PR #45 di-merge pada `c5aa6aa`. Batch Layout 4 memakai mock Node owner-only, jurnal append-only, guard atomik per versi, snapshot terverifikasi, cache indeks terautentikasi dan pemulihan dengan bukti independen. Benchmark melakukan 10.000 commit berurutan dan restore, keduanya dengan rekonsiliasi Rp0. Pemetaan alamat sparse ke workbook fisik, witness komersial, pairing lintas perangkat dan gate hosted/migrasi tetap terbuka. Layout lama tidak ikut dirutekan ke implementasi ini. [Desain, hasil dan gate Layout 4](docs/GT2_LAYOUT4_REVIEW.md)
