@@ -1,0 +1,83 @@
+name: GT2 Layout 4 private review
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify artifacts or publish the approved private preview
+        type: choice
+        options: [verify, publish]
+        default: verify
+      reviewed_sha:
+        description: Exact current main merge SHA
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gt2-layout4-private
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha && vars.GT2_PRIVATE_CI_INCLUDED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --no-audit --no-fund
+      - run: npm test -- --maxWorkers=2
+      - run: npm run build:layout4-review
+      - run: python3 -B ops/layout4-delivery/test_release.py
+      - name: Prepare audited artifacts
+        run: |
+          mkdir "$RUNNER_TEMP/gt2"
+          cp -R dist-layout4-private "$RUNNER_TEMP/gt2/candidate"
+          python3 -B ops/layout4-delivery/release.py prepare "$RUNNER_TEMP/gt2/candidate" "$RUNNER_TEMP/gt2/withdrawal"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gt2-layout4-private-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    if: inputs.mode == 'publish'
+    needs: verify
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --prefix ops/layout4-delivery --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gt2-layout4-private-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2
+      - name: Verify gate, publish and verify protected preview
+        env:
+          GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          GT2_PRIVATE_RELEASE: ${{ vars.GT2_PRIVATE_RELEASE }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.GT2_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.GT2_PAGES_EDIT_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: python3 -B ops/layout4-delivery/release.py publish "$RUNNER_TEMP/gt2/candidate" "$RUNNER_TEMP/gt2/withdrawal"
