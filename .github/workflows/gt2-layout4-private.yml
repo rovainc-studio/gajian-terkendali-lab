@@ -6,14 +6,14 @@ on:
       mode:
         description: Verify artifacts, probe Cloudflare without writes, or publish
         type: choice
-        options: [verify, preflight, publish]
+        options: [verify, preflight, bootstrap, publish-bootstrap, publish]
         default: verify
       reviewed_sha:
         description: Exact current main merge SHA
         type: string
         required: true
       release_evidence:
-        description: Issue 41 comment ID with exact private release evidence for publish mode
+        description: Issue 41 comment ID with exact gate evidence for a write mode
         type: string
         required: false
 
@@ -77,12 +77,14 @@ jobs:
         run: python3 -B ops/layout4-delivery/release.py preflight "$RUNNER_TEMP/gt2/candidate" "$RUNNER_TEMP/gt2/withdrawal"
 
   publish:
-    if: inputs.mode == 'publish'
+    name: ${{ inputs.mode == 'bootstrap' && 'Bootstrap GT2 once' || inputs.mode == 'publish-bootstrap' && 'Publish bootstrapped GT2 once' || 'publish' }}
+    if: inputs.mode == 'publish' || inputs.mode == 'bootstrap' || inputs.mode == 'publish-bootstrap'
     needs: verify
     permissions:
       contents: read
       pull-requests: read
       issues: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -100,6 +102,7 @@ jobs:
           path: ${{ runner.temp }}/gt2
       - name: Verify gate, publish and verify protected preview
         env:
+          GT2_DELIVERY_MODE: ${{ inputs.mode }}
           GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           GT2_RELEASE_EVIDENCE: ${{ inputs.release_evidence }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -107,4 +110,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
-        run: python3 -B ops/layout4-delivery/release.py publish "$RUNNER_TEMP/gt2/candidate" "$RUNNER_TEMP/gt2/withdrawal"
+        run: |
+          candidate="$RUNNER_TEMP/gt2/candidate"
+          if [[ "$GT2_DELIVERY_MODE" == bootstrap ]]; then
+            candidate="$GITHUB_WORKSPACE/ops/layout4-delivery/canary"
+          fi
+          python3 -B ops/layout4-delivery/release.py "$GT2_DELIVERY_MODE" "$candidate" "$RUNNER_TEMP/gt2/withdrawal"
