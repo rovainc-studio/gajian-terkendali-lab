@@ -1,5 +1,6 @@
 import json
 import os
+from io import BytesIO
 from pathlib import Path
 import shutil
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import release
 
@@ -65,18 +67,51 @@ class ReleaseGateTest(unittest.TestCase):
             release.access_required(release.ALIAS, "/", team)
 
     def test_preflight_uses_confirmed_secrets_only_for_a_read(self):
-        env = self.env | {"CLOUDFLARE_ACCOUNT_ID": "a" * 32, "CLOUDFLARE_API_TOKEN": "test-only"}
+        env = self.env | {"CLOUDFLARE_ACCOUNT_ID": "a" * 32, "CLOUDFLARE_API_TOKEN": "test-only",
+                          "CF_ACCESS_CLIENT_ID": "test-id", "CF_ACCESS_CLIENT_SECRET": "test-only"}
         project = {"name": release.PROJECT, "subdomain": release.HOST, "production_branch": "main",
                    "canonical_deployment": {"environment": "production", "id": self.gate["stableDeployment"]}}
-        with (patch.dict(os.environ, env, clear=True), patch.object(release, 'cloudflare', return_value=project) as cloud,
-              patch.object(release, 'manifest', return_value={"assets/index-a.js": "hash"}),
-              patch.object(release, 'access_team', side_effect=[release.GateError('Apex gagal')] + [self.gate["accessTeam"]] * 5) as probe,
-              patch.object(release.subprocess, 'run') as execute):
-            with self.assertRaisesRegex(release.GateError, 'seluruh rute'):
-                release.preflight(Path('/tmp/candidate'), Path('/tmp/withdrawal'))
-            cloud.assert_called_once_with("a" * 32, "test-only")
-            probe.assert_any_call(release.ALIAS, '/assets/index-a.js')
-            execute.assert_not_called()
+        rollback = project["canonical_deployment"] | {"latest_stage": {"status": "success"}}
+        immutable = self.gate["protectedPreview"]
+        previews = [{"environment": "preview", "latest_stage": {"status": "success"}, "url": "https://unapproved.example/"},
+                    {"environment": "preview", "latest_stage": {"status": "success"}, "url": f"https://{immutable}/"}]
+        creds = {"CF-Access-Client-Id": "test-id", "CF-Access-Client-Secret": "test-only"}
+        for fail in (False, True):
+            with (self.subTest(fail=fail), patch.dict(os.environ, env, clear=True),
+                  patch.object(release, 'cloudflare', side_effect=[project, rollback, previews]) as cloud,
+                  patch.object(release, 'manifest', return_value={"assets/index-a.js": "hash"}),
+                  patch.object(release, 'access_team', return_value=release.ACCESS_TEAM if not fail else self.gate["accessTeam"]) as probe,
+                  patch.object(release, 'access_read', return_value=({}, b'<script src="/assets/index-a.js"></script>')) as read,
+                  patch.object(release.subprocess, 'run') as execute):
+                if fail:
+                    with self.assertRaisesRegex(release.GateError, 'seluruh rute'):
+                        release.preflight(Path('/tmp/candidate'), Path('/tmp/withdrawal'))
+                else:
+                    release.preflight(Path('/tmp/candidate'), Path('/tmp/withdrawal'))
+                self.assertEqual(cloud.call_count, 3)
+                probe.assert_any_call(release.ALIAS, '/assets/index-a.js')
+                read.assert_any_call(release.HOST, '/', creds)
+                read.assert_any_call(immutable, '/assets/index-a.js', creds)
+                self.assertEqual(read.call_count, 4)
+                execute.assert_not_called()
+
+    def test_service_transport_has_descriptive_agent_and_never_follows_redirect(self):
+        headers = {"CF-Access-Client-Id": "test-id", "CF-Access-Client-Secret": "test-only"}
+        location = "https://unapproved.example/"
+        with patch.object(release, "build_opener") as opener:
+            open_request = opener.return_value.open
+            open_request.side_effect = HTTPError(f"https://{release.ALIAS}/", 302, "redirect", {"Location": location}, BytesIO())
+            with self.assertRaisesRegex(release.GateError, "HTTP 302"):
+                release.access_read(release.ALIAS, "/", headers)
+            open_request.assert_called_once()
+            request = open_request.call_args.args[0]
+            self.assertEqual(request.header_items(), [("Cf-access-client-id", "test-id"),
+                             ("Cf-access-client-secret", "test-only"), ("User-agent", release.USER_AGENT)])
+            self.assertEqual(request.get_method(), "GET")
+            self.assertIsNone(opener.call_args.args[0].redirect_request(request, None, 302, "redirect", {}, location))
+            with self.assertRaisesRegex(release.GateError, "di luar cakupan"):
+                release.access_read("unapproved.example", "/", headers)
+            open_request.assert_called_once()
 
     def test_artifact_allowlist_and_deterministic_hashes(self):
         source = release.ROOT / "../../dist-layout4-private"

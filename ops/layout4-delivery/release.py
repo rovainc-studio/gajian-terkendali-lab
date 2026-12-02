@@ -18,6 +18,8 @@ PROJECT = "gt2-native-alpha"
 BRANCH = "layout4-private"
 HOST = f"{PROJECT}.pages.dev"
 ALIAS = f"{BRANCH}.{HOST}"
+ACCESS_TEAM = "gt2-native-alpha-pages.cloudflareaccess.com"
+USER_AGENT = "GT2 Layout 4 CI/1.0 (GitHub Actions; Cloudflare Pages verification)"
 REPO = "rovainc-studio/gajian-terkendali-lab"
 REVIEW = "GT2 Layout 4 private review"
 WITHDRAW = "GT2 Layout 4 withdrawal"
@@ -48,7 +50,7 @@ class NoRedirects(HTTPRedirectHandler):
 
 
 def request(url, headers=None, method="GET"):
-    req = Request(url, headers=headers or {}, method=method)
+    req = Request(url, headers={**(headers or {}), "User-Agent": USER_AGENT}, method=method)
     try:
         response = build_opener(NoRedirects()).open(req, timeout=20)
     except HTTPError as error:
@@ -97,8 +99,20 @@ def owns_alias(item):
     return any(alias in (ALIAS, "https://" + ALIAS) for alias in item.get("aliases") or [])
 
 
+def access_request(host, path, headers=None):
+    require(host in (HOST, ALIAS) or preview_host(host), "Host di luar cakupan Access GT2.")
+    require(path.startswith("/"), "Rute verifikasi Access tidak sah.")
+    return request(f"https://{host}{path}", headers)
+
+
+def access_credentials():
+    client_id, secret = os.environ.get("CF_ACCESS_CLIENT_ID"), os.environ.get("CF_ACCESS_CLIENT_SECRET")
+    require(client_id and secret, "Kredensial Access yang sudah diotorisasi diperlukan.")
+    return {"CF-Access-Client-Id": client_id, "CF-Access-Client-Secret": secret}
+
+
 def access_team(host, path):
-    status, headers, _ = request(f"https://{host}{path}")
+    status, headers, _ = access_request(host, path)
     location = urlsplit(headers.get("Location", ""))
     require(status in (302, 303) and location.scheme == "https" and matches(r"[a-z0-9-]+\.cloudflareaccess\.com", location.netloc) and
             location.path.startswith("/cdn-cgi/access/login/"), f"Access belum terverifikasi pada {host}{path} (HTTP {status}).")
@@ -106,7 +120,13 @@ def access_team(host, path):
 
 
 def access_required(host, path, team):
-    require(access_team(host, path) == team, "Origin memakai team Access yang berbeda.")
+    require(access_team(host, path) == team, f"Team Access berbeda pada {host}{path}.")
+
+
+def access_read(host, path, headers):
+    status, response_headers, data = access_request(host, path, headers)
+    require(status == 200, f"Readback Service Auth belum terverifikasi pada {host}{path} (HTTP {status}).")
+    return response_headers, data
 
 
 def verify_host(host, team, access, entries):
@@ -115,13 +135,13 @@ def verify_host(host, team, access, entries):
             continue
         path = {"index.html": "/", "404.html": "/rute-verifikasi-gt2-tidak-ada"}.get(name, "/" + name)
         access_required(host, path, team)
-        status, headers, data = request(f"https://{host}{path}", access)
+        status, headers, data = access_request(host, path, access)
         require(status == (404 if name == "404.html" else 200) and hash_bytes(data) == expected,
                 "Artefak live berbeda dari hash review.")
         require(all(headers.get(key) == value for key, value in CSP.items()), "Header artefak live tidak sesuai.")
     access_required(host, "/index.html", team)
     access_required(host, "/_headers", team)
-    status, _, data = request(f"https://{host}/_headers", access)
+    status, _, data = access_request(host, "/_headers", access)
     require(status == 404 and hash_bytes(data) == entries["404.html"], "File _headers dapat diakses langsung.")
 
 
@@ -211,27 +231,66 @@ def stable_deployment(project):
 def preflight(candidate, _unused):
     dispatch_commit()
     account, token = pages_credentials()
+    access = access_credentials()
     stable = stable_deployment(cloudflare(account, token))
     print(f"Cloudflare Pages terautentikasi untuk target Direct Upload. Deployment stabil {stable}.")
+    rollback = cloudflare(account, token, f"/deployments/{stable}")
+    require(rollback.get("id") == stable and rollback.get("environment") == "production" and
+            (rollback.get("latest_stage") or {}).get("status") == "success", "Deployment produksi untuk rollback belum terverifikasi.")
+    print(f"Deployment produksi {stable} tersedia dan berstatus sukses sebagai acuan rollback.")
     entries = manifest(candidate)
-    failed = False
+    previews = cloudflare(account, token, "/deployments?" + urlencode({"env": "preview", "per_page": 25}))
+    immutable = None
+    for preview in previews:
+        location = urlsplit(preview.get("url") or "")
+        if (preview.get("environment") == "preview" and (preview.get("latest_stage") or {}).get("status") == "success" and
+                location.scheme == "https" and preview_host(location.netloc) and location.path in ("", "/")):
+            immutable = location.netloc
+            break
+    if immutable is None:
+        print("Preview sukses dengan host immutable belum ditemukan.")
     routes = [(HOST, "/"), (HOST, "/index.html"), (ALIAS, "/"), (ALIAS, "/index.html"), (ALIAS, "/_headers")]
     routes.extend((ALIAS, "/" + name) for name in entries if name.startswith(("assets/", "licenses/")))
-    team = None
-    for host, path in routes:
+    failed = immutable is None
+
+    def probe(host, path, operation):
+        nonlocal failed
         try:
-            observed = access_team(host, path)
-            require(team is None or team == observed, f"Team Access berbeda pada {host}{path}.")
-            team = observed
-            print(f"Access anonim ditolak pada {host}{path}.")
+            return operation(host, path)
         except GateError as error:
             failed = True
             print(error)
         except OSError:
             failed = True
             print(f"Akses jaringan belum terverifikasi pada {host}{path}.")
-    require(not failed, "Proteksi Access belum terverifikasi untuk seluruh rute.")
-    print("Kuota Cloudflare dan hash-host baru belum dibuktikan.")
+
+    def anonymous(host, path):
+        access_required(host, path, ACCESS_TEAM)
+        print(f"Access anonim ditolak pada {host}{path}.")
+
+    def authenticated(host, path):
+        _, data = access_read(host, path, access)
+        print(f"Readback Service Auth berhasil pada {host}{path}.")
+        return data
+
+    for host, path in routes:
+        probe(host, path, anonymous)
+    for host in (HOST, immutable) if immutable else (HOST,):
+        if host != HOST:
+            probe(host, "/", anonymous)
+        data = probe(host, "/", authenticated)
+        if data is None:
+            continue
+        assets = sorted(set(re.findall(rb'''(?:src|href)=["']/(''' + ASSET.encode() + rb''')["']''', data)))
+        if not assets:
+            failed = True
+            print(f"Aset langsung yang diizinkan tidak ditemukan pada {host}/.")
+        for asset in assets:
+            path = "/" + asset.decode("ascii")
+            probe(host, path, anonymous)
+            probe(host, path, authenticated)
+    require(not failed, "Proteksi Access atau readback belum terverifikasi untuk seluruh rute.")
+    print("Kuota Direct Upload akun dan host immutable kandidat baru masih memerlukan verifikasi rilis.")
 
 
 def deploy(candidate, withdrawal):
@@ -240,10 +299,9 @@ def deploy(candidate, withdrawal):
     require(manifest_digest(approved) == gate["candidate"] and manifest_digest(fallback) == gate["withdrawal"],
             "Hash kandidat atau rollback berbeda dari gate.")
     account, token = pages_credentials()
-    access_id, access_secret = os.environ.get("CF_ACCESS_CLIENT_ID"), os.environ.get("CF_ACCESS_CLIENT_SECRET")
+    access = access_credentials()
     git_token = os.environ.get("GITHUB_TOKEN")
-    require(access_id and access_secret and git_token, "Kredensial Access yang sudah diotorisasi diperlukan.")
-    access = {"CF-Access-Client-Id": access_id, "CF-Access-Client-Secret": access_secret}
+    require(git_token, "Kredensial GitHub diperlukan untuk verifikasi gate.")
     commit = gate["commit"]
     run = f"{os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}"
     review_message, withdraw_message = (f"{message} {run}" for message in (REVIEW, WITHDRAW))
@@ -270,7 +328,7 @@ def deploy(candidate, withdrawal):
     def protected(host, asset):
         for path in ("/", "/" + asset):
             access_required(host, path, gate["accessTeam"])
-            require(request(f"https://{host}{path}", access)[0] == 200, "Akses terautentikasi belum terverifikasi.")
+            access_read(host, path, access)
 
     def list_preview():
         previews = []
