@@ -49,20 +49,21 @@ class ReleaseGateTest(unittest.TestCase):
     def test_bootstrap_evidence_is_bound_to_issue_and_named_owner(self):
         trusted = {"id": 123, "user": {"login": release.BOOTSTRAP_OWNER}}
         with patch.object(release, "github", return_value=[trusted]) as github:
-            self.assertEqual(release.bootstrap_evidence("test-only", "123"), trusted)
+            self.assertEqual(release.bootstrap_comment("test-only", 41, "123"), trusted)
             github.assert_called_once_with("test-only", "/issues/41/comments?per_page=100")
         with patch.object(release, "github", return_value=[trusted | {"user": {"login": "someone-else"}}]):
             with self.assertRaisesRegex(release.GateError, "owner"):
-                release.bootstrap_evidence("test-only", "123")
+                release.bootstrap_comment("test-only", 41, "123")
 
     def test_only_proven_prewrite_rejection_is_exempt(self):
-        run = {"id": release.PREWRITE_REJECTION_RUN, "head_sha": release.PREWRITE_REJECTION_SHA}
-        job = {"id": 143603991463, "name": release.BOOTSTRAP_JOB, "conclusion": "failure"}
+        run_id, (head_sha, job_id) = next(iter(release.PREWRITE_REJECTIONS.items()))
+        run = {"id": run_id, "head_sha": head_sha}
+        job = {"id": job_id, "name": release.BOOTSTRAP_JOB, "conclusion": "failure"}
         with patch.dict(os.environ, self.env, clear=True):
             for head in (run["head_sha"], self.commit):
                 runs = {"total_count": 1, "workflow_runs": [run | {"head_sha": head}]}
                 with patch.object(release, "github", side_effect=[runs, {"total_count": 1, "jobs": [job]}]):
-                    if head == release.PREWRITE_REJECTION_SHA:
+                    if head == head_sha:
                         release.first_bootstrap_attempt("test-only", release.BOOTSTRAP_JOB)
                     else:
                         with self.assertRaisesRegex(release.GateError, "sebelumnya ditemukan"):
@@ -129,7 +130,7 @@ class ReleaseGateTest(unittest.TestCase):
             env = self.env | {"CLOUDFLARE_ACCOUNT_ID": "a" * 32, "CLOUDFLARE_API_TOKEN": "test-only",
                               "CF_ACCESS_CLIENT_ID": "test-id", "CF_ACCESS_CLIENT_SECRET": "test-only", "PATH": "/tmp"}
             with (patch.dict(os.environ, env, clear=True), patch.object(release, "load_gate", return_value=gate),
-                  patch.object(release, "github", side_effect=[{"object": {"sha": self.commit}}, pr, merge, review]),
+                  patch.object(release, "github", side_effect=[{"object": {"sha": self.commit}}, pr, merge, [review | {"id": 314, "user": {"login": release.BOOTSTRAP_OWNER}}]]),
                   patch.object(release, "first_bootstrap_attempt") as attempt, patch.object(release, "cloudflare", side_effect=pages),
                   patch.object(release, "access_required"), patch.object(release, "access_read"),
                   patch.object(release.subprocess, "run", side_effect=wrangler) as run,
@@ -348,7 +349,7 @@ class ReleaseGateTest(unittest.TestCase):
                       "conclusion": "failure" if outcome == "failed canary" else "success"}]}
                 reads = [None, None, release.GateError("hash salah"), None, None] if outcome == "bad hash" else None
                 with (patch.dict(os.environ, env, clear=True), patch.object(release, "load_gate", return_value=gate),
-                      patch.object(release, "github", side_effect=[{"object": {"sha": self.commit}}, pr, merge, review, run_info, ci]),
+                      patch.object(release, "github", side_effect=[{"object": {"sha": self.commit}}, pr, merge, [review | {"id": 314, "user": {"login": release.BOOTSTRAP_OWNER}}], run_info, ci]),
                       patch.object(release, "first_bootstrap_attempt"), patch.object(release, "cloudflare", side_effect=pages),
                       patch.object(release, "manifest", return_value={}), patch.object(release, "access_required"),
                       patch.object(release, "access_read"), patch.object(release.subprocess, "run", side_effect=wrangler),
