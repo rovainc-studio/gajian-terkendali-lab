@@ -70,11 +70,12 @@ class ReleaseGateTest(unittest.TestCase):
                    "canonical_deployment": {"environment": "production", "id": self.gate["stableDeployment"]}}
         with (patch.dict(os.environ, env, clear=True), patch.object(release, 'cloudflare', return_value=project) as cloud,
               patch.object(release, 'manifest', return_value={"assets/index-a.js": "hash"}),
-              patch.object(release, 'access_team', return_value=self.gate["accessTeam"]),
-              patch.object(release, 'access_required') as probe, patch.object(release.subprocess, 'run') as execute):
-            release.preflight(Path('/tmp/candidate'), Path('/tmp/withdrawal'))
+              patch.object(release, 'access_team', side_effect=[release.GateError('Apex gagal')] + [self.gate["accessTeam"]] * 5) as probe,
+              patch.object(release.subprocess, 'run') as execute):
+            with self.assertRaisesRegex(release.GateError, 'seluruh rute'):
+                release.preflight(Path('/tmp/candidate'), Path('/tmp/withdrawal'))
             cloud.assert_called_once_with("a" * 32, "test-only")
-            probe.assert_any_call(release.ALIAS, '/assets/index-a.js', self.gate["accessTeam"])
+            probe.assert_any_call(release.ALIAS, '/assets/index-a.js')
             execute.assert_not_called()
 
     def test_artifact_allowlist_and_deterministic_hashes(self):
