@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { allocate, basisFor, budgetTotals, budgetNeedsReview, budgetPresets, preceding } from '../../engineering/m3_1-native/payday-plan';
+import { allocate, basisFor, budgetTotals, budgetNeedsReview, budgetPresets, cyclesThrough } from '../../engineering/m3_1-native/payday-plan';
 import type { BudgetPreset, BudgetShares } from '../../engineering/m3_1-native/payday-plan';
 import { Button, Dialog, Feedback, Icon, Select } from '../m2/ui';
 import { money } from '../native-preview/presentation';
@@ -23,8 +23,7 @@ export function Planning({ state, write, busy, fault }: Props) {
   const [preset, setPreset] = useState<BudgetPreset | 'manual'>('60/25/15');
   const [shares, setShares] = useState<BudgetShares>(['3600000', '1400000', '900000']);
   const current = planningFacts(state);
-  const periods = [current.cycle];
-  for (let previous = preceding(periods[0], state.payday); previous; previous = preceding(previous, state.payday)) periods.push(previous);
+  const periods = cyclesThrough(state.native.today, state.payday);
   const { cycle, actual, plan } = period ? planningFacts(state, period) : current;
   const isCurrent = cycle.start === current.cycle.start;
   const proposal = basisFor(current.actual, state.estimate, extra);

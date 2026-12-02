@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { Button, Icon } from '../m2/ui';
 import { addCalendarDays } from '../../engineering/m3_1-native/business-date';
-import { debtPosition } from '../../engineering/m3_1-native/debt-plan';
+import { classifyFlows } from '../../engineering/m3_1-native/ledger-events';
+import { daysToPayday, openInstallments, remainingAllocations } from './daily-planning';
+import { daysBetween } from './report';
 import type { Cycle } from '../../engineering/m3_1-native/payday-plan';
 import type { PreviewController } from '../native-preview/controller';
 import { money } from '../native-preview/presentation';
@@ -34,8 +36,8 @@ export function PanelHead({ title, action }: { title: string; action?: ReactNode
 }
 export function Progress({ actual, target, title }: { actual: string; target: string; title: string }) {
   const limit = BigInt(target);
-  const fraction = limit > 0n ? BigInt(actual) * 100n / limit : 0n;
-  return <progress value={Number(fraction < 0n ? 0n : fraction > 100n ? 100n : fraction)} max={100} aria-label={title} />;
+  const fraction = limit > 0n ? BigInt(actual) * 10000n / limit : 0n;
+  return <progress value={Number(fraction < 0n ? 0n : fraction > 10000n ? 10000n : fraction) / 100} max={100} aria-label={title} />;
 }
 
 export function activity(state: Workspace, controller: PreviewController) {
@@ -50,25 +52,53 @@ export function activity(state: Workspace, controller: PreviewController) {
     reason: changedBy?.reason ?? replacementOf?.reason, reference: changedBy?.references.resultingRecordId ?? replacementOf?.references.originalRecordId,
     fee: event.kind === 'income' ? '' : event.fee ?? '',
   }));
-  const financing = effective(state.native).filter(event => event.status === 'posted' || event.status === 'imported').flatMap(event => {
-    if (event.kind === 'observed_repayment' || event.kind === 'disbursement') {
-      const debt = state.debts.find(debt => debt.id === event.debtId);
-      return [{ id: event.id, date: event.date, kind: event.kind === 'disbursement' ? 'disbursement' : 'payment',
-        active: true, title: debt?.name ?? 'Pembayaran utang', category: event.kind === 'disbursement' ? 'Pencairan utang' : 'Cicilan',
-        account: account(event.account), accounts: [event.account], categoryId: event.kind, amount: event.kind === 'disbursement' ? event.observedNet : event.observedDebit,
-        status: event.kind === 'observed_repayment' && !event.allocation ? 'Pembagian belum diketahui' : '', fee: '', reason: undefined, reference: undefined }];
-    }
-    return [];
+  const ordinaryIds = new Set(ordinary.map(row => row.id));
+  const other = effective(state.native).flatMap(event => {
+    if (event.date < state.native.baseline.date || event.date > state.native.today ||
+        (event.status !== 'posted' && event.status !== 'imported') || ordinaryIds.has(event.id) ||
+        event.kind === 'debt_registration' || event.kind === 'allocation') return [];
+    const debt = 'debtId' in event ? state.debts.find(row => row.id === event.debtId) : undefined;
+    const transfer = event.kind === 'transfer' || event.kind === 'combined_transfer';
+    const repayment = event.kind === 'observed_repayment' || event.kind === 'repayment';
+    const kind = event.kind === 'combined_transfer' ? 'transfer' : repayment ? 'payment' :
+      event.kind === 'financing_fee' ? 'fee' : event.kind;
+    const category = event.kind === 'disbursement' ? 'Pencairan utang' : repayment ? 'Cicilan' :
+      event.kind === 'adjustment' ? 'Penyesuaian saldo' : transfer ? 'Transfer internal' : 'Tanpa snapshot kategori';
+    const flow = classifyFlows(event);
+    const amount = event.kind === 'observed_repayment' ? event.observedDebit : event.kind === 'repayment' ?
+      String((flow.principalRepayment ?? 0n) + (flow.financingFees ?? 0n)) :
+      event.kind === 'adjustment' ? event.delta : event.kind === 'disbursement' ? event.observedNet :
+      event.kind === 'transfer' ? event.sent : event.kind === 'combined_transfer' ? event.storedPrincipal : event.amount;
+    const accounts = transfer ? [event.account, event.destination] : [event.account];
+    return [{ id: event.id, date: event.date, kind, active: true, title: debt?.name ?? category,
+      category, categoryId: event.kind, account: accounts.map(account).join(' → '), accounts, amount,
+      status: event.kind === 'observed_repayment' && !event.allocation ? 'Pembagian belum diketahui' : '',
+      fee: String(flow.transactionFees ?? 0n), reason: undefined, reference: undefined,
+      editable: false }];
   });
-  return [...ordinary, ...financing].sort((a, b) => b.date.localeCompare(a.date));
+  return [...ordinary.map(row => ({ ...row, editable: true })), ...other].sort((a, b) => b.date.localeCompare(a.date));
 }
 
-export function Feed({ rows, actions }: { rows: ReturnType<typeof activity>; actions?: (id: string, action: 'correct' | 'cancel') => void }) {
-  if (!rows.length) return <p className="v-empty">Tidak ada transaksi yang cocok.</p>;
+export function Feed({ rows, actions, grouped, empty }: {
+  rows: ReturnType<typeof activity>; actions?: (id: string, action: 'correct' | 'cancel') => void;
+  grouped?: boolean; empty?: string;
+}) {
+  if (!rows.length) return <p className="v-empty">{empty ?? 'Tidak ada transaksi yang cocok.'}</p>;
+  if (grouped) {
+    const groups = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const entries = groups.get(row.date) ?? [];
+      entries.push(row);
+      groups.set(row.date, entries);
+    }
+    return <div className="v-feed-groups">{[...groups].map(([date, entries]) => <section key={date}>
+      <h2>{dateText(date, true)}</h2><Feed rows={entries} actions={actions} />
+    </section>)}</div>;
+  }
   return <ul className="v-feed">{rows.map(row => {
     const positive = row.kind === 'income' || row.kind === 'disbursement';
     const transfer = row.kind === 'transfer';
-    const editable = row.kind === 'income' || row.kind === 'expense' || transfer;
+    const adjustment = row.kind === 'adjustment';
     return <li key={row.id} className={row.active ? '' : 'v-muted-row'}>
       <div className={'v-feed-icon ' + (positive ? 'income' : transfer ? 'transfer' : 'expense')}>
         <Icon name={positive ? 'arrow-down-bold-duotone' : transfer ? 'transfer-horizontal-bold-duotone' : 'arrow-up-bold-duotone'} />
@@ -78,30 +108,31 @@ export function Feed({ rows, actions }: { rows: ReturnType<typeof activity>; act
         {row.status && <span className="v-chip">{row.status}</span>}
         {row.reason && <details className="v-audit"><summary>Jejak perubahan</summary>
           <p>{row.reason}{row.reference && ' · ' + row.reference}</p></details>}
-        {actions && row.active && editable && <div className="v-feed-actions">
+        {actions && row.active && row.editable && <div className="v-feed-actions">
           <button type="button" onClick={() => actions(row.id, 'correct')}>Koreksi</button>
           <button type="button" onClick={() => actions(row.id, 'cancel')}>Batalkan</button>
         </div>}
       </div>
       <div className={'v-feed-amount' + (positive ? ' v-positive' : '')}>
-        <strong>{positive ? '+' : transfer ? '' : '−'}{money(row.amount)}</strong>
+        <strong>{positive ? '+' : transfer || adjustment ? '' : '−'}{money(row.amount, adjustment)}</strong>
         <small>{dateText(row.date)}{BigInt(row.fee || '0') > 0n && ' · biaya ' + money(row.fee)}</small>
       </div>
     </li>;
   })}</ul>;
 }
 
-export function Overview({ state, controller, onEntry, select, blocked }: {
+export function Overview({ state, controller, onEntry, select, blocked, recent, activityRows }: {
   state: Workspace; controller: PreviewController; onEntry: () => void; select: (screen: string) => void; blocked?: boolean;
+  recent?: { label: string; open: () => void }; activityRows: ReturnType<typeof activity>;
 }) {
   const { cycle, actual, plan } = planningFacts(state);
   const ledger = controller.projection;
   const balance = ledger.ok && ledger.value.cashStatus === 'confirmed' ? ledger.value.balances : null;
-  const debts = state.debts.map(debt => debtPosition(debt, effective(state.native), state.prior, state.links, state.native.today));
-  const upcoming = debts.filter(item => !item.debt.hidden && !item.debt.removed && item.remaining !== '0' && item.next)
-    .sort((a, b) => a.next!.due.localeCompare(b.next!.due))[0];
-  const periodDays = Math.round((Date.parse(cycle.end) - Date.parse(cycle.start)) / 86_400_000);
-  const passedDays = Math.round((Date.parse(state.native.today) - Date.parse(cycle.start)) / 86_400_000) + 1;
+  const upcoming = openInstallments(state, effective(state.native)).filter(row => !row.debt.hidden).slice(0, 2);
+  const remaining = remainingAllocations({ actual, plan });
+  const periodDays = daysBetween(cycle.start, cycle.end);
+  const passedDays = daysBetween(cycle.start, state.native.today) + 1;
+  const daysLeft = daysToPayday(state.native.today, cycle.end);
 
   return <>
     <ScreenHead title="Ringkasan" subtitle={dateText(state.native.today, true)} actions={
@@ -121,7 +152,7 @@ export function Overview({ state, controller, onEntry, select, blocked }: {
           <div><h2>Siklus gajian</h2><p>{cycleText(cycle)}</p></div>
         </div>
         <div className="v-cycle-progress"><progress max={periodDays} value={passedDays} aria-label="Hari berjalan pada siklus" />
-          <small>Hari {passedDays} dari {periodDays} · gajian berikutnya {dateText(cycle.end)}</small></div>
+          <small>Hari {passedDays} dari {periodDays} · {daysLeft} hari lagi ke {dateText(cycle.end)}</small></div>
         <Button onClick={() => select('rencana')} variant="quiet">Lihat rencana <span aria-hidden="true">→</span></Button>
       </Panel>
     </div>
@@ -134,19 +165,30 @@ export function Overview({ state, controller, onEntry, select, blocked }: {
         <strong>{actual ? money(actual.savings, true) : '—'}</strong></div></div>
     </section>
     <div className="v-grid v-overview-bottom">
-      <Panel><PanelHead title="Transaksi terbaru" action={<Button variant="quiet" onClick={() => select('riwayat')}>Lihat semua</Button>} />
-        <Feed rows={activity(state, controller).filter(item => item.active).slice(0, 5)} /></Panel>
-      <div className="v-stack">
-        <Panel className="v-mini"><PanelHead title="Rencana siklus" />
-          <strong>{plan ? money(plan.basis.total ?? '0') : 'Belum disusun'}</strong>
-          <p>{plan ? 'Basis tersimpan · ' + plan.preset : 'Alokasikan pemasukan ke kebutuhan, keinginan dan tabungan.'}</p>
-          <Button variant="quiet" onClick={() => select('rencana')}>Buka anggaran <span aria-hidden="true">→</span></Button></Panel>
-        <Panel className="v-mini"><PanelHead title="Cicilan terdekat" />
-          <strong>{upcoming ? upcoming.debt.name : 'Belum ada jadwal'}</strong>
-          <p>{upcoming && upcoming.next ? dateText(upcoming.next.due, true) +
-            (upcoming.debt.monthly ? ' · ' + money(upcoming.debt.monthly) : ' · Nominal belum diketahui') : 'Lihat Utang untuk rincian.'}</p>
-          <Button variant="quiet" onClick={() => select('utang')}>Lihat jadwal <span aria-hidden="true">→</span></Button></Panel>
-      </div>
+      <Panel className="v-overview-budget">
+        <PanelHead title="Sisa alokasi siklus" action={<Button variant="quiet" onClick={() => select('rencana')}>Buka anggaran</Button>} />
+        {remaining ? <ul className="v-breakdown">{remaining.map(row => <li key={row.label}>
+          <div><span>{row.label}</span><strong className={row.remaining < 0n ? 'v-shortfall' : undefined}>{money(String(row.remaining))}</strong></div>
+          <Progress actual={String(row.used)} target={String(row.target)} title={'Realisasi ' + row.label} />
+          <small>{money(String(row.used))} dipakai dari {money(String(row.target))}</small>
+        </li>)}</ul> : <p className="v-empty">{plan ? 'Sisa alokasi menunggu cakupan ledger.' : 'Belum ada anggaran untuk siklus ini.'}</p>}
+        {remaining && actual && (BigInt(actual.unmapped) > 0n || BigInt(actual.unknown) > 0n) &&
+          <p className="v-note">Sisa alokasi berdasarkan biaya terpetakan. Periksa biaya lain di Laporan.</p>}
+      </Panel>
+      <Panel className="v-overview-due">
+        <PanelHead title="Cicilan terdekat" action={<Button variant="quiet" onClick={() => select('utang')}>Lihat jadwal</Button>} />
+        {upcoming.length ? <ul className="v-simple-list">{upcoming.map(row => <li key={row.debt.id + row.due}>
+          <div><strong>{row.debt.name}</strong><small>{dateText(row.due, true)}{row.due < state.native.today && ' · lewat jatuh tempo'}</small></div>
+          <strong>{row.remaining === null ? 'Belum pasti' : money(String(row.remaining))}</strong>
+        </li>)}</ul> : <p className="v-empty">Belum ada jadwal pada daftar utang terlihat.</p>}
+        <Button variant="quiet" onClick={() => select('laporan')}>Lihat laporan arus kas <span aria-hidden="true">→</span></Button>
+      </Panel>
     </div>
+    <Panel><PanelHead title="Transaksi terbaru" action={<div className="v-actions">
+      {recent && <Button variant="quiet" onClick={recent.open} disabled={blocked}>Catat · {recent.label}</Button>}
+      <Button variant="quiet" onClick={() => select('riwayat')}>Lihat semua</Button>
+    </div>} />
+      <Feed rows={activityRows.filter(item => item.active).slice(0, 5)} empty="Belum ada transaksi tercatat." />
+    </Panel>
   </>;
 }

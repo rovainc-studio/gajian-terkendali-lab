@@ -51,6 +51,16 @@ export function preceding(cycle: Cycle, rules: readonly PaydayRule[]) {
   return before.ok && rules.some(rule => rule.from <= before.value) ? cycleAt(before.value, rules) : undefined;
 }
 
+export function cyclesThrough(date: string, rules: readonly PaydayRule[]) {
+  if (!rules.some(rule => rule.from <= date)) return [];
+  const current = cycleAt(date, rules);
+  const cycles = [current];
+  for (let previous = preceding(current, rules); previous; previous = preceding(previous, rules)) {
+    cycles.push(previous);
+  }
+  return cycles;
+}
+
 export type PlanningTransaction = {
   incomeCategory?: string;
   expenseGroup?: 'needs' | 'wants' | 'debt' | '';

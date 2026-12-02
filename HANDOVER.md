@@ -1,4 +1,4 @@
-# Handover — 1 Desember 2026
+# Handover — 2 Desember 2026
 
 ## Keputusan pemilik
 
@@ -154,3 +154,11 @@ PR #38 merged pada `b5ee0bf`. Pemilik menyetujui aturan K06–K07 yang ditinjau 
 ## GT2 v0.5.0 — Kandidat protected HTTPS
 
 ZIP reproducible untuk origin apex proyek `gt2-native-alpha` yang ada. Tiga build lama identik terhadap `ddda0f6`; layout 2 dan bukti lokal dilindungi oleh pemisahan marker serta origin. Paket dan uji simulasi selesai. Unggah, pemeriksaan Access aktual, dan QC hosted tetap menunggu persetujuan terpisah. [Checksum, panduan dan rollback](docs/GT2_V050_PROTECTED_CANDIDATE.md)
+
+### Bukti hosted per 2 Desember 2026
+
+PR #40 di-merge pada `52b09f0`. Screenshot pemilik di apex protected menunjukkan v0.5.0, lima tahap diagnostik Google Sheets dummy lulus, ledger 32/63, tiga rekening aktif, saldo awal 25 Oktober 2025, dan rekonsiliasi Rp0. Bukti ini berasal dari tampilan pemilik. Alias baru, Access apex/alias/aset langsung, status Analytics, header/hash terautentikasi, Safari fisik, isolasi akun kedua serta pairing/konflik antarperangkat fisik masih terbuka. [Bukti hosted pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/40#issuecomment-7339322237)
+
+## GT2 v0.6.0 — Draft Issue #41
+
+Basis `52b09f0`. Ringkasan, laporan K08, penyaringan ke Riwayat, serta Catat dan panduan contoh tersedia untuk review. Proyeksi dan CSV sintetis dibatasi ke pratinjau lokal. Bukti browser, batas cakupan dan usulan keputusan simulasi tersedia di panduan review. Rollback sebelum merge dengan menutup draft PR atau menghentikan pratinjau lokal. [Review dan verifikasi](docs/GT2_V060_REVIEW.md)
