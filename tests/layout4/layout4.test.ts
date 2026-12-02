@@ -22,6 +22,19 @@ function preview(label: string, client: Layout4) {
 }
 
 describe('Layout 4 operasional sintetis', () => {
+  it('rejects a future setup clock and future opening date while accepting past setup', async () => {
+    const future = { ...opening, recordedAt: '2026-12-03T10:00:00.000Z' };
+    const futureOpening = { ...future, opening: { ...future.opening, date: '2026-12-02' } };
+    await expect(start(undefined, future)).rejects.toThrow(/saldo awal melebihi jam/);
+    await expect(start(undefined, futureOpening)).rejects.toThrow(/saldo awal melebihi jam/);
+    await expect(start(undefined, { ...opening, opening: futureOpening.opening })).rejects.toThrow();
+    const oldSetup = { ...opening, recordedAt: '2026-11-30T10:00:00.000Z' };
+    const past = await start(undefined, oldSetup);
+    expect(await past.open()).toMatchObject({ tracked: '980000', difference: '0' });
+    const restored = restoreLayout4(binding, await past.exportArchive(), past.witness(), () => new Date('2026-11-01T00:00:00.000Z'));
+    expect(await restored.open()).toEqual(await past.open());
+  });
+
   it('maintains cash and historical names/category snapshots across changes, correction and cancellation', async () => {
     const client = await start();
     await client.commit({ ...client.stamp('cat-create'), kind: 'category', payload: {
@@ -160,6 +173,49 @@ describe('Layout 4 operasional sintetis', () => {
 });
 
 describe('Trust, konkurensi, kuota dan pemulihan Layout 4', () => {
+  it.each(['correct', 'cancel'] as const)('rechecks the archived source during atomic %s and retains pending for exact retry', async kind => {
+    class SourceRace extends MockWorkbook {
+      changeBeforePublication: string | null | undefined;
+      override atomic(raw: string, fault?: Fault, metered = true) {
+        if (this.changeBeforePublication !== undefined) {
+          this.tamper('record', 1, this.changeBeforePublication);
+          this.changeBeforePublication = undefined;
+        }
+        super.atomic(raw, fault, metered);
+      }
+    }
+    const book = new SourceRace(binding, opening);
+    const client = new Layout4(book, new MemoryDevice(), clock);
+    await client.pair((await start()).witness());
+    await fill(client, LIMIT.operations + 1);
+    const target = await client.review('fact-1');
+    const before = client.witness();
+    const plan = readPlan(before, undefined);
+    const originalState = book.read(plan);
+    const original = (JSON.parse(book.read({ ...plan, row: target.version })) as View).row!;
+    const stamp = client.stamp('race-' + kind);
+    const intent: Intent = kind === 'correct'
+      ? { ...stamp, kind, payload: { target, reason: 'Koreksi uji', replacement: expense('2') } }
+      : { ...stamp, kind, payload: { target, reason: 'Pembatalan uji' } };
+
+    book.changeBeforePublication = kind === 'correct' ? original.replace('Belanja sintetis', 'Catatan berubah') : null;
+    await expect(client.commit(intent)).rejects.toThrow(/asal hilang atau berubah/);
+    const pending = client.device.read().state!.pending!;
+    expect(prior(client)).toEqual(before);
+    expect(book.read(plan)).toBe(originalState);
+    const next = decode<Batch>(pending);
+    const unseen = JSON.parse(book.read({ ...plan, guard: next.proof.head.version, row: next.proof.head.version })) as View;
+    expect(unseen).toMatchObject({ guard: null, row: null });
+    await expect(client.open()).rejects.toThrow(/pending/);
+    await expect(client.retry()).rejects.toThrow(/asal hilang atau berubah/);
+    expect(client.device.read().state!.pending).toBe(pending);
+
+    book.tamper('record', target.version, original);
+    const confirmed = await client.retry();
+    expect(confirmed.proof).toEqual(next.proof);
+    expect(confirmed.projection).toMatchObject({ difference: '0', count: kind === 'correct' ? 251 : 250 });
+  }, 60_000);
+
   it('withholds in-flight balances and transaction review when another tab starts a pending save', async () => {
     const a = await start();
     await a.commit(post(a, 'original'));

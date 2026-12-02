@@ -1,7 +1,8 @@
-import { bootstrap, verifyTrusted } from './journal';
+import { identityAddresses, identityAt } from './identity';
+import { bootstrap, sourceRecord, verifyTrusted } from './journal';
 import type { Batch, ReadPlan, View } from './journal';
 import type { RecordEntry, Setup } from './finance';
-import { LIMIT, bytes, check, decode, describeSegment, digest, encode, encodeEqual, guardFor, hash, hashEntry } from './wire';
+import { Cells, LIMIT, bytes, check, decode, describeSegment, digest, encode, encodeEqual, guardFor, hash, hashEntry } from './wire';
 import type { Binding, Proof } from './wire';
 
 export type Fault = 'before' | 'after';
@@ -103,7 +104,12 @@ export class MockWorkbook {
   atomic(raw: string, fault?: Fault, metered = true) {
     check(bytes(raw) <= LIMIT.batchBytes, 'Batch mock melebihi batas.');
     const next = decode<Batch>(raw);
-    if (metered) this.meter.request('write', bytes(raw), next.cells.length + 4 + Number(!!next.closed));
+    check(bytes(next.record) <= LIMIT.recordBytes, 'Baris jurnal mock melebihi batas.');
+    const record = decode<RecordEntry>(next.record);
+    const { intent } = record;
+    const target = intent.kind === 'correct' || intent.kind === 'cancel' ? intent.payload.target : null;
+    const targetCells = target ? identityAddresses([target.event.id]) : [];
+    if (metered) this.meter.request('write', bytes(raw), next.cells.length + 4 + Number(!!next.closed) + targetCells.length + Number(!!target));
     if (fault === 'before') throw new Error('Timeout mock sebelum batch.');
     const old = decode<Proof>(this.proof);
     const version = next.proof.head.version;
@@ -118,10 +124,19 @@ export class MockWorkbook {
       next.cells.every(([address, value]) => /^(ib|ih|t)\//.test(address) && typeof value === 'string'),
     'Batch mock tidak lengkap.');
     const { segment, first, count } = old.head.active;
-    check(bytes(next.record) <= LIMIT.recordBytes, 'Baris jurnal mock melebihi batas.');
-    const record = decode<RecordEntry>(next.record);
     check(record.version === version && record.previous === old.digest &&
       record.segment === segment + Number(!!next.closed), 'Baris jurnal tidak terhubung ke head dan segmen yang tepat.');
+    if (target) {
+      verifyTrusted(this.binding, old);
+      const id = target.event.id;
+      const cells = new Cells(targetCells.map(key => [key, this.cells.get(key) ?? null]));
+      const identity = identityAt(cells, old.head.index, id);
+      check(identity?.kind === 'transaction' && !identity.inactiveBy && identity.version === target.version &&
+        identity.entry === target.entry && identity.originalId === target.originalId,
+      'Identitas transaksi asal berubah sebelum batch.');
+      const source = sourceRecord(this.binding, this.records[identity.version - 1] ?? null, identity.version, identity.entry, id);
+      check(encodeEqual(source.event, target.event), 'Fakta transaksi asal berbeda sebelum batch.');
+    }
     const unrotatedBytes = bytes(next.closed ? encode({ ...record, segment }) : next.record);
     check(!!next.closed === (count === LIMIT.operations || old.head.active.size + unrotatedBytes + 1 > LIMIT.segmentBytes),
       'Ambang rotasi segmen mock tidak cocok.');

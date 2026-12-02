@@ -27,7 +27,8 @@ export class MemoryDevice {
 export class Layout4 {
   constructor(readonly workbook: MockWorkbook, readonly device = new MemoryDevice(), private readonly clock = () => new Date()) {}
 
-  static async create(binding: Binding, setup: Setup, meter?: RequestMeter, clock?: () => Date) {
+  static async create(binding: Binding, setup: Setup, meter?: RequestMeter, clock = () => new Date()) {
+    check(setup.recordedAt <= clock().toISOString(), 'Waktu saldo awal melebihi jam perangkat.');
     const { proof } = bootstrap(binding, setup);
     const client = new Layout4(new MockWorkbook(binding, setup, meter), new MemoryDevice(), clock);
     await client.pair(proof);
