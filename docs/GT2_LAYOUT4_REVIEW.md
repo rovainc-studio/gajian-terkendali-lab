@@ -1,6 +1,6 @@
 # GT2 Layout 4 · Penyimpanan sintetis bersegmen
 
-Basis yang diuji `c5aa6aa86363a0998be9cbbabae70a041ebbef9d`. Saat pengerjaan, perubahan delegasi pada PR #46 memajukan `main` ke `ad83a43` dengan perubahan hanya di `AGENTS.md`. Basis kode dan artefak pembanding tetap sama. Implementasi ini berjalan di Node dan mock workbook milik satu akun sintetis. Cakupan feature freeze adalah setup saldo awal, transaksi biasa, biaya transfer, rekening, kategori, pergantian siklus gajian, koreksi/batal, verifikasi dan pemulihan. UI harian yang sudah ada tetap pada jalurnya. Koreksi pembayaran utang, fasilitas bertahap, koreksi historis utang, penyesuaian saldo dan rencana anggaran tersimpan berada di luar irisan Layout 4 ini. [Issue #41](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7346570860) · [Kesiapan Private Beta](GT2_PRIVATE_BETA_READINESS.md)
+Draft PR #47 memakai basis `main` `ad83a4329b9c37c73c7c1c46037530570036a2b7`. Verifikasi di bawah menguji implementasi melalui `ca4f79b` terhadap basis tersebut. Layout 4 berjalan di Node dan mock workbook milik satu akun sintetis. Cakupan feature freeze adalah setup saldo awal, transaksi biasa, biaya transfer, rekening, kategori, pergantian siklus gajian, koreksi/batal, verifikasi dan pemulihan. UI harian yang sudah ada memakai jalur sebelumnya. Koreksi pembayaran utang, fasilitas bertahap, koreksi historis utang, penyesuaian saldo dan rencana anggaran tersimpan berada di luar irisan ini. [Draft PR #47](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/47) · [Lingkup Issue #41](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7346570860) · [Delegasi Autopilot](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7347454716)
 
 ## Format wire dan alur simpan
 
@@ -18,6 +18,8 @@ ID file, dataset, dan pemilik wajib berawalan `dummy-`. Marker adalah `GT2_NATIV
 Klien menghitung daftar alamat dari bukti lokal dan intent sebelum baca. Preflight memeriksa binding, head, guard, snapshot, batas segmen, manifest terakhir, bukti indeks dan baris asal bila relevan. Klien menghitung ulang receipt dan proyeksi dari fakta yang terverifikasi. Simpan kemudian mengunci batch persis di checkpoint lokal dengan CAS. Satu batch menerbitkan fakta, guard, checkpoint, sel indeks dan pointer head. Saat rotasi, batch yang sama menutup segmen lama dan menambahkan deskriptor manifest. Baca balik memeriksa head, guard, seluruh segmen aktif baru, fakta yang ditulis dan setiap sel yang ditulis. Batas rutin adalah 1 MB untuk dua **respons** sukses gabungan dan 2 MB untuk batch. Byte permintaan baca dicatat terpisah. [Perencana dan baca balik](../engineering/layout4/journal.ts) · [CAS dan retry](../engineering/layout4/client.ts)
 
 Timeout sebelum atau sesudah batch meninggalkan kandidat yang sama dalam CAS. Retry memeriksa hasil yang mungkin sudah diterapkan. Jika workbook masih pada head awal, klien memeriksa ulang bukti dan membandingkan batch byte demi byte sebelum mengirimnya kembali. Penulis yang kalah konflik membekukan simpan pada perangkat itu. Pemulihan memakai arsip dan bukti independen yang sudah diverifikasi. [Tes timeout, konflik dan pemulihan](../tests/layout4/layout4.test.ts)
+
+Buka saldo dan tinjau transaksi memeriksa ulang revisi perangkat setelah pembacaan. Jika tab lain telah memulai simpan, pembacaan dibatalkan agar layar tidak menerima hasil lama ketika status save belum pasti. Tinjauan lama membaca indeks sekali dan menggunakan bukti tersebut untuk memvalidasi hash baris asal pada pembacaan kedua, yang kembali memeriksa head dan guard. Sebelum publikasi atomik, mock memeriksa versi, hash induk, nomor segmen, ukuran entri dan ambang rotasi. [Pengujian konkurensi dan jurnal](../tests/layout4/layout4.test.ts)
 
 ## Verifikasi terbatas dan kepercayaan
 
@@ -44,30 +46,30 @@ GT_LAYOUT4_BENCH=1 node --expose-gc node_modules/vitest/vitest.mjs run --disable
 
 Benchmark melakukan 10.000 commit lewat jalur kandidat, termasuk pembacaan awal, CAS, batch mock, dan verifikasi baca balik. Oracle BigInt menghitung tiap saldo dan arus kas secara independen dari engine Layout 4. Jam dijadwalkan untuk 5, 10, dan 20 mutasi per hari. p50/p95 menggunakan nearest rank. Latensi virtual menambah 80–200 ms per baca dan 110–230 ms per tulis dengan offset deterministik. Ia dijumlahkan ke wall time lokal per sampel. Simulasi ini tidak menambahkan biaya transport JSON HTTP, backoff ketika tanpa 429, atau waktu autentikasi penyedia.
 
-Node 24.22.3, satu worker, 3.330/3.340/3.330 commit pada skenario 5/10/20 per hari, 39 rotasi dan 40 segmen akhir. Urutan commit dan pengambilan sampel selesai sekitar 55,04 detik. Setiap commit memenuhi batas 2 baca + 1 tulis mock, respons gabungan ≤1 MB, batch ≤2 MB dan selisih Rp0. Kolom byte di bawah adalah maksimum dari sampel skenario. Waktu dalam milidetik.
+Node 24.22.3, satu worker, 3.330/3.340/3.330 commit pada skenario 5/10/20 per hari, 39 rotasi dan 40 segmen akhir. Urutan commit dan pengambilan sampel selesai dalam 64,08 detik. Seluruh benchmark termasuk audit dan pemulihan lulus dalam 146,69 detik. Setiap commit memenuhi batas 2 baca + 1 tulis mock, respons gabungan ≤1 MB, batch ≤2 MB dan selisih Rp0. Kolom byte di bawah adalah maksimum dari sampel skenario. Waktu dalam milidetik.
 
 | Skenario | n | Lokal p50 / p95 | Simulasi p50 / p95 | Baca / tulis | Respons / batch (byte) | Permintaan baca (byte) / alamat |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Buka 1k | 30 | 1,56 / 1,97 | 141,50 / 201,69 | 1 / 0 | 294.534 / 0 | 175 / 255 |
-| Simpan 1k | 40 | 6,75 / 9,55 | 456,79 / 576,71 | 2 / 1 | 625.731 / 30.944 | 5.204 / 930 |
-| Buka 5k | 30 | 1,56 / 1,85 | 141,57 / 201,52 | 1 / 0 | 296.507 / 0 | 178 / 255 |
-| Simpan 5k | 40 | 6,76 / 10,49 | 456,34 / 576,89 | 2 / 1 | 629.781 / 32.101 | 5.186 / 898 |
-| Buka 10k | 30 | 1,58 / 2,16 | 141,70 / 201,63 | 1 / 0 | 296.392 / 0 | 179 / 255 |
-| Simpan 10k | 40 | 7,06 / 8,67 | 457,10 / 577,57 | 2 / 1 | 628.153 / 30.155 | 4.981 / 898 |
-| Commit pemicu rotasi | 39 | 4,26 / 12,73 | 495,68 / 518,13 | 2 / 1 | 334.776 / 22.458 | 3.416 / 513 |
-| Tinjau fakta lama | 113 | 2,33 / 4,00 | 282,16 / 383,19 | 2 / 0 | 581.181 / 0 | 594 / 529 |
-| Simpan koreksi fakta lama | 56 | 5,84 / 8,98 | 455,51 / 576,82 | 2 / 1 | 613.356 / 27.640 | 3.693 / 827 |
-| Simpan batal fakta lama | 57 | 6,13 / 10,78 | 455,46 / 577,59 | 2 / 1 | 625.731 / 33.177 | 5.215 / 930 |
+| Buka 1k | 30 | 1,47 / 1,62 | 141,42 / 201,46 | 1 / 0 | 294.534 / 0 | 175 / 255 |
+| Simpan 1k | 40 | 7,19 / 11,57 | 456,67 / 577,41 | 2 / 1 | 625.731 / 30.944 | 5.204 / 930 |
+| Buka 5k | 30 | 1,68 / 2,39 | 141,63 / 201,74 | 1 / 0 | 296.507 / 0 | 178 / 255 |
+| Simpan 5k | 40 | 7,98 / 10,36 | 458,35 / 577,69 | 2 / 1 | 629.781 / 32.101 | 5.186 / 898 |
+| Buka 10k | 30 | 1,75 / 2,19 | 141,80 / 201,75 | 1 / 0 | 296.392 / 0 | 179 / 255 |
+| Simpan 10k | 40 | 8,44 / 17,82 | 458,59 / 578,96 | 2 / 1 | 628.153 / 30.155 | 4.981 / 898 |
+| Commit pemicu rotasi | 39 | 5,00 / 8,88 | 496,44 / 518,88 | 2 / 1 | 334.776 / 22.458 | 3.416 / 513 |
+| Tinjau fakta lama | 113 | 2,61 / 4,85 | 282,23 / 383,14 | 2 / 0 | 579.761 / 0 | 480 / 516 |
+| Simpan koreksi fakta lama | 56 | 7,57 / 15,68 | 456,43 / 580,92 | 2 / 1 | 613.356 / 27.640 | 3.693 / 827 |
+| Simpan batal fakta lama | 57 | 7,08 / 11,83 | 456,25 / 577,57 | 2 / 1 | 625.731 / 33.177 | 5.215 / 930 |
 
 Tinjauan lama diukur terpisah dari simpan. Alur lengkap tinjau lalu simpan pada hasil ini memakai empat baca mock. Simpan menerima referensi yang sudah ditinjau dan memverifikasi ulang baris asal serta status aktif. Tes boundary juga memicu rotasi karena byte dengan baris UTF-8 panjang dan transaksi K05 yang menyeberangi segmen. Jumlah alamat mencakup seluruh sel bukti dan jangkar mock yang diminta, termasuk pengulangan untuk baca balik.
 
 | Mutasi | Sel turunan | Cache sel beralamat (byte) | Fakta / guard / manifest (byte) | Snapshot (byte) | Heap / RSS setelah sampel (MiB) |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1.000 | 6.509 | 762.100 | 959.898 / 164.055 / 646 | 5.121 | 70,0 / 169,5 |
-| 5.000 | 18.712 | 2.690.680 | 4.862.311 / 824.055 / 4.126 | 5.179 | 157,6 / 291,7 |
-| 10.000 | 24.317 | 4.160.696 | 9.749.063 / 1.649.056 / 8.486 | 5.189 | 134,3 / 295,1 |
+| 1.000 | 6.509 | 762.100 | 959.898 / 164.055 / 646 | 5.121 | 80,7 / 177,2 |
+| 5.000 | 18.712 | 2.690.680 | 4.862.311 / 824.055 / 4.126 | 5.179 | 106,0 / 267,9 |
+| 10.000 | 24.317 | 4.160.696 | 9.749.063 / 1.649.056 / 8.486 | 5.189 | 110,2 / 283,1 |
 
-Heap/RSS tertinggi dalam sampel tiap 250 commit adalah 188,2/336,2 MiB untuk proses benchmark, termasuk oracle dan runner. Angka tersebut merupakan sampel, bukan high-water mark sistem. Workbook mock menyimpan cache sel saat ini. Arsip final **13.345.922 byte**, ekspor plus audit penuh **36,48 detik lokal**, dan replay untuk restore **36,29 detik lokal**. Restore memulihkan versi 10.000, 9.811 transaksi aktif, dan selisih Rp0. Ekspor satu envelope penuh dan replay offline dihitung terpisah dari batas rutin. Total run mencatat 20.318 baca dan 10.000 tulis, termasuk pairing, 90 buka, 113 tinjauan dan satu ekspor. Jumlah respons **3,43 GB** untuk keseluruhan run, sehingga pembacaan ulang segmen aktif masih menimbulkan biaya bandwidth meski ukuran tiap baca terbatas.
+Heap/RSS tertinggi dalam sampel tiap 250 commit adalah 176,4/326,2 MiB untuk proses benchmark, termasuk oracle dan runner. Angka tersebut mewakili puncak yang tercatat pada titik sampel. Workbook mock menyimpan cache sel saat ini. Arsip final **13.345.922 byte**, ekspor plus audit penuh **41,23 detik lokal**, dan replay pemulihan **40,95 detik lokal**. Pemulihan membuka versi 10.000 dengan 9.811 transaksi aktif dan selisih Rp0. Ekspor satu envelope penuh dan replay offline dihitung terpisah dari batas rutin. Total run mencatat 20.318 baca dan 10.000 tulis, termasuk pairing, 90 buka, 113 tinjauan dan satu ekspor. Jumlah respons **3,43 GB** untuk keseluruhan run, sehingga pembacaan ulang segmen aktif masih menimbulkan biaya bandwidth meski ukuran tiap baca terbatas.
 
 Pada jalur sukses mock, 5/10/20 mutasi per hari memakai 10/20/40 baca dan 5/10/20 tulis sebelum buka atau tinjauan tambahan. Dua puluh simpan beruntun menghabiskan 40 baca akun. Tujuh akun pada pola itu memakai 280 baca proyek, dan akun kedelapan dapat menyentuh batas. Tes kuota memodelkan bucket waktu dan 429 pada baca balik. Klien mempertahankan pending dan menggunakan jadwal jeda sampai menit berikutnya dengan jitter deterministik pada simulasi. Retry memeriksa ulang hasil sebelum menulis. Dokumen Sheets mencantumkan batas 60 baca dan 60 tulis per pengguna/proyek per menit, 300 untuk masing-masing kelas per proyek, rekomendasi payload hingga 2 MB dan batch atomik. Verifikasi kuota proyek, tier dan biaya aktual tetap terbuka. [Batas Sheets](https://developers.google.com/workspace/sheets/api/limits) · [Metadata Sheets](https://developers.google.com/workspace/sheets/api/guides/metadata#metadata_storage_limits) · [Benchmark](../tests/layout4/capacity.test.ts)
 
@@ -77,8 +79,10 @@ Hasil request di atas adalah envelope mock dengan alamat yang sudah ditentukan k
 
 Witness komersial, penyimpanan checkpoint perangkat yang tahan crash, penyelesaian konflik setelah pairing, backup lintas perangkat dan pengukuran di perangkat nyata masih terbuka. Gate #40 untuk Access apex/alias, aset langsung, header/hash dan Analytics, Safari fisik, akun kedua, pairing/konflik fisik serta provenance/migrasi legacy tetap berlaku. Batch ini tidak memasukkan Layout 4 ke entry app atau transport Google. Rollback cukup menutup draft atau revert commit. Buku, artefak build dan deployment sebelumnya tetap di jalurnya.
 
+Draft menunggu review independen. Publikasi privat memerlukan kandidat sintetis yang bisa ditinjau di browser, verifikasi Access dan artefak, akses Cloudflare yang sudah diotorisasi, kuota Free yang masih tersedia, serta ID deployment rollback yang dapat diverifikasi. Kandidat Node saat ini ditinjau lewat terminal. Lingkungan kerja ini belum menyediakan akses Cloudflare yang terverifikasi. [Syarat deployment privat](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7347454716)
+
 ## Bukti regresi
 
-- `npm run typecheck` lulus. `npm test -- --maxWorkers=3` lulus 578 tes dalam 30 berkas. Satu benchmark opt-in dilewati pada perintah reguler dan lulus pada eksekusi terpisah. Pratinjau rotasi juga lulus dengan jejak di atas.
-- Chromium 156 menjalankan mode harian, fixture GT2, kandidat Connected lokal, dan kandidat HTTPS dengan origin/Google tiruan. Keempat rangkaian lulus, termasuk axe WCAG 2.1 A/AA, gate origin/CSP, pending yang dimuat ulang, retry/readback dan isolasi layout 2. Batch ini tidak mengubah UI sehingga tidak ada screenshot baru.
-- Lima build dibandingkan byte demi byte dengan `c5aa6aa` memakai konfigurasi dan ID OAuth dummy yang sama. `dist` (14 berkas), `dist-sandbox` (12), `dist-alpha` (12), `dist-v050-connected` (10) dan `dist-v050-https` (12) seluruhnya identik. WebKit/Safari fisik dan runtime hosted aktual masih menjadi gate di luar bukti ini.
+- `npm run typecheck` lulus. `npm test -- --maxWorkers=3` lulus 580 tes dalam 30 berkas. Satu benchmark opt-in lulus secara terpisah. Kelima belas tes Layout 4 juga lulus di `TZ=America/Los_Angeles`. Pratinjau rotasi lulus dengan jejak di atas.
+- Chromium 156.0.8078.79 meluluskan enam rangkaian. Lab M1/M2 mencakup 18 kombinasi viewport dan tema. Native Sandbox mencakup 8 kombinasi serta cek header dan CSP. GT2 harian dan fixture inti memeriksa responsivitas, keyboard dan axe WCAG A/AA. Connected lokal dan HTTPS tiruan memeriksa origin/CSP, pending yang dimuat ulang, retry/readback serta isolasi layout 2. Bukti visual untuk perubahan penyimpanan disajikan melalui jejak terminal. [Lab](../tests/m2-browser.mjs) · [Native](../tests/native-preview-browser.mjs) · [GT2 harian](../tests/v050-daily-browser.mjs) · [GT2 inti](../tests/v060-core-browser.mjs) · [Connected](../tests/v050-connected-browser.mjs)
+- Lima build dibandingkan byte demi byte dengan `ad83a43` memakai konfigurasi dan ID OAuth dummy yang sama. `dist` (14 berkas), `dist-sandbox` (12), `dist-alpha` (12), `dist-v050-connected` (10) dan `dist-v050-https` (12) seluruhnya identik. Build sandbox dan Connected pada basis maupun draft melaporkan fallback resolusi URL font ke runtime. Berkas font persis sama di kelima pasangan output. WebKit/Safari fisik dan runtime hosted aktual masih menjadi gate di luar bukti ini.

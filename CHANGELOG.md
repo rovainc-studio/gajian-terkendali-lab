@@ -2,7 +2,7 @@
 
 ## GT2 · Layout 4 sintetis
 
-Mock Node menambahkan jurnal bersegmen, checkpoint dan indeks terautentikasi, retry persis serta pemulihan dari arsip dan bukti terpisah. Benchmark mencatat 10.000 mutasi berurutan dan restore dengan rekonsiliasi Rp0. [Desain dan bukti](docs/GT2_LAYOUT4_REVIEW.md)
+Mock Node menambahkan jurnal bersegmen, checkpoint dan indeks terautentikasi, retry persis serta pemulihan dari arsip dan bukti terpisah. Klien menahan pembacaan saat simpan di tab lain belum terkonfirmasi, dan batch memvalidasi rantai jurnal sebelum publikasi. Benchmark mencatat 10.000 mutasi berurutan dan pemulihan dengan rekonsiliasi Rp0. [Desain dan bukti](docs/GT2_LAYOUT4_REVIEW.md)
 
 ## GT2 · Feature freeze dan kesiapan Private Beta
 
