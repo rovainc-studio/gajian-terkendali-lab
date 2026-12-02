@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>GT2 · Pratinjau Layout 4</title>
+</head>
+<body>
+  <main>
+    <header>
+      <p>Gajian Terkendali · Data sintetis</p>
+      <h1>Pratinjau Layout 4</h1>
+      <p>Jalankan simulasi penyimpanan untuk melihat kapan saldo dikonfirmasi. Data di tab ini hilang saat halaman dimuat ulang.</p>
+    </header>
+    <section aria-labelledby="summary">
+      <h2 id="summary">Saldo terverifikasi</h2>
+      <dl>
+        <div><dt>Operasional</dt><dd id="operational">—</dd></div>
+        <div><dt>Tabungan</dt><dd id="savings">—</dd></div>
+        <div><dt>Total kas</dt><dd id="tracked">—</dd></div>
+        <div><dt>Selisih rekonsiliasi</dt><dd id="difference">—</dd></div>
+        <div><dt>Versi jurnal</dt><dd id="version">—</dd></div>
+        <div><dt>Segmen aktif</dt><dd id="segment">—</dd></div>
+      </dl>
+    </section>
+    <section aria-labelledby="actions">
+      <h2 id="actions">Simulasi penyimpanan</h2>
+      <p id="status" role="status" aria-live="polite">Membuka jurnal sintetis…</p>
+      <div class="controls">
+        <button id="post" type="button" disabled>Catat belanja Rp12.500</button>
+        <button id="timeout" type="button" disabled>Simulasikan timeout simpan</button>
+        <button id="retry" type="button" disabled>Periksa ulang simpan</button>
+        <button id="rotate" type="button" disabled>Uji rotasi segmen</button>
+        <button id="restore" type="button" disabled>Uji pemulihan arsip</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/main.ts"></script>
+</body>
+</html>
