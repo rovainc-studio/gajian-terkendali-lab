@@ -11,10 +11,10 @@ import { salaryOptions, shareOptions } from './connected/presets';
 import { cycleText, dateText, Panel, PanelHead, Progress, ScreenHead } from './views';
 
 export type Write = (action: Action) => Promise<boolean>;
-type Props = { state: Workspace; write: Write; busy: boolean; fault: string; daily?: ReactNode };
+type Props = { state: Workspace; write: Write; busy: boolean; fault: string; daily?: ReactNode; calendar?: ReactNode };
 const sourceLabel = { salary: 'Gaji tercatat', estimate: 'Estimasi gaji', missing: 'Basis belum tersedia' };
 
-export function Planning({ state, write, busy, fault, daily }: Props) {
+export function Planning({ state, write, busy, fault, daily, calendar }: Props) {
   const [period, setPeriod] = useState('');
   const [editor, setEditor] = useState<'cycle' | 'budget'>();
   const [day, setDay] = useState('25');
@@ -41,11 +41,11 @@ export function Planning({ state, write, busy, fault, daily }: Props) {
 
   return <>
     <ScreenHead title="Rencana" subtitle={daily ? 'Lihat proyeksi harian dan kelola anggaran siklus.' : 'Kelola alokasi untuk satu siklus gajian.'} actions={
-      <Button disabled={busy} onClick={() => {
+      <div className="v-actions">{calendar}<Button disabled={busy} onClick={() => {
         setDay(String(future?.day ?? rule?.day ?? 25));
         setEstimate(state.estimate ?? '');
         setEditor('cycle');
-      }}>Atur siklus</Button>} />
+      }}>Atur siklus</Button></div>} />
     {daily}
     <Panel className="v-period">
       <div><span className="v-kicker">SIKLUS GAJIAN</span><h2>{cycleText(cycle)}</h2>

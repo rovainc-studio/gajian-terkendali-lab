@@ -166,3 +166,7 @@ Basis `52b09f0`. Ringkasan, laporan K08, penyaringan ke Riwayat, serta Catat dan
 ## GT2 v0.6.0 — Simulasi beli dan rencana harian
 
 PR #42 di-merge pada `d40e049` dan menjadi basis batch lanjutan Issue #41. Pratinjau lokal membandingkan proyeksi sebelum dan sesudah satu pembelian tunai hipotetis. Perhitungan mempertahankan jadwal dengan pokok Rp0 jika sisa bunga masih ada atau belum pasti. Laporan mencatat hari pengeluaran dan kontribusi kategori yang dapat diperiksa di Riwayat. Rollback draft dengan menutup PR. Pemeriksaan hosted v0.5.0, perangkat fisik dan gate komersial di atas tetap terbuka. [Persetujuan pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/42#issuecomment-7342932965) · [Tampilan, bukti otomatis dan usulan kontrak](docs/GT2_V060_SIMULASI.md)
+
+## GT2 v0.6.0 — Prototipe utang dan kalender finansial
+
+PR #43 di-merge pada `9abaa9c` dan menjadi basis batch lanjutan Issue #41. Koreksi/pembatalan dan pencairan bertahap berjalan pada salinan sintetis terpisah di memori. Kalender dan target tabungan membaca jadwal, transaksi, dan anggaran yang sudah ada. Kesiapan aturan tulis, hosted, akun/perangkat dan gate komersial tetap terbuka. Rollback sebelum merge dengan menutup draft. [Tampilan, bukti otomatis dan paket keputusan](docs/GT2_V060_UTANG_KALENDER.md)

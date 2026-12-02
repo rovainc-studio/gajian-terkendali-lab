@@ -21,6 +21,8 @@ import { compareReports } from './report';
 import { Reports } from './reports';
 import type { ReportDrill } from './reports';
 import { LocalScenario } from './scenario';
+import { DebtLab } from './debt-lab';
+import { FinancialCalendar } from './financial-calendar';
 import { activity, dateText, Feed, Overview, Panel, PanelHead, ScreenHead } from './views';
 
 const links = [
@@ -38,7 +40,11 @@ type Editor = { kind: 'entry'; command: TransactionCommand } | { kind: 'correct'
   | { kind: 'account'; account: AccountEditor } | { kind: 'adjust'; account: NonNullable<AccountEditor['row']>['account'] }
   | { kind: 'category'; category: CategoryEditor } | { kind: 'mapping'; id: string } | { kind: 'filters' | 'reset' | 'setup' };
 
-const route = () => links.find(link => location.hash === '#' + link.id)?.id ?? 'ringkasan';
+const route = (local: boolean) => {
+  const id = location.hash.slice(1);
+  if (local && (id === 'kalender' || id === 'uji-utang')) return id;
+  return links.find(link => link.id === id)?.id ?? 'ringkasan';
+};
 
 export type ConnectedSurface = {
   state: Workspace; lock: boolean; busy: boolean; label: string; notice?: string; settings: ReactNode;
@@ -51,7 +57,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   const [localState, setState] = useState(() => notebook?.read());
   const state = connection?.state ?? localState!;
   const locked = Boolean(connection?.lock) || state.native.version >= mockVersionLimit - 1;
-  const [screen, setScreen] = useState(route);
+  const [screen, setScreen] = useState(() => route(localPreview));
   const [reportVisited, setReportVisited] = useState(screen === 'laporan');
   const [reportDrill, setReportDrill] = useState<ReportDrill>();
   const [categoryQuery, setCategoryQuery] = useState('');
@@ -86,7 +92,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
 
   useEffect(() => {
     const onRoute = () => {
-      const next = route();
+      const next = route(localPreview);
       setScreen(next); setEditor(undefined); setFault('');
       if (next === 'laporan') setReportVisited(true);
       window.scrollTo(0, 0);
@@ -94,7 +100,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
     };
     window.addEventListener('hashchange', onRoute);
     return () => window.removeEventListener('hashchange', onRoute);
-  }, []);
+  }, [localPreview]);
 
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
   useEffect(() => {
@@ -178,7 +184,9 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
   function navigate(mobile = false) {
     return <nav className={mobile ? 'v-bottom' : 'v-nav'} aria-label={mobile ? 'Navigasi seluler' : 'Navigasi utama'}>
       {links.filter(link => !mobile || !['rekening', 'utang'].includes(link.id)).map(link => <a key={link.id} href={'#' + link.id}
-        aria-current={screen === link.id || mobile && ['rekening', 'utang'].includes(screen) && link.id === 'pengaturan' ? 'page' : undefined}>
+        aria-current={screen === link.id || screen === 'kalender' && link.id === 'rencana' ||
+          screen === 'uji-utang' && !mobile && link.id === 'utang' ||
+          mobile && ['rekening', 'utang', 'uji-utang'].includes(screen) && link.id === 'pengaturan' ? 'page' : undefined}>
         <Icon name={link.icon + '-broken'} /><span>{mobile && link.id === 'pengaturan' ? 'Lainnya' : link.label}</span></a>)}
     </nav>;
   }
@@ -197,7 +205,7 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
         <header className="v-topbar">
           <a className="v-brand v-mobile-brand" href="#ringkasan"><span className="v-brand-mark" aria-hidden="true">GT</span><strong>Gajian Terkendali</strong></a>
           <div className="v-top-actions">
-            {screen !== 'ringkasan' && <Button aria-label="Catat" className="v-top-entry" variant="quiet" disabled={blocked} onClick={() => startEntry()}>
+            {screen !== 'ringkasan' && screen !== 'uji-utang' && <Button aria-label="Catat" className="v-top-entry" variant="quiet" disabled={blocked} onClick={() => startEntry()}>
               <Icon name="add-circle-bold-duotone" /><span>Catat</span></Button>}
             <span className="v-dummy" aria-live="polite" title={balances ? "Data contoh · kas direkonsiliasi" : "Data contoh · kas belum terkonfirmasi"}><i />{connection?.label ?? (balances ? "Data contoh" : "Kas belum terkonfirmasi")}</span>
             <Button className="v-theme" aria-label="Tema gelap" aria-pressed={dark} onClick={() => setDark(value => !value)}>
@@ -219,8 +227,13 @@ export function App({ connection }: { connection?: ConnectedSurface } = {}) {
             <Reports state={state} drill={drill} local={localPreview} />
           </div>}
           {screen === 'rencana' && <Planning state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write}
-            daily={localPreview && <LocalScenario state={state} />} />}
-          {screen === 'utang' && <Debts state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write} />}
+            daily={localPreview && <LocalScenario state={state} />}
+            calendar={localPreview && <a className="button secondary" href="#kalender"><Icon name="calendar-broken" />Kalender &amp; target</a>} />}
+          {screen === 'utang' && <Debts state={state} busy={blocked} fault={fault || connection?.notice || ''} write={write}
+            preview={localPreview && <><a className="button secondary" href="#uji-utang">Prototipe utang</a>
+              <a className="button quiet" href="#kalender">Kalender</a></>} />}
+          {localPreview && screen === 'kalender' && <FinancialCalendar state={state} />}
+          {localPreview && screen === 'uji-utang' && <DebtLab />}
           {screen === 'riwayat' && <>
             <ScreenHead title="Riwayat" subtitle="Temukan transaksi dan tinjau perubahannya." actions={
               <Button onClick={() => setCategories(value => !value)} aria-expanded={categories}>{categories ? 'Tutup kategori' : 'Kelola kategori'}</Button>} />

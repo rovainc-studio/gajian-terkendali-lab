@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { basisFor } from '../../engineering/m3_1-native/payday-plan';
 import { installmentRatio } from '../../engineering/m3_1-native/debt-plan';
 import { readAccountRegistry } from '../../engineering/m3_1-native/account-registry';
@@ -18,7 +19,7 @@ type Editor = 'register' | 'pay' | 'split' | 'disburse' | 'history' | 'link';
 const dueLabel = { covered: 'Terpenuhi', partial: 'Sebagian', late: 'Lewat jatuh tempo', planned: 'Terjadwal', unknown: 'Belum terkonfirmasi' };
 const metadata = { principal: 'Pokok', interest: 'Bunga', admin: 'Administrasi', penalty: 'Denda' } as const;
 
-export function Debts({ state, write, busy, fault }: { state: Workspace; write: Write; busy: boolean; fault: string }) {
+export function Debts({ state, write, busy, fault, preview }: { state: Workspace; write: Write; busy: boolean; fault: string; preview?: ReactNode }) {
   const [selected, setSelected] = useState('laptop');
   const [showHidden, setShowHidden] = useState(false);
   const [editor, setEditor] = useState<Editor>();
@@ -69,7 +70,9 @@ export function Debts({ state, write, busy, fault }: { state: Workspace; write: 
 
   return <>
     <ScreenHead title="Utang & cicilan" subtitle="Lihat sisa pokok, jadwal, dan pembayaran." actions={
-      <Button variant="primary" disabled={busy} onClick={() => { setProfile(0); setEditor('register'); }}><Icon name="add-circle-bold-duotone" />Daftarkan utang</Button>} />
+      <div className="v-actions">{preview}
+        <Button variant="primary" disabled={busy} onClick={() => { setProfile(0); setEditor('register'); }}><Icon name="add-circle-bold-duotone" />Daftarkan utang</Button>
+      </div>} />
     <Panel className="v-debt-summary">
       <div><small>Cicilan bulanan diketahui</small><strong>{money(ratio.monthly)}</strong></div>
       <div><small>{basis.origin === 'estimate' ? 'Rasio dari estimasi gaji' : 'Rasio dari gaji tercatat'}</small><strong>{percent ? percent.slice(0, -1) + ',' + percent.slice(-1) + '%' : '—'}</strong>
