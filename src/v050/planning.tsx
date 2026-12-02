@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { allocate, basisFor, budgetTotals, budgetNeedsReview, budgetPresets, cyclesThrough } from '../../engineering/m3_1-native/payday-plan';
 import type { BudgetPreset, BudgetShares } from '../../engineering/m3_1-native/payday-plan';
 import { Button, Dialog, Feedback, Icon, Select } from '../m2/ui';
+import { allocationLabels as labels, budgetCoverage, remainingAllocations } from './daily-planning';
 import { money } from '../native-preview/presentation';
 import { planningFacts } from './notebook';
 import type { Action, Workspace } from './notebook';
@@ -9,11 +11,10 @@ import { salaryOptions, shareOptions } from './connected/presets';
 import { cycleText, dateText, Panel, PanelHead, Progress, ScreenHead } from './views';
 
 export type Write = (action: Action) => Promise<boolean>;
-type Props = { state: Workspace; write: Write; busy: boolean; fault: string };
-const labels = ['Kebutuhan & cicilan', 'Keinginan', 'Tabungan'] as const;
+type Props = { state: Workspace; write: Write; busy: boolean; fault: string; daily?: ReactNode };
 const sourceLabel = { salary: 'Gaji tercatat', estimate: 'Estimasi gaji', missing: 'Basis belum tersedia' };
 
-export function Planning({ state, write, busy, fault }: Props) {
+export function Planning({ state, write, busy, fault, daily }: Props) {
   const [period, setPeriod] = useState('');
   const [editor, setEditor] = useState<'cycle' | 'budget'>();
   const [day, setDay] = useState('25');
@@ -33,16 +34,19 @@ export function Planning({ state, write, busy, fault }: Props) {
   const needsReview = isCurrent && plan && budgetNeedsReview(plan, basisFor(actual, state.estimate, plan.includeExtra));
   const rule = state.payday.filter(item => item.from <= state.native.today).at(-1);
   const future = state.payday.find(item => item.from > state.native.today);
+  const remaining = remainingAllocations({ actual, plan });
+  const coverage = budgetCoverage(actual);
   const actualShares = actual ? [(BigInt(actual.needs) + BigInt(actual.installments)).toString(), actual.wants, actual.savings] : null;
   async function save(action: Action) { if (await write(action)) setEditor(undefined); }
 
   return <>
-    <ScreenHead title="Rencana" subtitle="Atur uang untuk satu siklus gajian." actions={
+    <ScreenHead title="Rencana" subtitle={daily ? 'Lihat proyeksi harian dan kelola anggaran siklus.' : 'Kelola alokasi untuk satu siklus gajian.'} actions={
       <Button disabled={busy} onClick={() => {
         setDay(String(future?.day ?? rule?.day ?? 25));
         setEstimate(state.estimate ?? '');
         setEditor('cycle');
       }}>Atur siklus</Button>} />
+    {daily}
     <Panel className="v-period">
       <div><span className="v-kicker">SIKLUS GAJIAN</span><h2>{cycleText(cycle)}</h2>
         <p>{future ? 'Hari ' + future.day + ' berlaku mulai ' + dateText(future.from, true) :
@@ -63,13 +67,19 @@ export function Planning({ state, write, busy, fault }: Props) {
         {plan.includeExtra ? ' · termasuk tambahan' : ''}</p> : <p className="v-note">Belum ada rencana tersimpan untuk siklus ini.</p>}
       {savedTotals && <PlanTotals totals={savedTotals} />}
       {needsReview && <Feedback tone="validation">Basis berubah. Tinjau dan konfirmasi ulang agar alokasi ikut berubah.</Feedback>}
-      {actual && BigInt(actual.unknown) > 0n && <Feedback tone="pending">Realisasi sebagian. Debit yang belum terbagi tercantum di rincian arus kas.</Feedback>}
+      {coverage && (coverage.unknown > 0n || coverage.unmapped > 0n) &&
+        <Feedback tone="pending">Realisasi anggaran sebagian. {coverage.unmapped > 0n && money(String(coverage.unmapped)) + ' belum dipetakan. '}
+          {coverage.unknown > 0n && money(String(coverage.unknown)) + ' masih menunggu klasifikasi.'}</Feedback>}
       {!actual && <Feedback tone="pending">Realisasi belum tersedia karena cakupan ledger belum lengkap.</Feedback>}
       <div className="v-budget-grid">
         {labels.map((label, index) => <article className="v-budget-tile" key={label}>
           <h3>{label}</h3>
-          <strong>{actualShares ? money(actualShares[index], index === 2) : '—'}</strong>
-          <p>{plan ? 'dari ' + money(plan.shares[index]) : 'Realisasi'}</p>
+          <strong className={remaining && remaining[index].remaining < 0n ? 'v-shortfall' : undefined}>
+            {remaining ? money(String(remaining[index].remaining)) : actualShares ? money(actualShares[index], index === 2) : '—'}
+          </strong>
+          <p>{remaining ? (index === 2 ? 'Sisa target · ' : 'Sisa alokasi · ') + money(String(remaining[index].used)) +
+            (index === 2 ? ' disetor neto dari ' : ' terpakai dari ') + money(String(remaining[index].target)) :
+            plan ? 'Target ' + money(plan.shares[index]) : 'Realisasi tercatat'}</p>
           {plan && actualShares && <Progress actual={actualShares[index]} target={plan.shares[index]} title={'Realisasi ' + label} />}
           {index === 0 && actual && <small>Termasuk cicilan {money(actual.installments)}</small>}
         </article>)}

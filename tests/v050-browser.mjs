@@ -51,8 +51,14 @@ async function state(viewport, reducedMotion = 'reduce') {
 
 async function route(page, id, label) {
   if (await heading(page, label).isVisible()) return;
-  const nav = page.getByRole('navigation', { name: page.viewportSize().width <= 750 ? 'Navigasi seluler' : 'Navigasi utama' });
-  await nav.locator('a[href="#' + id + '"]').click();
+  const mobile = page.viewportSize().width <= 750;
+  const nav = page.getByRole('navigation', { name: mobile ? 'Navigasi seluler' : 'Navigasi utama' });
+  if (mobile && id === 'utang') {
+    await nav.getByRole('link', { name: 'Lainnya' }).click();
+    await button(page, 'Utang & cicilan').click();
+  } else {
+    await nav.locator('a[href="#' + id + '"]').click();
+  }
   await visible(heading(page, label));
 }
 async function geometry(page) {

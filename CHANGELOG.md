@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 v0.6.0 · Simulasi beli dan rencana harian
+
+Pratinjau lokal membandingkan saldo hingga gajian sebelum dan sesudah pembelian tunai contoh. Jadwal terbuka tetap diperhitungkan saat pokok mencapai Rp0. Laporan menampilkan hari pengeluaran dan kontribusi tiap transaksi dalam kategori. [Tampilan dan usulan kebijakan](docs/GT2_V060_SIMULASI.md)
+
 ## GT2 v0.6.0 · Draft Issue #41
 
 Ringkasan memisahkan saldo operasional dan tabungan serta menampilkan sisa alokasi dan cicilan. Laporan K08 menambahkan rentang siklus, kalender dan pilihan tanggal, perbandingan dengan rentang setara serta transaksi sumber di Riwayat. Pratinjau lokal menambahkan CSV sintetis, Catat dari kategori terakhir, panduan memulai dan simulasi hingga gajian. [Tampilan dan hasil uji](docs/GT2_V060_REVIEW.md)

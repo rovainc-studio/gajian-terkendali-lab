@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyDraft, controllerFor, effective, exampleWorkspace, planningFacts } from '../src/v050/notebook';
 import { captureNative } from '../src/v050/native-intent';
 import { compareReports, reportRange } from '../src/v050/report';
-import { daysToPayday, openInstallments, remainingAllocations, scenario } from '../src/v050/daily-planning';
+import { daysToPayday, debtPositions, openInstallments, remainingAllocations, scenario } from '../src/v050/daily-planning';
 
 const cycle = { start: '2025-12-25', end: '2026-01-24' };
 const december = { start: '2025-12-01', end: '2025-12-31' };
@@ -110,7 +110,7 @@ describe('K08 laporan arus kas dari ledger', () => {
       split: { principal: '300000', interest: '20000', admin: '5000', penalty: '0' }, reason: 'Bukti sintetis' }, 'debit-known');
     expect(compareReports(confirmed, cycle).current).toMatchObject({ classificationPartial: false,
       totals: { unknown: 0n, expense: 2027500n, principal: 800000n, closing: 5972500n } });
-    expect(openInstallments(confirmed, effective(confirmed.native)).find(row => row.debt.id === 'laptop')?.remaining).toBeNull();
+    expect(openInstallments(debtPositions(confirmed, effective(confirmed.native))).find(row => row.debt.id === 'laptop')?.remaining).toBeNull();
   });
 
   it('keeps a signed cash adjustment out of economic expenses', () => {
@@ -146,7 +146,7 @@ describe('sisa alokasi dan simulasi sintetis', () => {
     const facts = planningFacts(state);
     expect(remainingAllocations(facts)?.map(row => row.remaining)).toEqual([1380000n, 1390000n, 130000n]);
     expect(daysToPayday(state.native.today, facts.cycle.end)).toBe(23);
-    expect(openInstallments(state, effective(state.native)).filter(row => row.due < facts.cycle.end))
+    expect(openInstallments(debtPositions(state, effective(state.native))).filter(row => row.due < facts.cycle.end))
       .toMatchObject([{ debt: { id: 'sepeda', hidden: true }, due: '2026-01-12', remaining: 300000n }]);
   });
 

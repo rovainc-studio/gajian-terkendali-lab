@@ -40,12 +40,19 @@ export function debtPosition(debt: Debt, events: readonly LedgerEvent[], histori
   });
   const knownHistorical = prior.reduce((sum, row) => sum + BigInt(row.split?.principal ?? '0'), 0n);
   const principal = paymentRows.reduce((sum, row) => sum + BigInt(row.split?.principal ?? '0'), knownHistorical);
-  const pending = prior.some(row => !row.split) || paymentRows.some(row => !row.split);
+  const payments = [...prior, ...paymentRows];
+  const pending = payments.some(row => !row.split);
+  const withoutDue = (row: typeof payments[number]) => !row.due &&
+    (!row.split || BigInt(row.split.principal) + BigInt(row.split.interest) > 0n);
+  // Confirmed evidence before the first slot from the pre-baseline register establishes principal.
+  // A post-baseline debit can be an advance payment even if its date precedes the first slot.
+  const unlinked = paymentRows.some(withoutDue) || prior.some(row =>
+    withoutDue(row) && (!row.split || row.date >= debt.firstDue));
   const obligation = BigInt(debt.principal);
   const difference = obligation - principal;
   const scheduled = Array.from({ length: debt.installments }, (_, index) => {
     const due = shiftPayday(debt.firstDue, index, +debt.firstDue.slice(-2));
-    const linked = [...prior, ...paymentRows].filter(row => row.due === due);
+    const linked = payments.filter(row => row.due === due);
     const pending = linked.some(row => !row.split);
     // Provisional K07 rule for this local draft. Only confirmed principal and interest satisfy a slot.
     const fulfilled = linked.reduce((sum, row) =>
@@ -53,18 +60,21 @@ export function debtPosition(debt: Debt, events: readonly LedgerEvent[], histori
     const amount = debt.monthly === null ? null : BigInt(debt.monthly);
     const status: 'unknown' | 'covered' | 'partial' | 'late' | 'planned' = amount === null ? 'unknown' :
       fulfilled >= amount ? 'covered' : fulfilled > 0n ? 'partial' : pending ? 'unknown' : due < today ? 'late' : 'planned';
-    return { due, fulfilled: fulfilled.toString(), pending, status };
+    const remaining = status === 'covered' ? '0' :
+      amount === null || pending || unlinked ? null : (amount - fulfilled).toString();
+    return { due, fulfilled: fulfilled.toString(), pending, status, remaining };
   });
-  return { debt, effective: paymentRows, prior, pending, paid: principal.toString(),
-    remaining: pending ? null : (difference > 0n ? difference : 0n).toString(),
+  const remaining = pending ? null : (difference > 0n ? difference : 0n).toString();
+  const next = scheduled.find(slot => slot.remaining !== '0');
+  return { debt, effective: paymentRows, prior, pending, unlinked, paid: principal.toString(), remaining,
     historicalExcess: knownHistorical > obligation, excess: difference < 0n,
-    scheduled, next: scheduled.find(item => item.status !== 'covered') };
+    scheduled, next, settled: remaining === '0' && !next };
 }
 
 export function installmentRatio(positions: readonly ReturnType<typeof debtPosition>[], salary: string | null) {
-  const active = positions.filter(item => !item.debt.removed && item.remaining !== '0');
-  const known = active.reduce((sum, item) => sum + BigInt(item.debt.monthly ?? '0'), 0n);
-  const partial = active.some(item => item.pending || item.debt.monthly === null);
+  const active = positions.filter(item => !item.debt.removed && !item.settled);
+  const known = active.reduce((sum, item) => sum + BigInt(item.next ? item.debt.monthly ?? '0' : '0'), 0n);
+  const partial = active.some(item => item.pending || item.debt.monthly === null || item.next?.remaining === null || !item.next && item.remaining !== '0');
   const denominator = salary === null ? 0n : requireIdr(salary);
   const tenths = denominator ? (known * 1000n + denominator / 2n) / denominator : null;
   return { monthly: known.toString(), partial, tenths: tenths?.toString() ?? null,

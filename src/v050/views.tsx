@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Button, Icon } from '../m2/ui';
 import { addCalendarDays } from '../../engineering/m3_1-native/business-date';
 import { classifyFlows } from '../../engineering/m3_1-native/ledger-events';
-import { daysToPayday, openInstallments, remainingAllocations } from './daily-planning';
+import { budgetCoverage, daysToPayday, debtPositions, openInstallments, remainingAllocations } from './daily-planning';
 import { daysBetween } from './report';
 import type { Cycle } from '../../engineering/m3_1-native/payday-plan';
 import type { PreviewController } from '../native-preview/controller';
@@ -79,9 +79,9 @@ export function activity(state: Workspace, controller: PreviewController) {
   return [...ordinary.map(row => ({ ...row, editable: true })), ...other].sort((a, b) => b.date.localeCompare(a.date));
 }
 
-export function Feed({ rows, actions, grouped, empty }: {
+export function Feed({ rows, actions, grouped, empty, contributions }: {
   rows: ReturnType<typeof activity>; actions?: (id: string, action: 'correct' | 'cancel') => void;
-  grouped?: boolean; empty?: string;
+  grouped?: boolean; empty?: string; contributions?: ReadonlyMap<string, bigint>;
 }) {
   if (!rows.length) return <p className="v-empty">{empty ?? 'Tidak ada transaksi yang cocok.'}</p>;
   if (grouped) {
@@ -92,7 +92,7 @@ export function Feed({ rows, actions, grouped, empty }: {
       groups.set(row.date, entries);
     }
     return <div className="v-feed-groups">{[...groups].map(([date, entries]) => <section key={date}>
-      <h2>{dateText(date, true)}</h2><Feed rows={entries} actions={actions} />
+      <h2>{dateText(date, true)}</h2><Feed rows={entries} actions={actions} contributions={contributions} />
     </section>)}</div>;
   }
   return <ul className="v-feed">{rows.map(row => {
@@ -116,6 +116,7 @@ export function Feed({ rows, actions, grouped, empty }: {
       <div className={'v-feed-amount' + (positive ? ' v-positive' : '')}>
         <strong>{positive ? '+' : transfer || adjustment ? '' : '−'}{money(row.amount, adjustment)}</strong>
         <small>{dateText(row.date)}{BigInt(row.fee || '0') > 0n && ' · biaya ' + money(row.fee)}</small>
+        {contributions?.has(row.id) && <small className="v-feed-contribution">Di kategori ini {money(String(contributions.get(row.id)))}</small>}
       </div>
     </li>;
   })}</ul>;
@@ -125,18 +126,24 @@ export function Overview({ state, controller, onEntry, select, blocked, recent, 
   state: Workspace; controller: PreviewController; onEntry: () => void; select: (screen: string) => void; blocked?: boolean;
   recent?: { label: string; open: () => void }; activityRows: ReturnType<typeof activity>;
 }) {
-  const { cycle, actual, plan } = planningFacts(state);
+  const { cycle, actual, plan, events } = planningFacts(state);
   const ledger = controller.projection;
   const balance = ledger.ok && ledger.value.cashStatus === 'confirmed' ? ledger.value.balances : null;
-  const upcoming = openInstallments(state, effective(state.native)).filter(row => !row.debt.hidden).slice(0, 2);
+  const installments = openInstallments(debtPositions(state, events));
+  const upcoming = installments.filter(row => !row.debt.hidden).slice(0, 2);
+  const hiddenBeforePayday = installments.filter(row => row.debt.hidden && row.due < cycle.end).length;
   const remaining = remainingAllocations({ actual, plan });
+  const budget = budgetCoverage(actual);
   const periodDays = daysBetween(cycle.start, cycle.end);
   const passedDays = daysBetween(cycle.start, state.native.today) + 1;
   const daysLeft = daysToPayday(state.native.today, cycle.end);
 
   return <>
     <ScreenHead title="Ringkasan" subtitle={dateText(state.native.today, true)} actions={
-      <Button variant="primary" onClick={onEntry} disabled={blocked}><Icon name="add-circle-bold-duotone" />Catat transaksi</Button>} />
+      <div className="v-actions v-overview-entry">
+        <Button variant="primary" onClick={onEntry} disabled={blocked}><Icon name="add-circle-bold-duotone" />Catat transaksi</Button>
+        {recent && <Button variant="quiet" onClick={recent.open} disabled={blocked}>Catat · {recent.label}</Button>}
+      </div>} />
     <div className="v-overview-top">
       <section className="v-hero" aria-label="Saldo kas">
         <div className="v-hero-heading"><Icon name="wallet-broken" /><span>Total kas tercatat</span></div>
@@ -153,7 +160,7 @@ export function Overview({ state, controller, onEntry, select, blocked, recent, 
         </div>
         <div className="v-cycle-progress"><progress max={periodDays} value={passedDays} aria-label="Hari berjalan pada siklus" />
           <small>Hari {passedDays} dari {periodDays} · {daysLeft} hari lagi ke {dateText(cycle.end)}</small></div>
-        <Button onClick={() => select('rencana')} variant="quiet">Lihat rencana <span aria-hidden="true">→</span></Button>
+        <Button onClick={() => select('rencana')} variant="quiet">Buka Rencana <span aria-hidden="true">→</span></Button>
       </Panel>
     </div>
     <section className="v-flow-strip" aria-label="Arus kas siklus berjalan">
@@ -170,10 +177,11 @@ export function Overview({ state, controller, onEntry, select, blocked, recent, 
         {remaining ? <ul className="v-breakdown">{remaining.map(row => <li key={row.label}>
           <div><span>{row.label}</span><strong className={row.remaining < 0n ? 'v-shortfall' : undefined}>{money(String(row.remaining))}</strong></div>
           <Progress actual={String(row.used)} target={String(row.target)} title={'Realisasi ' + row.label} />
-          <small>{money(String(row.used))} dipakai dari {money(String(row.target))}</small>
+          <small>{money(String(row.used))} {row.label === 'Tabungan' ? 'disetor neto dari' : 'terpakai dari'} {money(String(row.target))}</small>
         </li>)}</ul> : <p className="v-empty">{plan ? 'Sisa alokasi menunggu cakupan ledger.' : 'Belum ada anggaran untuk siklus ini.'}</p>}
-        {remaining && actual && (BigInt(actual.unmapped) > 0n || BigInt(actual.unknown) > 0n) &&
-          <p className="v-note">Sisa alokasi berdasarkan biaya terpetakan. Periksa biaya lain di Laporan.</p>}
+        {remaining && budget && (budget.unmapped > 0n || budget.unknown > 0n) &&
+          <p className="v-note v-budget-note"><strong>Anggaran sebagian.</strong> {budget.unmapped > 0n && money(String(budget.unmapped)) + ' belum dipetakan. '}
+            {budget.unknown > 0n && money(String(budget.unknown)) + ' menunggu klasifikasi.'}</p>}
       </Panel>
       <Panel className="v-overview-due">
         <PanelHead title="Cicilan terdekat" action={<Button variant="quiet" onClick={() => select('utang')}>Lihat jadwal</Button>} />
@@ -181,13 +189,11 @@ export function Overview({ state, controller, onEntry, select, blocked, recent, 
           <div><strong>{row.debt.name}</strong><small>{dateText(row.due, true)}{row.due < state.native.today && ' · lewat jatuh tempo'}</small></div>
           <strong>{row.remaining === null ? 'Belum pasti' : money(String(row.remaining))}</strong>
         </li>)}</ul> : <p className="v-empty">Belum ada jadwal pada daftar utang terlihat.</p>}
+        {hiddenBeforePayday > 0 && <p className="v-note">{hiddenBeforePayday} cicilan tersembunyi sebelum gajian.</p>}
         <Button variant="quiet" onClick={() => select('laporan')}>Lihat laporan arus kas <span aria-hidden="true">→</span></Button>
       </Panel>
     </div>
-    <Panel><PanelHead title="Transaksi terbaru" action={<div className="v-actions">
-      {recent && <Button variant="quiet" onClick={recent.open} disabled={blocked}>Catat · {recent.label}</Button>}
-      <Button variant="quiet" onClick={() => select('riwayat')}>Lihat semua</Button>
-    </div>} />
+    <Panel><PanelHead title="Transaksi terbaru" action={<Button variant="quiet" onClick={() => select('riwayat')}>Lihat semua</Button>} />
       <Feed rows={activityRows.filter(item => item.active).slice(0, 5)} empty="Belum ada transaksi tercatat." />
     </Panel>
   </>;
