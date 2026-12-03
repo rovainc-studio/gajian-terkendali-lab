@@ -60,6 +60,7 @@ export function RecoveryKit() {
     <p>Pilih identitas, bukti dari sumber tepercaya yang terpisah, dan arsip privat. Pemeriksaan hanya membaca berkas di browser ini.
       Hasil menunjukkan kecocokan sampai versi yang diberikan. Periksa versi terakhir sebelum pairing. Kit dan workbook yang sama-sama
       dikembalikan ke versi lama dapat tetap terlihat cocok.</p>
+    <p>Kepemilikan, izin privat, dan struktur sheet diperiksa saat pairing ke workbook.</p>
     <form onSubmit={inspect} onChange={() => setOutcome(undefined)}>
       <fieldset disabled={busy}>
         <div className="fields">
