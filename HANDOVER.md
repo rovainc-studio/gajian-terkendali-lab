@@ -186,3 +186,7 @@ PR #47 di-merge pada `1575872` setelah review independen atas head `591e0ed`. Pr
 ## GT2 Layout 4 · Kandidat harian sintetis
 
 PR #54 digabung pada `a53f951`. Grid emulator beralokasi tetap dan penyimpanan checkpoint IndexedDB opt-in lulus review independen. Benchmark 10.000 mutasi cocok dengan oracle kas sampai Rp0. Kandidat harian terpisah menggunakan komponen formulir Native, engine Layout 4 dan workbook loopback di memori. Cadangan arsip dan bukti dipisah. Restart workbook memerlukan arsip dan bukti tepercaya. Batas pemakaian dan prosedur uji ada di panduan lokal. [Bukti PR #54](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/54#issuecomment-7352087532) · [Panduan lokal](docs/GT2_LAYOUT4_DAILY.md)
+
+## GT2 Layout 4 · Hosted Daily Preview
+
+PR #56 menyediakan build statis sintetis untuk pemeriksaan HP. Kandidat memakai memori halaman, CSP ketat, formulir latihan dan laporan yang berasal dari engine Layout 4. Jalur rilis tersendiri memakai alias preview harian dan mempertahankan preview sebelumnya. Status upload dan bukti provider dicatat pada Issue #41. [Checklist HP dan jalur rilis](docs/GT2_LAYOUT4_HOSTED_DAILY.md) · [Rencana proof Google Sheets dummy](docs/GT2_LAYOUT4_SHEETS_PROOF_PLAN.md)
