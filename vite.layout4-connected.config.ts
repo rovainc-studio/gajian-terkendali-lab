@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -42,7 +42,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
       name: 'layout4-connected-loopback',
       configurePreviewServer(server) {
         if (server.config.preview.host !== host || server.config.preview.port !== port) throw new Error('Gunakan origin M1 ' + origin);
-        const provider = actual ? undefined : new SheetsProvider(pilot ? 'pilot-fixture' : 'proof');
+        const fixtureRun = pilot ? randomUUID() : RUN;
+        const provider = actual ? undefined : new SheetsProvider(pilot ? 'pilot-fixture' : 'proof', fixtureRun);
         let actualRun: DailyRun | undefined;
         let clientId: string | undefined;
         let approvedOwner = OWNER;
@@ -69,7 +70,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
           void (async () => {
             if (action === 'activate') {
               fixtureDeadline ??= Date.now() + CAP.minutes * 60_000;
-              const run = actualRun?.start() ?? { run: RUN, deadline: fixtureDeadline };
+              const run = actualRun?.start() ?? { run: fixtureRun, deadline: fixtureDeadline };
               response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...run, approvedOwner, clientId }));
               return;
             }

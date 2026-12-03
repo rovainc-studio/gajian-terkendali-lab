@@ -285,7 +285,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       setVerifiedHistory(result);
       setEntries(activeEntries(result.records));
     } catch (error) {
-      setNeedsRefresh(true);
+      if (error instanceof Error && error.message.startsWith('Checkpoint berubah selama pembacaan.')) {
+        setNeedsRefresh(true);
+      } else {
+        setUnavailable(true);
+      }
       throw error;
     }
   }

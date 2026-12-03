@@ -22,9 +22,9 @@ function assert(condition: unknown): asserts condition {
 }
 
 export class SheetsProvider {
-  constructor(private readonly profile: WorkbookProfile = 'proof') {
+  constructor(private readonly profile: WorkbookProfile = 'proof', private readonly run = RUN) {
     this.identity = { id: FILE, mimeType: MIME, ownedByMe: true, trashed: false, isAppAuthorized: true,
-      capabilities: { canEdit: true }, appProperties: appProperties(RUN, profile) };
+      capabilities: { canEdit: true }, appProperties: appProperties(run, profile) };
   }
   readonly calls: Call[] = [];
   readonly identity;
@@ -54,7 +54,7 @@ export class SheetsProvider {
     if (pathname === '/drive/v3/files') {
       assert(!this.created);
       assert(searchParams.get('fields') === 'id');
-      assert(encodeEqual(body, { name: TITLE, mimeType: MIME, appProperties: appProperties(RUN, this.profile) }));
+      assert(encodeEqual(body, { name: TITLE, mimeType: MIME, appProperties: appProperties(this.run, this.profile) }));
       this.created = true;
       return { id: FILE };
     }
