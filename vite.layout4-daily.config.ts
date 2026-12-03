@@ -8,6 +8,7 @@ export default defineConfig({
   publicDir: false,
   envDir: false,
   envPrefix: [],
+  define: { __GT2_DAILY_HOSTED__: false },
   plugins: [localWorkbook()],
   resolve: { alias: { 'node:crypto': fileURLToPath(new URL('./layout4-review/browser-crypto.ts', import.meta.url)) } },
   server: { host: '127.0.0.1', hmr: false, ws: false, headers },

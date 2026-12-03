@@ -1,20 +1,31 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { preview } from 'vite';
 
 const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
 const { chromium } = tools('playwright-core');
 const { AxeBuilder } = tools('@axe-core/playwright');
+const hosted = process.argv.includes('--hosted');
 const origin = 'https://layout4-daily.test';
-const directory = resolve('dist-layout4-daily');
+const directory = resolve(hosted ? 'dist-layout4-hosted' : 'dist-layout4-daily');
+const headers = hosted ? Object.fromEntries((await readFile(resolve(directory, '_headers'), 'utf8'))
+  .trimEnd().split('\n').slice(1).map(line => line.trim().split(/: (.*)/).slice(0, 2))) : undefined;
+const assets = hosted ? await readdir(resolve(directory, 'assets')) : [];
+if (hosted) {
+  assert.equal(assets.length, 2);
+  assert.deepEqual(assets.map(file => file.split('.').at(-1)).sort(), ['css', 'js']);
+  const js = await readFile(resolve(directory, 'assets', assets.find(file => file.endsWith('.js'))), 'utf8');
+  assert.doesNotMatch(js, /indexedDB|localStorage|sessionStorage|_layout4_synthetic|localhost|127[.]0[.]0[.]1|\bfetch\(|accounts[.]google[.]com|googleapis[.]com|sourceMappingURL|Pulihkan dari arsip|Lanjutkan sesi tersimpan/);
+  assert.match(headers['Content-Security-Policy'], /(?:^|; )connect-src 'none'(?:;|$)/);
+}
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium' });
 
 try {
   for (const [width, colorScheme] of [[320, 'light'], [390, 'dark'], [768, 'light'], [1440, 'dark']]) {
-    const context = await browser.newContext({ viewport: { width, height: 780 }, colorScheme, reducedMotion: 'reduce' });
-    const outbound = [], errors = [];
+    const context = await browser.newContext({ viewport: { width, height: 780 }, colorScheme, reducedMotion: 'reduce', hasTouch: width <= 390 });
+    const outbound = [], errors = [], paths = [];
     await context.addInitScript(() => {
       for (const name of ['localStorage', 'sessionStorage', 'indexedDB', 'caches']) {
         Object.defineProperty(window, name, { get() { throw Error('Storage accessed: ' + name); } });
@@ -26,15 +37,22 @@ try {
         outbound.push(request.href);
         return route.abort();
       }
+      paths.push(request.pathname);
       const path = request.pathname === '/' ? 'index.html' : request.pathname.slice(1);
-      if (path !== 'index.html' && !/^assets\/index-[A-Za-z0-9_-]+\.(css|js)$/.test(path)) {
-        return route.fulfill({ status: 404, body: 'Fixture unavailable' });
+      if (path !== 'index.html' && !/^assets\/index-[A-Za-z0-9_-]+\.(css|js)$/.test(path) &&
+          !(hosted && path === 'licenses/THIRD-PARTY.txt')) {
+        return route.fulfill(hosted ? { status: 404, path: resolve(directory, '404.html'), headers } : { status: 404, body: 'Fixture unavailable' });
       }
-      return route.fulfill({ path: resolve(directory, path) });
+      return route.fulfill({ path: resolve(directory, path), headers });
     });
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(origin);
+    const root = await page.goto(origin);
+    if (hosted) {
+      assert.equal(root.headers()['content-security-policy'], headers['Content-Security-Policy']);
+      await page.getByText(/Sesi direset saat halaman dimuat ulang atau ditutup/).waitFor();
+      assert.equal(await page.getByRole('checkbox', { name: 'Simpan checkpoint latihan di browser ini' }).count(), 0);
+    }
     const accessible = async () => {
       const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
       assert.deepEqual(result.violations.map(row => row.id), []);
@@ -51,6 +69,10 @@ try {
     await activate('Mulai sesi latihan');
     await version(0);
     await cash('Rp980.000');
+    if (hosted) {
+      assert.equal(await page.getByLabel('Nominal (Rp)', { exact: true }).getAttribute('inputmode'), 'numeric');
+      assert.equal(await page.getByLabel('Tanggal transaksi', { exact: true }).getAttribute('type'), 'date');
+    }
     const post = async (kind, amount, fee, next) => {
       await choose('Jenis transaksi', kind);
       await choose('Rekening asal', 'ops');
@@ -120,16 +142,58 @@ try {
       await version(13);
       await page.getByText('Hari ke-28 mulai 2026-11-01', { exact: true }).waitFor();
       await cash('Rp980.680');
+      if (hosted) {
+        await choose('Rekening asal', 'ops');
+        await fill('Nominal (Rp)', '0');
+        await activate('Simpan transaksi');
+        await page.getByRole('status').filter({ hasText: 'Aturan finansial' }).waitFor();
+        await version(13);
+        const keypad = page.getByLabel('Nominal (Rp)', { exact: true });
+        await keypad.fill('');
+        await keypad.pressSequentially('1200');
+        assert.equal(await keypad.inputValue(), '1.200');
+        await page.getByText('Latihan memulihkan simpan', { exact: true }).click();
+        await activate('Siapkan simulasi simpan tertunda');
+        await activate('Simpan transaksi');
+        await page.getByRole('status').filter({ hasText: 'Simpan tertunda' }).waitFor();
+        await version(13);
+        await cash('Rp980.680');
+        assert(await page.getByRole('button', { name: 'Simpan transaksi' }).isDisabled());
+        await activate('Periksa ulang simpan');
+        await version(14);
+        await cash('Rp979.480');
+        assert.equal(await page.getByText('Pengeluaran · 2026-12-01 · Rp1.200', { exact: true }).count(), 1);
+      }
     }
     await accessible();
+    if (hosted && process.env.GT_SCREENSHOTS) await page.screenshot({
+      path: resolve(process.env.GT_SCREENSHOTS, `daily-${width}-${colorScheme}.png`), animations: 'disabled',
+    });
     await page.reload();
     await page.getByRole('button', { name: 'Mulai sesi latihan' }).waitFor();
     assert.deepEqual(outbound, []);
     assert.deepEqual(errors, []);
+    if (hosted) {
+      assert.deepEqual([...new Set(paths)].sort(), ['/', ...assets.map(file => '/assets/' + file)].sort());
+      const direct = await context.newPage();
+      for (const [path, expected] of [['/_headers', 404], ['/missing', 404], ['/licenses/THIRD-PARTY.txt', 200],
+        ...assets.map(file => ['/assets/' + file, 200])]) {
+        const response = await direct.goto(origin + path);
+        assert.equal(response.status(), expected, path);
+        assert.equal(response.headers()['content-security-policy'], headers['Content-Security-Policy'], path);
+        assert.equal(response.headers()['cache-control'], 'no-store', path);
+      }
+    }
     await context.close();
     console.log(`Layout 4 daily-use Chromium ${width}px ${colorScheme} lulus`);
   }
 
+  if (!hosted) await testDurable();
+} finally {
+  await browser.close();
+}
+
+async function testDurable() {
   const configFile = resolve('vite.layout4-daily.config.ts');
   const firstServer = await preview({ configFile, preview: { port: 0 } });
   let server = firstServer;
@@ -287,6 +351,4 @@ try {
     await context.close();
     await server.close();
   }
-} finally {
-  await browser.close();
 }
