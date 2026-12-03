@@ -13,5 +13,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "layout4-review", "layout4-daily", "layout4-daily-rest", "vite.layout4-daily-rest.config.ts", "layout4-sheets-proof", "vite.layout4-sheets-proof.config.ts", "vite.layout4-daily.config.ts", "vite.layout4-hosted.config.ts", "vite.layout4-review.config.ts", "tests", "engineering", "sandbox", "alpha", "alpha-v050", "vite.alpha.config.ts", "vite.v050.config.ts", "vite.v050-connected.config.ts", "vite.v050-https.config.ts", "vite.sandbox.config.ts"]
+  "include": ["src", "layout4-review", "layout4-daily", "layout4-daily-rest", "layout4-connected", "vite.layout4-connected.config.ts", "vite.layout4-daily-rest.config.ts", "layout4-sheets-proof", "vite.layout4-sheets-proof.config.ts", "vite.layout4-daily.config.ts", "vite.layout4-hosted.config.ts", "vite.layout4-review.config.ts", "tests", "engineering", "sandbox", "alpha", "alpha-v050", "vite.alpha.config.ts", "vite.v050.config.ts", "vite.v050-connected.config.ts", "vite.v050-https.config.ts", "vite.sandbox.config.ts"]
 }

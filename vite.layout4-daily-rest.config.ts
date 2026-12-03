@@ -10,7 +10,7 @@ export default defineConfig(({ command, isPreview }) => {
     publicDir: false,
     envDir: false,
     envPrefix: [],
-    define: { __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: true },
+    define: { __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: true, __GT2_DAILY_CONNECTED__: false },
     resolve: { alias: { 'node:crypto': fileURLToPath(new URL('./layout4-review/browser-crypto.ts', import.meta.url)) } },
     plugins: [{
       name: 'layout4-daily-rest-loopback',

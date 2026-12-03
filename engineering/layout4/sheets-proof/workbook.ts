@@ -46,11 +46,13 @@ export class RestProofWorkbook implements WorkbookTransport {
   private constructor(readonly binding: Binding, private readonly identity: Identity, private readonly send: Send, private readonly approvedOwner: string,
     private readonly beforeWrite?: () => Promise<void>) {}
 
-  static async create(run: string, setup: Setup, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>) {
+  static async create(run: string, setup: Setup, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>,
+    bindCreated?: (fileId: string) => Promise<void>) {
     await verifiedOwner(send, approvedOwner);
     const created = await send(fileCreate(run)) as { id?: unknown };
     const fileId = created?.id;
     check(typeof fileId === 'string', 'Pembuatan dummy belum pasti. Jangan membuat ulang.');
+    if (bindCreated) await bindCreated(fileId);
     const binding = await ownerBinding(send, fileId, run, approvedOwner);
     const sheetId = seedSheet(fileId, await send(topology(fileId)));
     const initial = bootstrap(binding, setup);
@@ -124,6 +126,12 @@ export class RestProofWorkbook implements WorkbookTransport {
     const call = batchCall(this.identity.fileId, requests);
     check(bytes(call.body!) <= LIMIT.batchBytes, 'Batch fisik dummy melampaui batas byte.');
     this.staged = { raw, call, count: requests.length, checked: last.cells };
+  }
+
+  restorePending(plan: ReadPlan, raw: string) {
+    // A new transport after reload has no physical staging. Layout4 has already
+    // checked the trusted prior head and recomputed the exact logical batch.
+    if (this.staged?.raw !== raw) this.preflight(plan, raw);
   }
 
   async atomic(raw: string, fault?: Fault) {
