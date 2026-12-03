@@ -357,9 +357,14 @@ function App() {
         return;
       }
       setPending(false);
-      if (!confirmed || !afterPending.current) setEntries(await history(client));
-      afterPending.current?.();
+      const accepted = afterPending.current;
       afterPending.current = undefined;
+      if (durable) {
+        // A different tab may have originated the shared pending batch.
+        await show(client, true);
+        return;
+      }
+      accepted?.();
       setConfirmed(snapshot(client));
       setStatus('Perubahan terverifikasi.');
     });

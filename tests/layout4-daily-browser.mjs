@@ -237,6 +237,20 @@ try {
     await otherVersion(6);
     await other.getByText('Rp977.975', { exact: true }).waitFor();
     assert.equal(await other.getByRole('region', { name: 'Transaksi aktif sesi ini' }).locator('details').count(), 5);
+    await fillExpense(page, '25');
+    await page.route('**/_layout4_synthetic/atomic', route => route.abort(), { times: 1 });
+    await activate('Simpan transaksi');
+    await page.getByRole('status').filter({ hasText: 'Simpan tertunda' }).waitFor();
+    await fillExpense(other, '800');
+    await otherButton('Simpan transaksi').click();
+    await other.getByRole('status').filter({ hasText: 'Simpan tertunda' }).waitFor();
+    await otherButton('Periksa ulang simpan').click();
+    await otherVersion(7);
+    await other.getByText('Pengeluaran · 2026-12-01 · Rp25', { exact: true }).waitFor();
+    assert.equal(await other.getByText('Pengeluaran · 2026-12-01 · Rp800', { exact: true }).count(), 0);
+    assert.equal(await other.getByRole('region', { name: 'Transaksi aktif sesi ini' }).locator('details').count(), 6);
+    await activate('Periksa ulang simpan');
+    await version(7);
     await other.close();
 
     const download = async label => {
@@ -263,8 +277,8 @@ try {
       name: 'proof.json', mimeType: 'application/json', buffer: witness,
     });
     await activate('Verifikasi dan pulihkan');
-    await version(6);
-    await page.getByText('Rp977.975', { exact: true }).waitFor();
+    await version(7);
+    await page.getByText('Rp977.950', { exact: true }).waitFor();
     const violations = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     assert.deepEqual(violations.violations.map(row => row.id), []);
     assert.deepEqual(outside, []);
