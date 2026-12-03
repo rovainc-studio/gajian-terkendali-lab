@@ -151,13 +151,14 @@ export async function connectDaily(config: Activation, mode: EntryMode, durable:
     const bindCreated = __GT2_CONNECTED_ACTUAL__ || __GT2_BOUNDED_PILOT__ ? async (fileId: string) => {
       await accepted('bind', signal, hash(checkedFileId(fileId)), config.ticket);
     } : undefined;
-    const { workbook, invitation } = await RestProofWorkbook.create(config.run, setup, send, config.approvedOwner, beforeWrite, bindCreated, profile)
-      .catch(async error => {
-        if (__GT2_BOUNDED_PILOT__) await halt();
-        throw error;
-      });
-    const { witness: trusted, ...selection } = invitation;
-    return attach(workbook, selection, trusted);
+    try {
+      const { workbook, invitation } = await RestProofWorkbook.create(config.run, setup, send, config.approvedOwner, beforeWrite, bindCreated, profile);
+      const { witness: trusted, ...selection } = invitation;
+      return await attach(workbook, selection, trusted);
+    } catch (error) {
+      if (__GT2_BOUNDED_PILOT__) await halt();
+      throw error;
+    }
   }
   check(target && witness, 'Pilih workbook dan tempel bukti tepercaya yang disimpan terpisah.');
   try {
