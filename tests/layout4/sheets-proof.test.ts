@@ -28,6 +28,33 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     expect(writes(provider)).toHaveLength(2);
   });
 
+  it('exports the final allowed head and refuses another mutation before sending or saving pending', async () => {
+    // Exercise the physical fixture at its format limit independently of a run's HTTP call budget.
+    const provider = new SheetsProvider();
+    const { client, workbook } = await paired(provider);
+    for (let version = 1; version <= 64; version++) {
+      await client.commit(draft(client, 'limit-' + version, '1'));
+    }
+    const witness = client.witness();
+    expect(witness.head.version).toBe(64);
+    expect(writes(provider)).toHaveLength(65);
+
+    const beforeLimit = client.device.read();
+    await expect(client.commit(draft(client, 'over-limit', '1'))).rejects.toThrow(/Batas 64 mutasi/);
+    expect(client.device.read()).toEqual(beforeLimit);
+    expect(writes(provider)).toHaveLength(65);
+
+    const beforeExport = provider.calls.length;
+    const archive = await client.exportArchive();
+    const exportCalls = provider.calls.slice(beforeExport);
+    expect(exportCalls.filter(call => call.channel === 'drive')).toHaveLength(3);
+    expect(exportCalls.filter(call => call.channel === 'reads')).toHaveLength(11);
+    expect(exportCalls.filter(call => call.channel === 'writes')).toHaveLength(0);
+    expect(verifyArchive(workbook.binding, archive, witness).projection).toMatchObject({
+      tracked: amount(64 * 24), difference: '0', count: 64,
+    });
+  });
+
   it('checks the approved account before any workbook is created', async () => {
     const provider = new SheetsProvider();
     provider.email = 'other@example.invalid';
