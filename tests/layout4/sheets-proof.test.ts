@@ -4,7 +4,7 @@ import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbo
 import { ProofHttp } from '../../engineering/layout4/sheets-proof/http';
 import { CAP, appProperties, batchCall, fileCreate, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
 import { clock, expense, opening } from './fixtures';
-import { FILE, OWNER, RUN, SheetsProvider } from './sheets-proof-provider';
+import { FILE, OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
 
 async function paired(provider: SheetsProvider, beforeWrite?: () => Promise<void>) {
   const initial = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, beforeWrite);

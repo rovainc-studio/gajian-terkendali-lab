@@ -1,9 +1,8 @@
-import { expect } from 'vitest';
-import { hash } from '../../engineering/layout4/wire';
-import { DENSE_COLUMNS, DENSE_ROWS, denseOffsets } from '../../engineering/layout4/sheets-grid';
-import { ProofHttpError } from '../../engineering/layout4/sheets-proof/http';
-import { appProperties, gridFields, MIME, TITLE, topologyFields } from '../../engineering/layout4/sheets-proof/protocol';
-import type { Call } from '../../engineering/layout4/sheets-proof/protocol';
+import { check, encodeEqual, hash } from '../engineering/layout4/wire';
+import { DENSE_COLUMNS, DENSE_ROWS, denseOffsets } from '../engineering/layout4/sheets-grid';
+import { ProofHttpError } from '../engineering/layout4/sheets-proof/http';
+import { appProperties, gridFields, MIME, TITLE, topologyFields } from '../engineering/layout4/sheets-proof/protocol';
+import type { Call } from '../engineering/layout4/sheets-proof/protocol';
 
 export const FILE = 'dummy-google-file-123';
 export const RUN = '12345678-abcd-4abc-8abc-123456789012';
@@ -16,6 +15,10 @@ type Cell = { userEnteredValue?: { stringValue?: string; formulaValue?: string; 
 type Request = { updateSheetProperties?: { properties: object; fields: string };
   updateCells?: { start: { sheetId: number; rowIndex: number; columnIndex: number }; rows: { values: Cell[] }[]; fields: string };
   createDeveloperMetadata?: { developerMetadata: Guard } };
+
+function assert(condition: unknown): asserts condition {
+  check(condition, 'Permintaan fixture REST tidak sesuai.');
+}
 
 export class SheetsProvider {
   readonly calls: Call[] = [];
@@ -39,46 +42,43 @@ export class SheetsProvider {
 
   readonly send = async (call: Call): Promise<unknown> => {
     this.calls.push(call);
-    const { pathname, searchParams } = new URL(call.url);
+    const { origin, pathname, searchParams } = new URL(call.url);
+    const channel = pathname.startsWith('/drive/') ? 'drive' : pathname.endsWith(':batchUpdate') ? 'writes' : 'reads';
+    assert(call.channel === channel && origin === (channel === 'drive' ? 'https://www.googleapis.com' : 'https://sheets.googleapis.com'));
+    assert((call.body !== undefined) === (pathname === '/drive/v3/files' || channel === 'writes' || pathname.endsWith(':getByDataFilter')));
     const body = call.body === undefined ? undefined : JSON.parse(call.body);
     if (pathname === '/drive/v3/files') {
-      expect(this.created).toBe(false);
-      expect(searchParams.get('fields')).toBe('id');
-      expect(body).toEqual({ name: TITLE, mimeType: MIME, appProperties: appProperties(RUN) });
+      assert(!this.created);
+      assert(searchParams.get('fields') === 'id');
+      assert(encodeEqual(body, { name: TITLE, mimeType: MIME, appProperties: appProperties(RUN) }));
       this.created = true;
       return { id: FILE };
     }
     if (pathname === '/drive/v3/about') {
-      expect(searchParams.get('fields')).toBe('user(permissionId,emailAddress)');
+      assert(searchParams.get('fields') === 'user(permissionId,emailAddress)');
       return { user: { permissionId: this.principal, emailAddress: this.email } };
     }
-    expect(this.created).toBe(true);
+    assert(this.created);
     if (pathname === '/drive/v3/files/' + FILE) {
-      expect(searchParams.get('fields')).toBe('id,mimeType,ownedByMe,trashed,driveId,isAppAuthorized,appProperties,capabilities(canEdit)');
+      assert(searchParams.get('fields') === 'id,mimeType,ownedByMe,trashed,driveId,isAppAuthorized,appProperties,capabilities(canEdit)');
       return structuredClone(this.identity);
     }
     if (pathname === '/drive/v3/files/' + FILE + '/permissions') {
-      expect(searchParams.get('includePermissionsForView')).toBe('published');
-      expect(searchParams.get('fields')).toBe('nextPageToken,permissions(id,type,role,view,deleted)');
+      assert(searchParams.get('includePermissionsForView') === 'published');
+      assert(searchParams.get('fields') === 'nextPageToken,permissions(id,type,role,view,deleted)');
       return structuredClone(this.permissions);
     }
     const prefix = '/v4/spreadsheets/' + FILE;
     if (pathname === prefix) {
-      expect(searchParams.get('fields')).toBe(topologyFields);
+      assert(searchParams.get('fields') === topologyFields);
       return { spreadsheetId: FILE, sheets: [{ properties: { sheetId: 0, sheetType: 'GRID' } }] };
     }
     if (pathname === prefix + ':getByDataFilter') {
-      expect(searchParams.get('fields')).toBe(gridFields);
-      expect(this.seeded).toBe(true);
+      assert(searchParams.get('fields') === gridFields);
+      assert(this.seeded);
       const data = (body.dataFilters as { gridRange: Range }[]).map(({ gridRange: range }) => {
         const { startRowIndex: row, endRowIndex, startColumnIndex: col, endColumnIndex: end, sheetId } = range;
-        expect(sheetId).toBe(0);
-        expect(endRowIndex).toBe(row + 1);
-        expect(row).toBeGreaterThanOrEqual(0);
-        expect(row).toBeLessThan(DENSE_ROWS);
-        expect(col).toBeGreaterThanOrEqual(0);
-        expect(end).toBeGreaterThan(col);
-        expect(end).toBeLessThanOrEqual(DENSE_COLUMNS);
+        assert(sheetId === 0 && endRowIndex === row + 1 && row >= 0 && row < DENSE_ROWS && col >= 0 && end > col && end <= DENSE_COLUMNS);
         const values = Array.from({ length: end - col }, (_, i) => this.cells.get(row * DENSE_COLUMNS + col + i) ?? {});
         while (values.length && !values.at(-1)?.userEnteredValue) values.pop();
         return { ...(row ? { startRow: row } : {}), ...(col ? { startColumn: col } : {}),
@@ -90,7 +90,7 @@ export class SheetsProvider {
       this.changeRead?.(result);
       return structuredClone(result);
     }
-    expect(pathname).toBe(prefix + ':batchUpdate');
+    assert(pathname === prefix + ':batchUpdate');
     if (this.refuseBeforeApply) {
       this.refuseBeforeApply = false;
       throw new Error('Mock: batch not applied and response lost.');
@@ -100,33 +100,33 @@ export class SheetsProvider {
     const seed = !this.seeded;
     for (const [index, request] of requests.entries()) {
       if (request.updateSheetProperties) {
-        expect(seed && index === 0).toBe(true);
-        expect(request.updateSheetProperties).toEqual({
+        assert(seed && index === 0);
+        assert(encodeEqual(request.updateSheetProperties, {
           properties: { sheetId: 0, title: TITLE, gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } },
           fields: 'title,gridProperties.rowCount,gridProperties.columnCount',
-        });
+        }));
       } else if (request.updateCells) {
         const { start, rows, fields } = request.updateCells;
-        expect(start.sheetId).toBe(0);
-        expect(fields).toBe('userEnteredValue');
-        expect(rows).toHaveLength(1);
-        expect(start.columnIndex + rows[0].values.length).toBeLessThanOrEqual(DENSE_COLUMNS);
+        assert(start.sheetId === 0);
+        assert(fields === 'userEnteredValue');
+        assert(rows.length === 1);
+        assert(start.rowIndex >= 0 && start.rowIndex < DENSE_ROWS && start.columnIndex >= 0 && start.columnIndex + rows[0].values.length <= DENSE_COLUMNS);
         for (const [column, value] of rows[0].values.entries()) {
           const offset = start.rowIndex * DENSE_COLUMNS + start.columnIndex + column;
           if (value.userEnteredValue) {
-            expect(Object.keys(value.userEnteredValue)).toEqual(['stringValue']);
+            assert(Object.keys(value.userEnteredValue).length === 1 && typeof value.userEnteredValue.stringValue === 'string');
             cells.set(offset, value);
           } else cells.delete(offset);
         }
       } else {
         const guard = request.createDeveloperMetadata!.developerMetadata;
-        expect(index).toBe(requests.length - 1);
-        expect(guard).toEqual({ metadataId: expect.any(Number), metadataKey: 'g', visibility: 'PROJECT', location: { spreadsheet: true } });
+        assert(index === requests.length - 1);
+        assert(Number.isSafeInteger(guard.metadataId) && encodeEqual(guard, { metadataId: guard.metadataId, metadataKey: 'g', visibility: 'PROJECT', location: { spreadsheet: true } }));
         if (guards.has(guard.metadataId)) {
           if (this.violateAtomicity) this.cells = cells;
           throw new ProofHttpError(400, 'writes');
         }
-        expect(guard.metadataId).toBe(guards.size + 1);
+        assert(guard.metadataId === guards.size + 1);
         guards.set(guard.metadataId, { ...guard, location: { spreadsheet: true, locationType: 'SPREADSHEET' } });
       }
     }

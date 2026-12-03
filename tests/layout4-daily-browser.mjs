@@ -8,7 +8,10 @@ const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'packag
 const { chromium } = tools('playwright-core');
 const { AxeBuilder } = tools('@axe-core/playwright');
 const hosted = process.argv.includes('--hosted');
-const origin = 'https://layout4-daily.test';
+const rest = process.argv.includes('--rest');
+assert(!(hosted && rest));
+const restServer = rest ? await preview({ configFile: resolve('vite.layout4-daily-rest.config.ts') }) : undefined;
+const origin = restServer ? 'http://127.0.0.1:' + restServer.httpServer.address().port : 'https://layout4-daily.test';
 const directory = resolve(hosted ? 'dist-layout4-hosted' : 'dist-layout4-daily');
 const headers = hosted ? Object.fromEntries((await readFile(resolve(directory, '_headers'), 'utf8'))
   .trimEnd().split('\n').slice(1).map(line => line.trim().split(/: (.*)/).slice(0, 2))) : undefined;
@@ -38,6 +41,11 @@ try {
         return route.abort();
       }
       paths.push(request.pathname);
+      if (rest) {
+        assert.match(request.pathname, /^\/$|^\/assets\/(?:index|session)-[A-Za-z0-9_-]+\.(?:css|js)$/);
+        assert.equal(route.request().method(), 'GET');
+        return route.continue();
+      }
       const path = request.pathname === '/' ? 'index.html' : request.pathname.slice(1);
       if (path !== 'index.html' && !/^assets\/index-[A-Za-z0-9_-]+\.(css|js)$/.test(path) &&
           !(hosted && path === 'licenses/THIRD-PARTY.txt')) {
@@ -47,7 +55,16 @@ try {
     });
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
+    if (rest) await context.addInitScript(() => {
+      window.fetch = () => { throw new Error('Kandidat REST mencoba memakai fetch jaringan.'); };
+    });
     const root = await page.goto(origin);
+    if (rest) {
+      assert.match(root.headers()['content-security-policy'], /connect-src 'none'/);
+      assert.equal(root.headers()['cache-control'], 'no-store');
+      await page.getByText(/Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal/).waitFor();
+      assert.equal(await page.getByRole('checkbox', { name: 'Simpan checkpoint latihan di browser ini' }).count(), 0);
+    }
     if (hosted) {
       assert.equal(root.headers()['content-security-policy'], headers['Content-Security-Policy']);
       await page.getByText(/Sesi direset saat halaman dimuat ulang atau ditutup/).waitFor();
@@ -142,7 +159,7 @@ try {
       await version(13);
       await page.getByText('Hari ke-28 mulai 2026-11-01', { exact: true }).waitFor();
       await cash('Rp980.680');
-      if (hosted) {
+      if (hosted || rest) {
         await choose('Rekening asal', 'ops');
         await fill('Nominal (Rp)', '0');
         await activate('Simpan transaksi');
@@ -163,6 +180,20 @@ try {
         await version(14);
         await cash('Rp979.480');
         assert.equal(await page.getByText('Pengeluaran · 2026-12-01 · Rp1.200', { exact: true }).count(), 1);
+        if (rest) {
+          const downloadJson = async name => {
+            const [download] = await Promise.all([page.waitForEvent('download'), activate(name)]);
+            return JSON.parse(await readFile(await download.path(), 'utf8'));
+          };
+          const archive = await downloadJson('Unduh arsip');
+          const witness = await downloadJson('Unduh bukti terpisah');
+          assert.deepEqual(JSON.parse(archive.proof), witness);
+          assert.equal(witness.head.version, 14);
+          assert.equal(archive.records.length, 14);
+          assert.match(archive.binding.fileId, /^dummy-file-[a-f0-9]{64}$/);
+          await report.getByText('Selisih', { exact: true }).locator('..')
+            .getByText('Rp0', { exact: true }).waitFor();
+        }
       }
     }
     await accessible();
@@ -185,12 +216,13 @@ try {
       }
     }
     await context.close();
-    console.log(`Layout 4 daily-use Chromium ${width}px ${colorScheme} lulus`);
+    console.log(`Layout 4 daily-use${rest ? ' REST fixture' : ''} Chromium ${width}px ${colorScheme} lulus`);
   }
 
-  if (!hosted) await testDurable();
+  if (!hosted && !rest) await testDurable();
 } finally {
   await browser.close();
+  if (restServer) await new Promise((resolve, reject) => restServer.httpServer.close(error => error ? reject(error) : resolve()));
 }
 
 async function testDurable() {
