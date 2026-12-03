@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { verifyArchive } from '../engineering/layout4/client';
 import type { RecordEntry, Setup, State } from '../engineering/layout4/finance';
-import { bootstrap, prepare, readPlan, verifyView } from '../engineering/layout4/journal';
+import { bootstrap, prepare, readPlan, verifyTrusted, verifyView } from '../engineering/layout4/journal';
 import type { Batch, ReadPlan } from '../engineering/layout4/journal';
 import { MockWorkbook } from '../engineering/layout4/mock';
 import { DenseSheetsGrid } from '../engineering/layout4/sheets-grid';
@@ -29,7 +29,7 @@ export function localWorkbook(): Plugin {
   let current: { book: MockWorkbook; opening: string } | undefined;
 
   function rejectAccess(request: IncomingMessage) {
-    return request.method !== 'POST' || !request.headers.host || !/^127\.0\.0\.1:[0-9]{1,5}$/.test(request.headers.host) ||
+    return request.socket.remoteAddress !== '127.0.0.1' || request.method !== 'POST' || !request.headers.host || !/^127\.0\.0\.1:[0-9]{1,5}$/.test(request.headers.host) ||
       request.headers.origin !== 'http://' + request.headers.host || request.headers['content-type'] !== 'application/json';
   }
 
@@ -66,7 +66,9 @@ export function localWorkbook(): Plugin {
       } else if (command === 'restore') {
         const { archive, witness } = input as { archive: string; witness: Proof };
         check(typeof archive === 'string', 'Arsip sintetis diperlukan.');
+        verifyTrusted(binding, witness);
         if (current) {
+          check(encodeEqual(current.book.currentForEmulator().proof, witness), 'Bukti harus cocok dengan workbook aktif.');
           check(current.book.exportRaw() === archive, 'Arsip harus cocok dengan workbook aktif. Root workbook tidak diganti.');
         } else {
           const verified = verifyArchive(binding, archive, witness, new DenseSheetsGrid());

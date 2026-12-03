@@ -190,6 +190,55 @@ try {
     await page.getByText('Rp978.500', { exact: true }).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Transaksi aktif sesi ini' }).locator('details').count(), 2);
 
+    const other = await context.newPage();
+    await other.goto(loopback);
+    await other.getByRole('checkbox', { name: 'Simpan checkpoint latihan di browser ini' }).check();
+    const otherButton = (name) => other.getByRole('button', { name, exact: true });
+    const otherVersion = (n) => other.getByText('Sampai 1 Desember 2026 · versi ' + n, { exact: true }).waitFor();
+    await otherButton('Lanjutkan sesi tersimpan').click();
+    await otherVersion(2);
+
+    await page.getByLabel('Hari gajian', { exact: true }).fill('28');
+    await activate('Simpan jadwal gajian');
+    await version(3);
+    const fillExpense = async (tab, amount) => {
+      await tab.getByLabel('Rekening asal', { exact: true }).selectOption('ops');
+      await tab.getByLabel('Nominal (Rp)', { exact: true }).fill(amount);
+    };
+    await fillExpense(page, '400');
+    await activate('Simpan transaksi');
+    await version(4);
+
+    await fillExpense(other, '50');
+    await otherButton('Simpan transaksi').click();
+    await other.getByRole('status').filter({ hasText: 'Versi berubah pada tab lain' }).waitFor();
+    await otherVersion(2);
+    assert(await otherButton('Simpan transaksi').isDisabled());
+    await otherButton('Perbarui sesi tersimpan').click();
+    await otherVersion(4);
+    assert.equal(await other.getByLabel('Hari gajian', { exact: true }).inputValue(), '28');
+    await other.getByText('Pengeluaran · 2026-12-01 · Rp400', { exact: true }).waitFor();
+    await fillExpense(other, '50');
+    await otherButton('Simpan transaksi').click();
+    await otherVersion(5);
+    assert.equal(await other.getByRole('region', { name: 'Transaksi aktif sesi ini' }).locator('details').count(), 4);
+
+    await activate('Perbarui sesi tersimpan');
+    await version(5);
+    await fillExpense(page, '75');
+    await page.route('**/_layout4_synthetic/atomic', route => route.abort(), { times: 1 });
+    await activate('Simpan transaksi');
+    await page.getByRole('status').filter({ hasText: 'Simpan tertunda' }).waitFor();
+    await otherButton('Perbarui sesi tersimpan').click();
+    await other.getByRole('status').filter({ hasText: 'Simpan tertunda' }).waitFor();
+    await activate('Periksa ulang simpan');
+    await version(6);
+    await otherButton('Periksa ulang simpan').click();
+    await otherVersion(6);
+    await other.getByText('Rp977.975', { exact: true }).waitFor();
+    assert.equal(await other.getByRole('region', { name: 'Transaksi aktif sesi ini' }).locator('details').count(), 5);
+    await other.close();
+
     const download = async label => {
       const event = page.waitForEvent('download');
       await activate(label);
@@ -214,8 +263,8 @@ try {
       name: 'proof.json', mimeType: 'application/json', buffer: witness,
     });
     await activate('Verifikasi dan pulihkan');
-    await version(2);
-    await page.getByText('Rp978.500', { exact: true }).waitFor();
+    await version(6);
+    await page.getByText('Rp977.975', { exact: true }).waitFor();
     const violations = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     assert.deepEqual(violations.violations.map(row => row.id), []);
     assert.deepEqual(outside, []);

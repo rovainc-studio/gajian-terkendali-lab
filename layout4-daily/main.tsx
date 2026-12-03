@@ -199,6 +199,8 @@ function App() {
   const [pending, setPending] = useState(false);
   const [durable, setDurable] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [refreshEpoch, setRefreshEpoch] = useState(0);
   const localOrigin = window.location.hostname === '127.0.0.1';
   const lock = useRef(false);
   const afterPending = useRef<() => void>(undefined);
@@ -209,20 +211,32 @@ function App() {
     setBusy(true);
     void action().catch(error => {
       let blocked = false;
+      let changed = false;
       try {
-        blocked = !!client?.device.read().state?.pending;
+        const local = client?.device.read().state;
+        blocked = !!local?.pending;
+        changed = !!(confirmed && local && local.proof.head.version !== confirmed.version);
       } catch {
         setUnavailable(true);
       }
       setPending(value => value || blocked);
-      setStatus(blocked ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : String(error instanceof Error ? error.message : error));
+      if (changed && !blocked) setNeedsRefresh(true);
+      setStatus(blocked ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : changed
+        ? 'Versi berubah pada tab lain. Perbarui sesi sebelum mengubah jurnal.'
+        : String(error instanceof Error ? error.message : error));
     }).finally(() => { lock.current = false; setBusy(false); });
   }
 
   async function show(next: Client, loadHistory: boolean) {
     await next.open();
-    if (loadHistory) setEntries(await history(next));
+    if (loadHistory) {
+      setEntries(await history(next));
+      setEdit(undefined);
+      setEntryForm(value => value + 1);
+      setRefreshEpoch(value => value + 1);
+    }
     setConfirmed(snapshot(next));
+    setNeedsRefresh(false);
     setStatus('Saldo contoh terverifikasi.');
   }
 
@@ -315,9 +329,11 @@ function App() {
   }
 
   function write(make: (stamp: Stamp) => Intent | Promise<Intent>, accepted?: (intent: Intent) => void) {
-    if (!client || pending) return;
+    if (!client || !confirmed || pending || needsRefresh) return;
     run(async () => {
-      const intent = await make(client.stamp('latihan-' + crypto.randomUUID()));
+      const stamp = client.stamp('latihan-' + crypto.randomUUID());
+      check(stamp.expectedVersion === confirmed.version, 'Perbarui sesi sebelum mengubah jurnal.');
+      const intent = await make(stamp);
       afterPending.current = accepted && (() => accepted(intent));
       await client.commit(intent);
       afterPending.current?.();
@@ -330,7 +346,16 @@ function App() {
   function retry() {
     if (!client) return;
     run(async () => {
-      await client.retry();
+      try {
+        await client.retry();
+      } catch (error) {
+        const current = client.device.read().state;
+        if (!durable || !current || current.pending) throw error;
+        setPending(false);
+        afterPending.current = undefined;
+        await show(client, true);
+        return;
+      }
       setPending(false);
       if (!confirmed || !afterPending.current) setEntries(await history(client));
       afterPending.current?.();
@@ -346,7 +371,7 @@ function App() {
     ['Saldo tercatat', report.tracked], ['Pemasukan', report.income], ['Pengeluaran', report.expenses],
     ['Biaya', report.fees], ['Selisih', report.difference],
   ] : [];
-  const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable}>{children}</fieldset>;
+  const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable || needsRefresh}>{children}</fieldset>;
   return <main>
     <h1>Jurnal latihan GT2</h1>
     <p>Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.</p>
@@ -375,7 +400,10 @@ function App() {
       <section aria-labelledby="report">
         <h2 id="report">Laporan terverifikasi</h2>
         <p>Sampai 1 Desember 2026 · versi {confirmed.version}</p>
-        {(pending || unavailable) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
+        {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
+        {durable && <Button onClick={() => run(() => show(client, true))} disabled={busy || pending || unavailable}>
+          Perbarui sesi tersimpan
+        </Button>}
         <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
         <dl>{report.accounts.map(row => <div key={row.id}><dt>{state.accounts.find(item => item.id === row.id)?.label}</dt>
           <dd>{money(row.amount)}</dd></div>)}</dl>
@@ -384,8 +412,7 @@ function App() {
         {durable && <section aria-labelledby="backups">
           <h2 id="backups">Cadangan sintetis</h2>
           <div className="controls"><Button onClick={() => backup('arsip')}>Unduh arsip</Button>
-            <Button onClick={() => backup('bukti')}>Unduh bukti terpisah</Button>
-            <Button onClick={() => run(() => show(client, true))}>Perbarui sesi tersimpan</Button></div>
+            <Button onClick={() => backup('bukti')}>Unduh bukti terpisah</Button></div>
         </section>}
         <section aria-labelledby="transaction">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
@@ -421,7 +448,7 @@ function App() {
         </section>
         <Accounts state={state} write={write} />
         <Categories state={state} write={write} />
-        <Payday state={state} write={write} />
+        <Payday key={refreshEpoch} state={state} write={write} />
       </>)}
     </>}
     <p className="limits">Anggaran, utang, penyesuaian saldo, dan transfer dengan nominal kirim dan terima berbeda belum tersedia. Seluruh perubahan disimulasikan dalam sesi ini.</p>
