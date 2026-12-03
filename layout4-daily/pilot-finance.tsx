@@ -6,6 +6,7 @@ import type { BudgetPreset, BudgetShares, PlanningTransaction } from '../enginee
 import type { LedgerEvent } from '../engineering/m3_1-native/ledger-events';
 import type { Intent, RecordEntry, Stamp, State } from '../engineering/layout4/finance';
 import { emptyPilot } from '../engineering/layout4/pilot-finance';
+import type { Payment } from '../engineering/layout4/pilot-finance';
 import { Button, Input, Select } from '../src/m2/ui';
 
 type Write = (make: (stamp: Stamp) => Intent) => void;
@@ -40,8 +41,9 @@ function split(data: FormData) {
     admin: field(data, 'admin'), penalty: field(data, 'penalty') };
 }
 
-export function PilotCash({ state, write }: { state: State; write: Write }) {
+export function PilotCash({ state, write, records }: { state: State; write: Write; records?: readonly RecordEntry[] }) {
   const pilot = state.pilot ?? emptyPilot;
+  const payments = records && reportEvents(records).events.filter((event): event is Payment => event.kind === 'observed_repayment');
   return <>
     <details>
       <summary>Penyesuaian saldo</summary>
@@ -115,6 +117,14 @@ export function PilotCash({ state, write }: { state: State; write: Write }) {
           <Input label="Rujukan pembagian" name="reason" maxLength={120} required />
           <Button type="submit">Konfirmasi pokok dan biaya</Button>
         </form>)}
+        {payments && <details>
+          <summary>Riwayat pembayaran</summary>
+          <ul>{payments.filter(row => row.debtId === debt.id).map(row => <li key={row.id}>
+            {row.date} · Debit {amount(row.observedDebit)}{row.allocation ?
+              ' · Pokok ' + amount(row.allocation.principal) + ' · Bunga ' + amount(row.allocation.interest) +
+              ' · Admin ' + amount(row.allocation.admin) + ' · Denda ' + amount(row.allocation.penalty) : ' · Pembagian belum dikonfirmasi'}
+          </li>)}</ul>
+        </details>}
       </details>)}
     </section>
   </>;
@@ -185,7 +195,8 @@ export function PilotReports({ state, records, write, load }: {
       ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{amount(value)}</dd></div>)}</dl>
       {report.unknown !== '0' && <p>Klasifikasi biaya dan pokok masih parsial.</p>}
     </>)}
-    {plan && <p>Alokasi tersimpan {plan.shares.map(amount).join(' / ')}.
+    {plan && <p>Alokasi tersimpan · Kebutuhan dan cicilan {amount(plan.shares[0])} · Keinginan {amount(plan.shares[1])} ·
+      Simpanan {amount(plan.shares[2])}.
       {savedBasis && currentActual && budgetNeedsReview(plan, savedBasis) && ' Dasar pendapatan berubah. Tinjau rencana secara manual.'}</p>}
     {!current && <p>Atur hari gajian sebelum menyusun anggaran.</p>}
     {currentActual && !basis.total && <p>Catat pemasukan berkategori Gaji atau isi perkiraan gaji untuk menyusun anggaran.</p>}

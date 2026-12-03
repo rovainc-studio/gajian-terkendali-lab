@@ -260,6 +260,8 @@ try {
     await click(winner, 'Verifikasi seluruh histori untuk laporan');
     const reports = winner.getByRole('region', { name: 'Laporan dan anggaran gajian' });
     await reports.getByText('Pokok terbayar', { exact: true }).locator('..').getByText('Rp80', { exact: true }).waitFor();
+    await winner.getByText('Riwayat pembayaran', { exact: true }).click();
+    await winner.getByText(/Debit Rp100 · Pokok Rp80 · Bunga Rp15 · Admin Rp5/).waitFor();
     await click(winner, 'Simpan rencana anggaran');
     await version(winner, 13);
     await reports.getByText(/Alokasi tersimpan/).waitFor();

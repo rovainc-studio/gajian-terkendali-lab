@@ -473,6 +473,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   }
 
   const state = confirmed?.state;
+  const reportRecords = verifiedHistory?.hasOlder === false ? verifiedHistory.records : undefined;
   const report = state && projection(state);
   const totals: [string, string][] = report ? [
     ['Saldo tercatat', report.tracked], ['Pemasukan', report.income], ['Pengeluaran', report.expenses],
@@ -579,8 +580,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <Categories state={state} write={write} />
         <Payday key={refreshEpoch} state={state} write={write} />
         {pilot && <>
-          <PilotCash state={state} write={write} />
-          <PilotReports state={state} write={write} records={verifiedHistory?.hasOlder === false ? verifiedHistory.records : undefined}
+          <PilotCash state={state} write={write} records={reportRecords} />
+          <PilotReports state={state} write={write} records={reportRecords}
             load={() => run(() => loadPilotHistory(client, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
         </>}
       </>)}
