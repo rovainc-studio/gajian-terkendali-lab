@@ -9,6 +9,9 @@ import type { WorkbookGrid } from './sheets-grid';
 import type { ReadPlan } from './journal';
 import { LIMIT, bytes, check, decode, encode, encodeEqual, keys, validId } from './wire';
 import type { Binding, Proof } from './wire';
+import { verifyHistorySegment } from './history';
+import type { HistorySegment } from './history';
+import type { Active } from './wire';
 
 export type LocalState = Readonly<{ proof: Proof; checkpoint: string; pending?: string }>;
 
@@ -26,6 +29,7 @@ export interface WorkbookTransport {
   restorePending?(plan: ReadPlan, raw: string): void | Promise<void>;
   atomic(raw: string, fault?: Fault): void | Promise<void>;
   exportRaw(): string | Promise<string>;
+  readHistorySegment?(trusted: Proof, range: Active): Promise<HistorySegment>;
 }
 
 export class MemoryDevice {
@@ -182,6 +186,26 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     verifyArchive(this.workbook.binding, raw, state.proof);
     await this.requireCurrentRevision(revision);
     return raw;
+  }
+
+  async *historySegments() {
+    if (this.device.refresh) await this.device.refresh();
+    const { revision, state } = this.local();
+    check(!state.pending, 'Selesaikan pending sebelum membaca histori.');
+    const { proof } = state;
+    let range = proof.head.active;
+    let manifest = proof.head.manifest;
+    check(this.workbook.readHistorySegment, 'Transport histori bersegmen tidak tersedia.');
+    while (range.count) {
+      await this.requireCurrentRevision(revision);
+      const raw = await this.workbook.readHistorySegment(proof, range);
+      const verified = verifyHistorySegment(proof, range, manifest, raw);
+      await this.requireCurrentRevision(revision);
+      yield { newest: proof.head.version, records: verified.entries, hasOlder: verified.previous !== null };
+      if (!verified.previous) return;
+      range = verified.previous.closed;
+      manifest = verified.previous.previous;
+    }
   }
 }
 

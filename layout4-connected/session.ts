@@ -12,6 +12,7 @@ import { time } from '../layout4-daily/fixture';
 import type { Setup } from '../engineering/layout4/finance';
 
 declare const __GT2_CONNECTED_ACTUAL__: boolean;
+declare const __GT2_CONNECTED_PILOT__: boolean;
 
 export type Target = Omit<Invitation, 'witness'>;
 export class ConnectedOwnershipError extends Error {
@@ -81,11 +82,14 @@ function makeHttp(config: Activation, token: { token: string; expiresAt: number 
     await accepted('permit', requestSignal, { kind, channel, target: fileId && hash(fileId) });
     return fetch(input, init);
   }, __GT2_CONNECTED_ACTUAL__ ? Date.now : () => Math.max(Date.now(), simulatedTime),
-  __GT2_CONNECTED_ACTUAL__ ? undefined : async ms => { simulatedTime = Math.max(Date.now(), simulatedTime) + ms; });
+  __GT2_CONNECTED_ACTUAL__ ? undefined : async ms => { simulatedTime = Math.max(Date.now(), simulatedTime) + ms; },
+  __GT2_CONNECTED_PILOT__ ? { drive: 1600, reads: 1300, writes: 600 } : undefined,
+  __GT2_CONNECTED_PILOT__ ? 0 : undefined);
 }
 
 export async function connectDaily(config: Activation, mode: EntryMode, durable: boolean, signal: AbortSignal,
-  beforeWrite: () => Promise<void>, target?: Target, witness?: Proof) {
+  beforeWrite: () => Promise<void>, target?: Target, witness?: Proof, setup = opening) {
+  const profile = __GT2_CONNECTED_PILOT__ ? 'pilot-fixture' : 'proof';
   const token = __GT2_CONNECTED_ACTUAL__ ? await authorize(config.clientId ?? '', signal)
     : { token: 'connected-fixture-only', expiresAt: config.deadline };
   const http = makeHttp(config, token, signal);
@@ -112,12 +116,12 @@ export async function connectDaily(config: Activation, mode: EntryMode, durable:
     const bindCreated = __GT2_CONNECTED_ACTUAL__ ? async (fileId: string) => {
       await accepted('bind', signal, hash(checkedFileId(fileId)));
     } : undefined;
-    const { workbook, invitation } = await RestProofWorkbook.create(config.run, opening, send, config.approvedOwner, beforeWrite, bindCreated);
+    const { workbook, invitation } = await RestProofWorkbook.create(config.run, setup, send, config.approvedOwner, beforeWrite, bindCreated, profile);
     const { witness: trusted, ...selection } = invitation;
     return attach(workbook, selection, trusted);
   }
   check(target && witness, 'Pilih workbook dan tempel bukti tepercaya yang disimpan terpisah.');
-  const workbook = await RestProofWorkbook.join({ ...target, witness }, send, config.approvedOwner, beforeWrite);
+  const workbook = await RestProofWorkbook.join({ ...target, witness }, send, config.approvedOwner, beforeWrite, profile);
   return attach(workbook, target, witness);
 
   async function attach(book: RestProofWorkbook, selection: Target, trusted: Proof) {

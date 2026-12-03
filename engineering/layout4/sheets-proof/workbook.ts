@@ -1,15 +1,15 @@
 import type { WorkbookTransport } from '../client';
 import type { Setup } from '../finance';
-import { bootstrap, verifyTrusted } from '../journal';
+import { accessFor, bootstrap, verifyTrusted } from '../journal';
 import type { Batch, ReadPlan, View } from '../journal';
 import type { Archive, Fault } from '../mock';
 import { DENSE_COLUMNS, DENSE_ROWS, readDenseCell, stageDenseWrites } from '../sheets-grid';
 import type { StoredCell } from '../sheets-grid';
-import { LIMIT, bytes, check, decode, encode, encodeEqual } from '../wire';
-import type { Binding, Proof } from '../wire';
-import { CAP, TITLE, batchCall, decodeGrid, fileCreate, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
+import { LIMIT, bytes, check, decode, encode, encodeEqual, guardFor } from '../wire';
+import type { Active, Binding, Proof } from '../wire';
+import { TITLE, batchCall, decodeGrid, fileCreate, maxVersion, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
   updateCells, verifiedOwner, verifyGuards } from './protocol';
-import type { Call, Send } from './protocol';
+import type { Call, Send, WorkbookProfile } from './protocol';
 import { ProofHttpError } from './http';
 
 type Identity = Readonly<{ fileId: string; run: string; sheetId: number }>;
@@ -44,16 +44,16 @@ export class RestProofWorkbook implements WorkbookTransport {
   private staged?: { raw: string; call: Call; count: number; checked: Cells };
 
   private constructor(readonly binding: Binding, private readonly identity: Identity, private readonly send: Send, private readonly approvedOwner: string,
-    private readonly beforeWrite?: () => Promise<void>) {}
+    private readonly beforeWrite: (() => Promise<void>) | undefined, private readonly profile: WorkbookProfile) {}
 
   static async create(run: string, setup: Setup, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>,
-    bindCreated?: (fileId: string) => Promise<void>) {
+    bindCreated?: (fileId: string) => Promise<void>, profile: WorkbookProfile = 'proof') {
     await verifiedOwner(send, approvedOwner);
-    const created = await send(fileCreate(run)) as { id?: unknown };
+    const created = await send(fileCreate(run, profile)) as { id?: unknown };
     const fileId = created?.id;
     check(typeof fileId === 'string', 'Pembuatan dummy belum pasti. Jangan membuat ulang.');
     if (bindCreated) await bindCreated(fileId);
-    const binding = await ownerBinding(send, fileId, run, approvedOwner);
+    const binding = await ownerBinding(send, fileId, run, approvedOwner, profile);
     const sheetId = seedSheet(fileId, await send(topology(fileId)));
     const initial = bootstrap(binding, setup);
     const cells = stageDenseWrites([...initial.cells, ['access', initial.access], ['proof', encode(initial.proof)],
@@ -62,22 +62,23 @@ export class RestProofWorkbook implements WorkbookTransport {
       fields: 'title,gridProperties.rowCount,gridProperties.columnCount' } }, ...updateCells(sheetId, cells), metadataGuard(0)];
     await sendBatch(send, batchCall(fileId, requests), fileId, requests.length);
     const identity = { fileId, run, sheetId };
-    return { workbook: new RestProofWorkbook(binding, identity, send, approvedOwner, beforeWrite),
+    return { workbook: new RestProofWorkbook(binding, identity, send, approvedOwner, beforeWrite, profile),
       invitation: { ...identity, witness: initial.proof } satisfies Invitation };
   }
 
-  static async join(invitation: Invitation, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>) {
+  static async join(invitation: Invitation, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>,
+    profile: WorkbookProfile = 'proof') {
     const { fileId, run, sheetId, witness } = structuredClone(invitation);
     check(Number.isSafeInteger(sheetId) && sheetId >= 0, 'ID sheet dummy tidak sah.');
-    const binding = await ownerBinding(send, fileId, run, approvedOwner);
+    const binding = await ownerBinding(send, fileId, run, approvedOwner, profile);
     verifyTrusted(binding, witness);
-    check(witness.head.version <= CAP.versions, 'Head berada di luar batas proof.');
-    return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, approvedOwner, beforeWrite);
+    check(witness.head.version <= maxVersion(profile), 'Head berada di luar batas proof.');
+    return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, approvedOwner, beforeWrite, profile);
   }
 
   async recheckOwner() {
     const { fileId, run } = this.identity;
-    check(encodeEqual(await ownerBinding(this.send, fileId, run, this.approvedOwner), this.binding), 'Pemilik workbook berbeda.');
+    check(encodeEqual(await ownerBinding(this.send, fileId, run, this.approvedOwner, this.profile), this.binding), 'Pemilik workbook berbeda.');
   }
 
   private async cells(addresses: readonly string[]) {
@@ -89,15 +90,16 @@ export class RestProofWorkbook implements WorkbookTransport {
   private head(cells: Cells, metadata: unknown[]) {
     const proof = decode<Proof>(readDenseCell('proof', offset => at(cells, offset)) ?? '');
     verifyTrusted(this.binding, proof);
-    verifyGuards(metadata, proof.head.version);
+    verifyGuards(metadata, proof.head.version, this.profile);
     return proof;
   }
 
   async read(plan: ReadPlan) {
     const { active, guard, manifest, row } = plan;
+    const cap = maxVersion(this.profile);
     check([active.first, active.count, guard, manifest].every(Number.isSafeInteger) && active.first >= 1 && active.count >= 0 &&
-      active.first + active.count <= CAP.versions + 1 && guard >= 0 && guard <= CAP.versions &&
-      manifest >= -1 && manifest < CAP.versions && (row === undefined || Number.isSafeInteger(row) && row >= 1 && row <= CAP.versions) &&
+      active.first + active.count <= cap + 1 && guard >= 0 && guard <= cap &&
+      manifest >= -1 && manifest < cap && (row === undefined || Number.isSafeInteger(row) && row >= 1 && row <= cap) &&
       plan.cells.length <= 1024 && plan.cells.every(key => /^(ib|ih|t)\//.test(key)), 'Rencana baca keluar dari batas proof.');
     const history = records(active.first, active.count);
     const keys = [...core, 'guard/' + guard, ...history, ...plan.cells, ...(manifest < 0 ? [] : ['manifest/' + manifest]),
@@ -122,7 +124,7 @@ export class RestProofWorkbook implements WorkbookTransport {
     check(batch.previous === previous.digest && batch.proof.head.version === previous.head.version + 1, 'Head batch dummy berubah.');
     const writes = batchWrites(batch);
     const physical = stageDenseWrites(writes, offset => at(last.cells, offset));
-    const requests = [...updateCells(this.identity.sheetId, physical), metadataGuard(batch.proof.head.version)];
+    const requests = [...updateCells(this.identity.sheetId, physical), metadataGuard(batch.proof.head.version, this.profile)];
     const call = batchCall(this.identity.fileId, requests);
     check(bytes(call.body!) <= LIMIT.batchBytes, 'Batch fisik dummy melampaui batas byte.');
     this.staged = { raw, call, count: requests.length, checked: last.cells };
@@ -148,7 +150,7 @@ export class RestProofWorkbook implements WorkbookTransport {
   async proveAtomicRejection() {
     const initial = await this.cells(['proof', 'access', 'probe']);
     const head = this.head(initial.cells, initial.metadata);
-    check(head.head.version < CAP.versions &&
+    check(head.head.version < maxVersion(this.profile) &&
       readDenseCell('probe', offset => at(initial.cells, offset)) === null, 'Sel probe harus kosong dan run masih dalam batas.');
     // Write a reserved sentinel first, then attempt the already occupied version-zero guard.
     const alternate = stageDenseWrites([['probe', 'dummy-incomplete-atomic-batch']], () => null);
@@ -163,6 +165,25 @@ export class RestProofWorkbook implements WorkbookTransport {
     check(rejection instanceof ProofHttpError && [400, 409].includes(rejection.status),
       'Penolakan atomik belum terbukti dari respons provider.');
     return rejection.status;
+  }
+
+  async readHistorySegment(trusted: Proof, range: Active) {
+    verifyTrusted(this.binding, trusted);
+    const { first, count, segment } = range;
+    check([first, count, segment].every(Number.isSafeInteger) && first >= 1 && count >= 1 &&
+      count <= LIMIT.operations && first + count - 1 <= trusted.head.version &&
+      segment >= 0 && segment <= trusted.head.active.segment, 'Rentang histori di luar head yang diverifikasi.');
+    await this.recheckOwner();
+    const recordKeys = records(first, count);
+    const guard = 'guard/' + trusted.head.version;
+    const manifest = 'manifest/' + (segment - 1);
+    const { cells, metadata } = await this.cells(['proof', 'access', guard, ...recordKeys, ...(segment > 0 ? [manifest] : [])]);
+    const read = (key: string) => readDenseCell(key, offset => at(cells, offset));
+    check(encodeEqual(this.head(cells, metadata), trusted) && read('access') === accessFor(this.binding) &&
+      read(guard) === encode(guardFor(trusted)), 'Head, guard atau akses berubah saat membuka histori.');
+    const rows = recordKeys.map(read);
+    check(rows.every((row): row is string => row !== null), 'Entri histori tidak lengkap.');
+    return { records: rows, manifest: segment > 0 ? read(manifest) : null };
   }
 
   async exportRaw(): Promise<string> {

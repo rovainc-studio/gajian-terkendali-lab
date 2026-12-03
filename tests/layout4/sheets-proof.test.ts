@@ -5,6 +5,8 @@ import { ProofHttp } from '../../engineering/layout4/sheets-proof/http';
 import { CAP, appProperties, batchCall, fileCreate, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
 import { clock, expense, opening } from './fixtures';
 import { FILE, OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
+import { denseOffsets } from '../../engineering/layout4/sheets-grid';
+import { LIMIT, bytes } from '../../engineering/layout4/wire';
 
 async function paired(provider: SheetsProvider, beforeWrite?: () => Promise<void>) {
   const initial = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, beforeWrite);
@@ -54,6 +56,69 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
       tracked: amount(64 * 24), difference: '0', count: 64,
     });
   });
+
+  it('bounds the pilot history at 512 versions and verifies each segment from the independently supplied head', async () => {
+    const provider = new SheetsProvider('pilot-fixture');
+    let largestRead = 0;
+    let largestWrite = 0;
+    const send: typeof provider.send = async call => {
+      const result = await provider.send(call);
+      if (call.channel === 'reads') largestRead = Math.max(largestRead, bytes(JSON.stringify(result)));
+      if (call.channel === 'writes') largestWrite = Math.max(largestWrite, bytes(call.body!));
+      return result;
+    };
+    const { workbook, invitation } = await RestProofWorkbook.create(RUN, opening, send, OWNER,
+      undefined, undefined, 'pilot-fixture');
+    const writer = new Layout4(workbook, new MemoryDevice(), clock);
+    await writer.pair(invitation.witness);
+    for (let version = 1; version <= 511; version++) {
+      const beforeWrite = provider.calls.length;
+      await writer.commit(draft(writer, 'pilot-' + version, String(version % 17 + 1)));
+      expect(provider.calls.slice(beforeWrite).map(call => call.channel)).toEqual(['reads', 'writes', 'reads']);
+    }
+    const earlier = writer.historySegments();
+    await earlier.next();
+    await writer.commit(draft(writer, 'pilot-512', '3'));
+    await expect(earlier.next()).rejects.toThrow(/Checkpoint berubah/);
+    const witness = writer.witness();
+    expect(witness.head.version).toBe(512);
+    expect(witness.head.active.segment).toBeGreaterThanOrEqual(2);
+    const beforeLimit = writer.device.read();
+    await expect(writer.commit(draft(writer, 'pilot-513'))).rejects.toThrow(/Batas 512 mutasi/);
+    expect(writer.device.read()).toEqual(beforeLimit);
+    expect(writes(provider)).toHaveLength(513);
+
+    await expect(RestProofWorkbook.join({ ...invitation, witness }, send, OWNER)).rejects.toThrow(/dummy/);
+    const joined = await RestProofWorkbook.join({ ...invitation, witness }, send, OWNER,
+      undefined, 'pilot-fixture');
+    const replacement = new Layout4(joined, new MemoryDevice(), clock);
+    const totalDebit = Array.from({ length: 511 }, (_, i) => (i + 1) % 17 + 24).reduce((sum, debit) => sum + debit, 26);
+    expect(await replacement.pair(witness)).toMatchObject({ count: 512, tracked: amount(totalDebit), difference: '0' });
+    const visited: number[] = [];
+    let reads = 0;
+    const beforeHistory = provider.calls.length;
+    for await (const page of replacement.historySegments()) {
+      reads++;
+      visited.unshift(...page.records.map(row => row.version));
+    }
+    expect(visited).toEqual(Array.from({ length: 512 }, (_, index) => index + 1));
+    expect(reads).toBe(witness.head.active.segment + 1);
+    expect(provider.calls.slice(beforeHistory).filter(call => call.channel === 'reads')).toHaveLength(reads);
+
+    const [offset] = denseOffsets(['record/1']);
+    const saved = provider.cells.get(offset)!;
+    provider.tamper('record/1', { userEnteredValue: { stringValue: 'changed record' } });
+    const damaged = replacement.historySegments();
+    for (let i = 0; i < reads - 1; i++) expect((await damaged.next()).done).toBe(false);
+    await expect(damaged.next()).rejects.toThrow(/Segmen histori hilang atau berubah/);
+    provider.tamper('record/1', saved);
+    const archive = await replacement.exportArchive();
+    expect(verifyArchive(joined.binding, archive, witness).projection)
+      .toMatchObject({ count: 512, difference: '0', tracked: amount(totalDebit) });
+    expect(writes(provider)).toHaveLength(513);
+    expect(largestRead).toBeLessThanOrEqual(LIMIT.routineBytes);
+    expect(largestWrite).toBeLessThanOrEqual(LIMIT.batchBytes);
+  }, 60000);
 
   it('checks the approved account before any workbook is created', async () => {
     const provider = new SheetsProvider();
