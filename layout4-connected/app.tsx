@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import type { CheckpointDevice, Layout4, WorkbookTransport } from '../engineering/layout4/client';
 import { check, encodeEqual } from '../engineering/layout4/wire';
-import { Button } from '../src/m2/ui';
+import { Button, Input } from '../src/m2/ui';
 import { ConnectedOwnershipError, connectDaily, prepareConnection, readTarget, readWitness } from './session';
 import type { EntryMode } from './session';
+import { initialState } from '../engineering/layout4/finance';
+import type { Setup } from '../engineering/layout4/finance';
+import { time } from '../layout4-daily/fixture';
 import './style.css';
 
 declare const __GT2_CONNECTED_ACTUAL__: boolean;
@@ -19,6 +22,8 @@ export function connectedApp<Entry, PilotHistory>(
   pilotHistory: (client: Layout4<WorkbookTransport, CheckpointDevice>) => Promise<{ entries: Entry[]; pilotHistory: PilotHistory }>,
 ) {
   function Connected() {
+    const [opening, setOpening] = useState({ date: '2026-11-01', ops: 'Kas operasional', save: 'Dana simpanan',
+      opsBalance: '900000', saveBalance: '80000' });
     const [config, setConfig] = useState<Awaited<ReturnType<typeof prepareConnection>>>();
     const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: PilotHistory }>();
     const [busy, setBusy] = useState(false);
@@ -67,13 +72,22 @@ export function connectedApp<Entry, PilotHistory>(
         if (!__GT2_CONNECTED_ACTUAL__ && mode !== 'create') {
           check(sourceConfirmed, 'Pastikan sumber dan versi bukti sebelum membuka workbook.');
         }
+        let setup: Setup | undefined;
         if (mode === 'create') {
           check(!createAttempted.current, 'Pembuatan sudah dicoba. Jangan ulangi.');
+          if (__GT2_CONNECTED_PILOT__) {
+            setup = { id: 'saldo-awal', actorId: 'aktor-sintetis', recordedAt: time, opening: {
+              date: opening.date, accounts: [{ id: 'ops', label: opening.ops.trim(), type: 'operational' },
+                { id: 'save', label: opening.save.trim(), type: 'savings' }],
+              balances: [{ accountId: 'ops', amount: opening.opsBalance }, { accountId: 'save', amount: opening.saveBalance }],
+            } };
+            initialState(setup);
+          }
           createAttempted.current = true;
         }
         const selection = mode === 'create' ? undefined : readTarget(target, config.run);
         const witness = mode === 'create' ? undefined : readWitness(proof);
-        const connection = await connectDaily(config, mode, durable, session.current.signal, beforeWrite, selection, witness);
+        const connection = await connectDaily(config, mode, durable, session.current.signal, beforeWrite, selection, witness, setup);
         try {
           const device = connection.client.device;
           const { revision, state: local } = device.read();
@@ -149,6 +163,21 @@ export function connectedApp<Entry, PilotHistory>(
           setConfig(await prepareConnection(session.current.signal));
           setStatus('Sesi siap. Buat workbook baru atau pilih workbook dari identitas dan bukti terpisah.');
         })}>Siapkan koneksi</Button> : <>
+          {__GT2_CONNECTED_PILOT__ && !target && !createAttempted.current && <details>
+            <summary>Tanggal dan saldo awal workbook baru</summary>
+            <div className="fields">
+              <Input label="Tanggal saldo awal" type="date" max={time.slice(0, 10)} value={opening.date}
+                onChange={e => setOpening({ ...opening, date: e.target.value })} />
+              <Input label="Nama rekening operasional awal" value={opening.ops} maxLength={60}
+                onChange={e => setOpening({ ...opening, ops: e.target.value })} />
+              <Input label="Nama rekening simpanan awal" value={opening.save} maxLength={60}
+                onChange={e => setOpening({ ...opening, save: e.target.value })} />
+              <Input label="Saldo awal operasional (Rp)" value={opening.opsBalance} maxLength={21}
+                onChange={e => setOpening({ ...opening, opsBalance: e.target.value })} />
+              <Input label="Saldo awal simpanan (Rp)" value={opening.saveBalance} maxLength={21}
+                onChange={e => setOpening({ ...opening, saveBalance: e.target.value })} />
+            </div>
+          </details>}
           <Button disabled={!consent || createAttempted.current || !!target} onClick={() => open('create')}>Buat satu workbook dummy</Button>
           <p><label htmlFor="connected-target">Identitas workbook dummy</label>
             <textarea id="connected-target" value={target} onChange={e => {
