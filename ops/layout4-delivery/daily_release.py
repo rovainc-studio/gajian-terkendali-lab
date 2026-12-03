@@ -10,6 +10,7 @@ import sys
 import time
 from urllib.parse import urlencode, urlsplit
 
+import daily_wrangler as wrangler
 import release as common
 from release import GateError, require
 
@@ -25,8 +26,13 @@ EXISTING_HOST = f"{EXISTING_PREVIEW[:8]}.{common.HOST}"
 REFERENCE_MANIFEST = "0cae24f27c1f71efea79166be3c4630972b9723af214ca264f5bd3db25d4e1fb"
 OWNER_ID = 161348226
 HEADER = "GT2 Hosted Daily release evidence"
+QUOTA_HEADER = "GT2 Hosted Daily Direct Upload capacity"
 WINDOW = timedelta(minutes=12)
 MUTATION_ERRORS = (GateError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired)
+
+
+class CandidateRemoved(GateError):
+    """Recovery removed the candidate, but could not fully verify the withdrawal."""
 
 
 def now():
@@ -59,14 +65,20 @@ def owner_comment(token, comment_id):
     return evidence
 
 
+def record(evidence, header):
+    body = re.fullmatch(header + r"\s+```json\s+(.+?)\s+```\s*", evidence["body"], re.DOTALL)
+    require(body, "Komentar owner belum memakai format Hosted Daily.")
+    parsed = json.loads(body[1])
+    require(isinstance(parsed, dict), "Bukti Hosted Daily harus berupa objek.")
+    return parsed
+
+
 def load_gate(token, commit):
     evidence_id = os.environ.get("GT2_RELEASE_EVIDENCE")
     require(common.matches(r"[1-9][0-9]*", evidence_id), "ID bukti Hosted Daily diperlukan.")
     evidence = owner_comment(token, int(evidence_id))
-    body = re.fullmatch(HEADER + r"\s+```json\s+(.+?)\s+```\s*", evidence["body"], re.DOTALL)
-    require(body, "Komentar owner belum memakai format Hosted Daily.")
-    gate = json.loads(body[1])
-    require(isinstance(gate, dict) and gate.get("project") == common.PROJECT and gate.get("branch") == BRANCH and
+    gate = record(evidence, HEADER)
+    require(gate.get("project") == common.PROJECT and gate.get("branch") == BRANCH and
             gate.get("commit") == commit and gate.get("accessTeam") == common.ACCESS_TEAM and
             gate.get("stableDeployment") == STABLE and gate.get("protectedPreviewDeployment") == EXISTING_PREVIEW and
             gate.get("protectedPreview") == EXISTING_HOST, "Target, SHA, atau deployment acuan berbeda dari gate.")
@@ -81,12 +93,16 @@ def load_gate(token, commit):
     for key in ("reviewPr", "reviewComment", "quotaEvidence"):
         require(type(gate.get(key)) is int and gate[key] > 0, "Referensi review dan bukti kuota diperlukan.")
     quota = owner_comment(token, gate["quotaEvidence"])
+    capacity = record(quota, QUOTA_HEADER)
     observed = timestamp(gate["quotaObservedAt"])
     current = now()
-    require(observed <= timestamp(quota["updated_at"]) <= current and current - observed <= timedelta(hours=24),
-            "Bukti kapasitas Direct Upload harus aktual.")
-    require(re.search(r"https://(?:github\.com/user-attachments/assets|user-images\.githubusercontent\.com)/", quota["body"]),
-            "Lampiran bukti kuota provider diperlukan.")
+    require(capacity.get("project") == common.PROJECT and capacity.get("limit") == "Direct Upload" and
+            type(capacity.get("remaining")) is int and capacity["remaining"] == gate["freeRemaining"] and
+            timestamp(capacity["observedAt"]) == observed and
+            common.matches(r"https://(?:github\.com/user-attachments/assets|user-images\.githubusercontent\.com)/[^\s]+",
+                           capacity.get("attachment")), "Pengesahan kapasitas Direct Upload berbeda dari gate.")
+    require(observed <= timestamp(quota["created_at"]) <= timestamp(quota["updated_at"]) <= current and
+            current - observed <= timedelta(hours=24), "Bukti kapasitas Direct Upload harus aktual.")
     expiry = timestamp(gate["expiresAt"])
     require(current + WINDOW <= expiry <= current + timedelta(hours=24) and timestamp(evidence["updated_at"]) >= observed and
             min(timestamp(gate["pagesTokenValidUntil"]), timestamp(gate["accessTokenValidUntil"])) >= expiry,
@@ -218,13 +234,15 @@ class Target:
     def pages(self, path="", method="GET", allow_missing=False):
         return common.cloudflare(self.account, self.token, path, method, allow_missing)
 
-    def stable(self, asset):
+    def production(self):
         project = self.pages()
         require(common.stable_deployment(project) == STABLE and project["production_branch"] != BRANCH,
                 "Acuan produksi berubah atau cabang daily memakai produksi.")
         deployment = self.pages(f"/deployments/{STABLE}")
         require(deployment.get("id") == STABLE and deployment.get("environment") == "production" and
                 (deployment.get("latest_stage") or {}).get("status") == "success", "Rollback produksi belum terverifikasi.")
+    def stable(self, asset):
+        self.production()
         verified_asset(common.HOST, "/", self.auth)
         verified_asset(common.HOST, "/" + asset, self.auth)
 
@@ -289,14 +307,15 @@ class Target:
                 stage = item.get("latest_stage") or {}
                 if stage.get("name") == "deploy" and stage.get("status") == "success" and owns(item, ALIAS):
                     return item
-                if stage.get("status") in ("failure", "canceled"):
-                    require(owns(item, ALIAS), "Cloudflare menolak kandidat sebelum alias berpindah.")
+                if stage.get("status") in ("failure", "canceled") or (
+                        attempt == 6 and stage.get("name") == "deploy" and stage.get("status") == "success"):
                     return item
             if attempt < 6:
                 time.sleep(4)
         raise GateError("Hasil upload belum pasti. Periksa deployment sebelum mencoba lagi.")
 
     def upload(self, directory, baseline, commit, message):
+        wrangler.verify_cli(wrangler.CLI)
         arguments = [str(common.ROOT / "node_modules/.bin/wrangler"), "pages", "deploy", str(directory),
                      "--project-name", common.PROJECT, "--branch", BRANCH, "--commit-hash", commit,
                      "--commit-message", message, "--force"]
@@ -325,6 +344,51 @@ def preflight(candidate, _unused):
     print("Preflight tidak mengukur sisa kuota akun atau izin upload.")
 
 
+def remove_candidate(service, candidate_id, commit, message):
+    require(common.matches(common.ID, candidate_id), "ID kandidat penarikan tidak sah.")
+    path = f"/deployments/{candidate_id}"
+    failed = service.pages(path, allow_missing=True)
+    if failed is None:
+        return
+    metadata = deployment_info(failed)
+    require(failed.get("id") == candidate_id and failed.get("environment") == "preview" and not owns(failed, ALIAS) and
+            metadata.get("branch") == BRANCH and metadata.get("commit_hash") == commit and metadata.get("commit_message") == message,
+            "Deployment kandidat masih memegang alias atau tidak cocok dengan percobaan.")
+    service.pages(path + "?force=false", "DELETE")
+    require(service.pages(path, allow_missing=True) is None, "Preview gagal masih ada.")
+
+
+def withdraw_failed(service, candidate_live, withdrawal, fallback, commit, run, asset):
+    candidate_id = candidate_live["id"]
+    message = f"GT2 Hosted Daily {run}"
+    current = service.previews()
+    service.reference(current)
+    service.production()
+    holders = [item["id"] for item in current if owns(item, ALIAS)]
+    require(len(holders) <= 1, "Alias Daily tidak unik sebelum penarikan.")
+    withdrawal_error = None
+    withdrawn = None
+    if holders == [candidate_id]:
+        try:
+            withdrawn = service.upload(withdrawal, {item["id"] for item in current}, commit, f"GT2 Hosted Daily withdrawal {run}")
+        except MUTATION_ERRORS as error:
+            withdrawal_error = error
+    # Remove the exact failed immutable deployment independently of HTTP Access on the withdrawal.
+    remove_candidate(service, candidate_id, commit, message)
+    if withdrawal_error:
+        raise CandidateRemoved("Kandidat gagal telah dihapus. Status upload penarikan belum dapat dipastikan.") from None
+    if withdrawn is not None:
+        try:
+            require(owns(withdrawn, ALIAS) and (withdrawn.get("latest_stage") or {}).get("status") == "success",
+                    "Penarikan Daily tidak memegang alias dengan status sukses.")
+            verify_files(ALIAS, service.auth, fallback)
+            verify_files(deployment_host(withdrawn), service.auth, fallback)
+        except MUTATION_ERRORS:
+            raise CandidateRemoved("Kandidat gagal telah dihapus. Proteksi halaman penarikan perlu diperiksa.") from None
+    service.reference(service.previews())
+    service.stable(asset)
+
+
 def publish(candidate, withdrawal):
     commit = common.dispatch_commit()
     token = os.environ.get("GITHUB_TOKEN")
@@ -347,35 +411,20 @@ def publish(candidate, withdrawal):
     require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == commit, "Main berubah saat preflight.")
     candidate_live = service.upload(candidate, baseline, commit, f"GT2 Hosted Daily {run}")
     try:
-        require((candidate_live.get("latest_stage") or {}).get("status") == "success", "Kandidat tidak mencapai status sukses.")
+        require(owns(candidate_live, ALIAS) and (candidate_live.get("latest_stage") or {}).get("status") == "success",
+                "Kandidat tidak mencapai status sukses pada alias Daily.")
         verify_files(ALIAS, service.auth, approved)
         verify_files(deployment_host(candidate_live), service.auth, approved)
         service.reference(service.previews())
         service.stable(gate["stableAsset"])
     except MUTATION_ERRORS:
         try:
-            current = service.previews()
-            service.reference(current)
-            require([item["id"] for item in current if owns(item, ALIAS)] == [candidate_live["id"]],
-                    "Alias harian berubah sebelum penarikan.")
-            service.stable(gate["stableAsset"])
-            withdrawn = service.upload(withdrawal, {item["id"] for item in current}, commit, f"GT2 Hosted Daily withdrawal {run}")
-            require((withdrawn.get("latest_stage") or {}).get("status") == "success", "Penarikan Daily tidak sukses.")
-            verify_files(ALIAS, service.auth, fallback)
-            verify_files(deployment_host(withdrawn), service.auth, fallback)
-            path = f"/deployments/{candidate_live['id']}"
-            failed = service.pages(path, allow_missing=True)
-            if failed is not None:
-                require(failed.get("id") == candidate_live["id"] and failed.get("environment") == "preview" and
-                        deployment_info(failed).get("branch") == BRANCH and not owns(failed, ALIAS),
-                        "Deployment kandidat tidak aman untuk dihapus.")
-                service.pages(path + "?force=false", "DELETE")
-                require(service.pages(path, allow_missing=True) is None, "Preview gagal masih ada.")
-            service.reference(service.previews())
-            service.stable(gate["stableAsset"])
+            withdraw_failed(service, candidate_live, withdrawal, fallback, commit, run, gate["stableAsset"])
+        except CandidateRemoved:
+            raise
         except MUTATION_ERRORS:
             raise GateError("Status penarikan belum dapat dipastikan. Periksa Hosted Daily sebelum percobaan lain.") from None
-        raise GateError("Verifikasi gagal. Alias Daily ditarik dan kandidat gagal telah dihapus.") from None
+        raise GateError("Verifikasi gagal. Deployment kandidat telah dihapus.") from None
     print(f"Hosted Daily privat terverifikasi. Deployment {candidate_live['id']}. https://{ALIAS}/")
 
 

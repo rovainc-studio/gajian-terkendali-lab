@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 import daily_release as daily
+import daily_wrangler as wrangler
 import release as common
 
 
@@ -25,7 +26,7 @@ def preview(deployment, message, status="success", active=True):
 
 def owner(number, body):
     return {"id": number, "user": {"login": "Rovainc", "id": daily.OWNER_ID}, "body": body,
-            "updated_at": NOW.isoformat()}
+            "created_at": NOW.isoformat(), "updated_at": NOW.isoformat()}
 
 
 class DailyRelease(unittest.TestCase):
@@ -41,9 +42,15 @@ class DailyRelease(unittest.TestCase):
                 "pagesTokenValidUntil": (NOW + timedelta(hours=2)).isoformat(),
                 "accessTokenValidUntil": (NOW + timedelta(hours=3)).isoformat()}
 
+    def quota(self, **changes):
+        data = {"project": common.PROJECT, "limit": "Direct Upload", "remaining": 2,
+                "observedAt": self.gate()["quotaObservedAt"],
+                "attachment": "https://github.com/user-attachments/assets/provider-evidence"} | changes
+        return owner(2, f"{daily.QUOTA_HEADER}\n\n```json\n{json.dumps(data)}\n```")
+
     def load(self, gate, quota=None):
         evidence = owner(1, f"{daily.HEADER}\n\n```json\n{json.dumps(gate)}\n```")
-        quota = quota or owner(2, "Dummy fixture https://github.com/user-attachments/assets/provider-evidence")
+        quota = quota or self.quota()
         with (patch.dict(daily.os.environ, GT2_RELEASE_EVIDENCE="1"), patch.object(daily, "now", return_value=NOW),
               patch.object(common, "github", return_value=[evidence, quota])):
             return daily.load_gate("github-fixture", COMMIT)
@@ -58,10 +65,14 @@ class DailyRelease(unittest.TestCase):
                         {"accessTokenValidUntil": NOW.isoformat()}):
             with self.subTest(changes=changes), self.assertRaises(daily.GateError):
                 self.load(self.gate() | changes)
-        without_attachment = owner(2, "Evidence unavailable")
-        with self.assertRaisesRegex(daily.GateError, "Lampiran"):
-            self.load(self.gate(), without_attachment)
-        fake_owner = owner(2, "https://github.com/user-attachments/assets/provider-evidence")
+        for changes in ({"attachment": ""}, {"remaining": 1}, {"project": "other"}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(daily.GateError, "Pengesahan kapasitas"):
+                self.load(self.gate(), self.quota(**changes))
+        edited_old_comment = self.quota()
+        edited_old_comment["created_at"] = (NOW - timedelta(days=2)).isoformat()
+        with self.assertRaisesRegex(daily.GateError, "harus aktual"):
+            self.load(self.gate(), edited_old_comment)
+        fake_owner = self.quota()
         fake_owner["user"]["id"] = 999
         with self.assertRaisesRegex(daily.GateError, "owner"):
             self.load(self.gate(), fake_owner)
@@ -141,6 +152,7 @@ class DailyRelease(unittest.TestCase):
         service = daily.Target("account", "token", {})
         candidate = preview(NEW_ID, "message")
         with (patch.object(service, "previews", return_value=[candidate]), patch.object(service, "reference"),
+              patch.object(wrangler, "verify_cli"),
               patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("wrangler", 100)) as process):
             self.assertEqual(service.upload(Path("/candidate"), set(), COMMIT, "message"), candidate)
             process.assert_called_once()
@@ -149,23 +161,64 @@ class DailyRelease(unittest.TestCase):
             self.assertEqual(args[args.index("--branch") + 1], daily.BRANCH)
         candidate["latest_stage"]["status"] = "failure"
         candidate["aliases"] = []
-        with patch.object(service, "previews", return_value=[candidate]), patch.object(service, "reference"):
-            with self.assertRaisesRegex(daily.GateError, "sebelum alias"):
-                service.observe(set(), COMMIT, "message")
+        with (patch.object(service, "previews", return_value=[candidate]), patch.object(service, "reference"),
+              patch.object(daily.time, "sleep")):
+            self.assertEqual(service.observe(set(), COMMIT, "message"), candidate)
+            candidate["latest_stage"]["status"] = "success"
+            self.assertEqual(service.observe(set(), COMMIT, "message"), candidate)
 
-    def run_publish(self, *, failed_verify=False, alias_moved=False, bad_hash=False):
+    def test_wrangler_patch_exits_after_one_post_on_provider_retry_code(self):
+        module = b"prefix\n" + wrangler.ORIGINAL + b"\nsuffix"
+        expected = b"prefix\n" + wrangler.SINGLE_POST + b"\nsuffix"
+        with TemporaryDirectory() as work:
+            cli = Path(work) / "cli.js"
+            cli.write_bytes(module)
+            with (patch.object(wrangler, "UPSTREAM", wrangler.digest(module)),
+                  patch.object(wrangler, "PATCHED", wrangler.digest(expected))):
+                with self.assertRaises(ValueError):
+                    wrangler.verify_cli(cli)
+                wrangler.patch_cli(cli)
+                wrangler.verify_cli(cli)
+                self.assertEqual(cli.read_bytes(), expected)
+                with self.assertRaises(ValueError):
+                    wrangler.patch_cli(cli)
+        test = """
+import assert from 'node:assert/strict';
+let calls = 0;
+const accountId = 'account', projectName = 'project', COMPLIANCE_REGION_CONFIG_PUBLIC = 'test', formData = 'dummy';
+async function fetchResult$2(region, url, init) {
+  calls++;
+  assert.equal(url, '/accounts/account/pages/projects/project/deployments');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.redirect, 'error');
+  throw Object.assign(new Error('fixture'), { code: 8000000 });
+}
+async function deploy() {
+""" + wrangler.SINGLE_POST.decode() + """
+}
+await assert.rejects(deploy(), { code: 8000000 });
+assert.equal(calls, 1);
+"""
+        subprocess.run(["node", "--input-type=module"], input=test, text=True, check=True)
+
+    def run_publish(self, *, failed_verify=False, alias_moved=False, bad_hash=False, withdrawal_public=False, detached=False):
         gate = self.gate()
         gate.update(candidate=common.manifest_digest({}), withdrawal=common.manifest_digest({}))
         if bad_hash:
             gate["candidate"] = "e" * 64
-        candidate = preview(NEW_ID, "GT2 Hosted Daily 5")
+        candidate = preview(NEW_ID, "GT2 Hosted Daily 5", active=not detached)
         withdrawal = preview(WITHDRAW_ID, "GT2 Hosted Daily withdrawal 5")
         service = Mock(auth={})
         service.preflight.return_value = []
         service.previews.return_value = [withdrawal if alias_moved else candidate]
         service.upload.side_effect = [candidate, withdrawal]
         service.pages.side_effect = [preview(NEW_ID, "GT2 Hosted Daily 5", active=False), {}, None]
-        verify = [daily.GateError("hash differs"), None, None] if failed_verify else [None, None]
+        if withdrawal_public:
+            verify = [daily.GateError("Access alias menerima anonim"), daily.GateError("Access penarikan menerima anonim")]
+        elif failed_verify:
+            verify = [daily.GateError("hash differs"), None, None]
+        else:
+            verify = [None, None]
         with (patch.dict(daily.os.environ, GITHUB_TOKEN="test", GITHUB_RUN_ID="5", GITHUB_RUN_ATTEMPT="1"),
               patch.object(daily, "now", return_value=NOW), patch.object(common, "dispatch_commit", return_value=COMMIT),
               patch.object(daily, "load_gate", return_value=gate), patch.object(daily, "candidate_manifest", return_value={}),
@@ -175,8 +228,8 @@ class DailyRelease(unittest.TestCase):
             if bad_hash:
                 with self.assertRaisesRegex(daily.GateError, "Hash kandidat"):
                     daily.publish(Path("/candidate"), Path("/withdrawal"))
-            elif failed_verify:
-                with self.assertRaisesRegex(daily.GateError, "belum dapat dipastikan" if alias_moved else "telah dihapus"):
+            elif failed_verify or withdrawal_public or detached:
+                with self.assertRaisesRegex(daily.GateError, "Proteksi halaman penarikan" if withdrawal_public else "telah dihapus"):
                     daily.publish(Path("/candidate"), Path("/withdrawal"))
             else:
                 daily.publish(Path("/candidate"), Path("/withdrawal"))
@@ -197,10 +250,20 @@ class DailyRelease(unittest.TestCase):
         self.assertIn(call(f"/deployments/{NEW_ID}?force=false", "DELETE"), service.pages.call_args_list)
         self.assertTrue(all(daily.EXISTING_PREVIEW not in invocation.args[0] for invocation in service.pages.call_args_list))
 
-    def test_alias_race_does_not_mutate_again(self):
+    def test_alias_race_never_overwrites_new_holder(self):
         service = self.run_publish(failed_verify=True, alias_moved=True)
         service.upload.assert_called_once()
-        service.pages.assert_not_called()
+        self.assertIn(call(f"/deployments/{NEW_ID}?force=false", "DELETE"), service.pages.call_args_list)
+
+    def test_access_failure_still_removes_exact_public_candidate(self):
+        service = self.run_publish(withdrawal_public=True)
+        self.assertEqual(service.upload.call_count, 2)
+        self.assertIn(call(f"/deployments/{NEW_ID}?force=false", "DELETE"), service.pages.call_args_list)
+
+    def test_success_without_alias_is_cleaned_up_without_another_upload(self):
+        service = self.run_publish(detached=True)
+        service.upload.assert_called_once()
+        self.assertIn(call(f"/deployments/{NEW_ID}?force=false", "DELETE"), service.pages.call_args_list)
 
 
 if __name__ == "__main__":
