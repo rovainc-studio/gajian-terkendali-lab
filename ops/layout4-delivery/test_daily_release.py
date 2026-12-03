@@ -62,10 +62,18 @@ class DailyRelease(unittest.TestCase):
         for changes in ({"previousDailyDeployment": True}, {"freeRemaining": 2}, {"reviewedHead": "a"}):
             with self.subTest(changes=changes), self.assertRaises(daily.GateError):
                 self.load(self.gate() | changes)
-        for bad_review in ({"author_association": "NONE"}, {"body": "independent review claimed only"},
+        for bad_review in ({"author_association": "NONE", "user": {"id": 999, "login": "external"}},
+                           {"body": "independent review claimed only"},
                            {"created_at": (NOW - timedelta(days=1)).isoformat()}):
             with self.subTest(bad_review=bad_review), self.assertRaises(daily.GateError):
                 self.load(self.gate(), review_changes=bad_review)
+
+    def test_repository_integration_can_verify_exact_owner_without_association(self):
+        for association in (None, "NONE"):
+            self.assertEqual(self.load(self.gate(), review_changes={"author_association": association})["reviewPr"], 57)
+        for user in ({"id": 999, "login": common.BOOTSTRAP_OWNER}, {"id": daily.OWNER_ID, "login": "not-owner"}):
+            with self.assertRaisesRegex(daily.GateError, "tidak tepercaya"):
+                self.load(self.gate(), review_changes={"author_association": None, "user": user})
 
     def test_standing_gate_requires_current_genuine_cost_sources(self):
         sources = self.sources()
