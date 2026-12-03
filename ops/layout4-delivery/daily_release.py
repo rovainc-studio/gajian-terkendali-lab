@@ -62,12 +62,15 @@ def issue_comment(token, issue, comment_id):
     raise GateError("Komentar release tidak ditemukan pada issue atau PR yang diharapkan.")
 
 
+def is_owner(comment):
+    user = comment.get("user") or {}
+    return user.get("id") == OWNER_ID and user.get("login") == common.BOOTSTRAP_OWNER
+
+
 def owner_comment(token, comment_id):
     require(type(comment_id) is int and comment_id > 0, "ID komentar owner diperlukan.")
     evidence = issue_comment(token, 41, comment_id)
-    owner = evidence.get("user") or {}
-    require(owner.get("id") == OWNER_ID and owner.get("login") == common.BOOTSTRAP_OWNER,
-            "Pengesahan Hosted Daily harus berasal dari owner pada Issue #41.")
+    require(is_owner(evidence), "Pengesahan Hosted Daily harus berasal dari owner pada Issue #41.")
     return evidence
 
 
@@ -102,7 +105,8 @@ def load_gate(token):
     require(all(common.matches(r"[1-9][0-9]*", value) for value in (pr_number, review_id)),
             "PR dan ID catatan review Hosted Daily diperlukan.")
     review = issue_comment(token, int(pr_number), int(review_id))
-    require(review.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR"),
+    # GitHub Actions can downgrade author_association when the caller is the repository integration.
+    require(is_owner(review) or review.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR"),
             "Sumber catatan review Hosted Daily tidak tepercaya.")
     approved = re.fullmatch(r"GT2 independent review: pass\s+(" + HEADER + r"\s+```json\s+.+?\s+```)\s*",
                             review["body"], re.DOTALL)
