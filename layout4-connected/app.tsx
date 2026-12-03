@@ -24,6 +24,7 @@ export function connectedApp<Entry>(
     const [durable, setDurable] = useState(false);
     const [target, setTarget] = useState('');
     const [proof, setProof] = useState('');
+    const [sourceConfirmed, setSourceConfirmed] = useState(false);
     const [armed, setArmed] = useState(false);
     const [held, setHeld] = useState(false);
     const [usage, setUsage] = useState('');
@@ -60,6 +61,9 @@ export function connectedApp<Entry>(
     function open(mode: EntryMode) {
       initiate(async () => {
         check(config && consent, 'Konfirmasi scope sesi dummy terlebih dahulu.');
+        if (!__GT2_CONNECTED_ACTUAL__ && mode !== 'create') {
+          check(sourceConfirmed, 'Pastikan sumber dan versi bukti sebelum membuka workbook.');
+        }
         if (mode === 'create') {
           check(!createAttempted.current, 'Pembuatan sudah dicoba. Jangan ulangi.');
           createAttempted.current = true;
@@ -76,6 +80,7 @@ export function connectedApp<Entry>(
           setActive({ session: connection, entries });
           setTarget(JSON.stringify(connection.target));
           setProof('');
+          setSourceConfirmed(false);
           setStatus(local?.pending ? 'Checkpoint pending tersedia.' : 'Workbook dummy terverifikasi.');
         } catch (error) {
           connection.close();
@@ -104,6 +109,8 @@ export function connectedApp<Entry>(
         <label>Identitas workbook dummy untuk dipindahkan secara privat
           <textarea readOnly value={target} rows={3} />
         </label>
+        {!__GT2_CONNECTED_ACTUAL__ && <p>Simpan identitas dan bukti head terbaru di luar workbook dan perangkat ini.
+          Simpan arsip secara privat dan terpisah dari bukti.</p>}
         <div className="controls">
           <Button onClick={stop}>Tutup sesi</Button>
           <Button disabled={armed || held} onClick={() => { hold.current = true; setArmed(true); }}>Tahan kirim perubahan berikutnya</Button>
@@ -140,12 +147,27 @@ export function connectedApp<Entry>(
         })}>Siapkan koneksi</Button> : <>
           <Button disabled={!consent || createAttempted.current || !!target} onClick={() => open('create')}>Buat satu workbook dummy</Button>
           <p><label htmlFor="connected-target">Identitas workbook dummy</label>
-            <textarea id="connected-target" value={target} onChange={e => setTarget(e.target.value)} maxLength={1024} rows={3} /></p>
+            <textarea id="connected-target" value={target} onChange={e => {
+              setTarget(e.target.value);
+              setSourceConfirmed(false);
+            }} maxLength={1024} rows={3} /></p>
           <p><label htmlFor="connected-proof">Bukti head tepercaya dari sumber terpisah</label>
-            <textarea id="connected-proof" value={proof} onChange={e => setProof(e.target.value)} maxLength={8192} rows={3} /></p>
+            <textarea id="connected-proof" value={proof} onChange={e => {
+              setProof(e.target.value);
+              setSourceConfirmed(false);
+            }} maxLength={8192} rows={3} /></p>
+          {!__GT2_CONNECTED_ACTUAL__ && <>
+            <p id="connected-proof-help">Gunakan bukti head terakhir yang diketahui dari sumber tepercaya di luar workbook.
+              Jika bukti hilang atau versinya meragukan, hentikan pairing. Workbook dan bukti yang sama-sama usang bisa tampak cocok.</p>
+            <p><label><input type="checkbox" aria-describedby="connected-proof-help" checked={sourceConfirmed}
+              disabled={!target.trim() || !proof.trim()} onChange={e => setSourceConfirmed(e.target.checked)} />
+              Saya memeriksa sumber dan versi bukti</label></p>
+          </>}
           <div className="controls">
-            <Button disabled={!consent || !target || !proof} onClick={() => open('pair')}>Pasangkan dengan bukti</Button>
-            <Button disabled={!consent || !target || !proof || !durable} onClick={() => open('reopen')}>Buka checkpoint tersimpan</Button>
+            <Button disabled={!consent || !target || !proof || (!__GT2_CONNECTED_ACTUAL__ && !sourceConfirmed)}
+              onClick={() => open('pair')}>Pasangkan dengan bukti</Button>
+            <Button disabled={!consent || !target || !proof || !durable || (!__GT2_CONNECTED_ACTUAL__ && !sourceConfirmed)}
+              onClick={() => open('reopen')}>Buka checkpoint tersimpan</Button>
           </div>
         </>}
       </fieldset>
