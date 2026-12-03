@@ -181,4 +181,8 @@ Draft PR #47 berbasis `ad83a43`. Layout 4 memakai mock Node owner-only, jurnal a
 
 ## GT2 Layout 4 · Autonomous Delivery Loop
 
-PR #47 di-merge pada `1575872` setelah review independen atas head `591e0ed`. Pratinjau browser sintetis dan workflow Direct Upload disiapkan terpisah. Publikasi menunggu kuota Cloudflare, Access dan rollback yang terverifikasi. [Runbook review privat](docs/GT2_LAYOUT4_PRIVATE_DELIVERY.md)
+PR #47 di-merge pada `1575872` setelah review independen atas head `591e0ed`. Pratinjau sintetis privat dipublikasikan pada deployment `8955246f-c5a2-417d-a9eb-ab3ed65e1800`. Publikasi berikutnya mengikuti gate dan bukti baru. [Checkpoint publikasi](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7351566260) [Runbook review privat](docs/GT2_LAYOUT4_PRIVATE_DELIVERY.md)
+
+## GT2 Layout 4 · Kandidat harian sintetis
+
+PR #54 digabung pada `a53f951`. Grid emulator beralokasi tetap dan penyimpanan checkpoint IndexedDB opt-in lulus review independen. Benchmark 10.000 mutasi cocok dengan oracle kas sampai Rp0. Kandidat harian terpisah menggunakan komponen formulir Native, engine Layout 4 dan workbook loopback di memori. Cadangan arsip dan bukti dipisah. Restart workbook memerlukan arsip dan bukti tepercaya. Batas pemakaian dan prosedur uji ada di panduan lokal. [Bukti PR #54](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/54#issuecomment-7352087532) · [Panduan lokal](docs/GT2_LAYOUT4_DAILY.md)

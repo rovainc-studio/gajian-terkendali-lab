@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { preview } from 'vite';
 
 const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
 const { chromium } = tools('playwright-core');
@@ -126,6 +128,101 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
     console.log(`Layout 4 daily-use Chromium ${width}px ${colorScheme} lulus`);
+  }
+
+  const configFile = resolve('vite.layout4-daily.config.ts');
+  const firstServer = await preview({ configFile, preview: { port: 0 } });
+  let server = firstServer;
+  const port = server.httpServer.address().port;
+  const loopback = 'http://127.0.0.1:' + port;
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, colorScheme: 'dark' });
+  const outside = [];
+  await context.route('**/*', route => {
+    if (new URL(route.request().url()).origin === loopback) return route.continue();
+    outside.push(route.request().url());
+    return route.abort();
+  });
+
+  try {
+    const page = await context.newPage();
+    const activate = name => page.getByRole('button', { name, exact: true }).click();
+    const version = number => page.getByText('Sampai 1 Desember 2026 · versi ' + number, { exact: true }).waitFor();
+    const optIn = () => page.getByRole('checkbox', { name: 'Simpan checkpoint latihan di browser ini' }).check();
+    const root = await fetch(loopback + '/_layout4_synthetic/archive', {
+      method: 'POST', headers: { Origin: 'https://outside.test', 'Content-Type': 'application/json' }, body: 'null',
+    });
+    assert.equal(root.status, 403);
+
+    await page.goto(loopback);
+    await optIn();
+    await activate('Mulai sesi latihan');
+    await version(0);
+    await page.getByLabel('Rekening asal', { exact: true }).selectOption('ops');
+    await page.getByLabel('Nominal (Rp)', { exact: true }).fill('1200');
+    await page.route('**/_layout4_synthetic/atomic', route => route.abort(), { times: 1 });
+    await activate('Simpan transaksi');
+    await page.getByRole('status').filter({ hasText: 'Simpan tertunda' }).waitFor();
+    await version(0);
+
+    await page.reload();
+    await optIn();
+    await activate('Lanjutkan sesi tersimpan');
+    await page.getByRole('status').filter({ hasText: 'Simpan tertunda' }).waitFor();
+    await activate('Periksa ulang simpan');
+    await version(1);
+    await page.getByText('Pengeluaran · 2026-12-01 · Rp1.200', { exact: true }).waitFor();
+    await page.getByText('Rp978.800', { exact: true }).waitFor();
+
+    await page.getByLabel('Rekening asal', { exact: true }).selectOption('ops');
+    await page.getByLabel('Nominal (Rp)', { exact: true }).fill('300');
+    await page.route('**/_layout4_synthetic/atomic', async route => {
+      const result = await route.fetch();
+      assert.equal(result.status(), 200);
+      await route.abort();
+    }, { times: 1 });
+    await activate('Simpan transaksi');
+    await page.getByRole('status').filter({ hasText: 'Simpan tertunda' }).waitFor();
+    await page.reload();
+    await optIn();
+    await activate('Lanjutkan sesi tersimpan');
+    await activate('Periksa ulang simpan');
+    await version(2);
+    await page.getByText('Rp978.500', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Transaksi aktif sesi ini' }).locator('details').count(), 2);
+
+    const download = async label => {
+      const event = page.waitForEvent('download');
+      await activate(label);
+      return readFile(await (await event).path());
+    };
+    const archive = await download('Unduh arsip');
+    const witness = await download('Unduh bukti terpisah');
+    await server.close();
+    server = await preview({ configFile, preview: { port, strictPort: true } });
+    await page.reload();
+    await optIn();
+    await activate('Lanjutkan sesi tersimpan');
+    await page.getByRole('status').filter({ hasText: 'Workbook sintetis lokal belum tersedia' }).waitFor();
+    await page.getByText('Pulihkan dari arsip', { exact: true }).click();
+    await page.getByLabel('Arsip sintetis', { exact: true }).setInputFiles({ name: 'archive.json', mimeType: 'application/json', buffer: archive });
+    await page.getByLabel('Bukti tepercaya dari sumber terpisah', { exact: true }).setInputFiles({
+      name: 'proof.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...JSON.parse(witness.toString('utf8')), digest: '0'.repeat(64) })),
+    });
+    await activate('Verifikasi dan pulihkan');
+    await page.getByRole('status').filter({ hasText: 'Bukti head Layout 4 tidak sah' }).waitFor();
+    await page.getByLabel('Bukti tepercaya dari sumber terpisah', { exact: true }).setInputFiles({
+      name: 'proof.json', mimeType: 'application/json', buffer: witness,
+    });
+    await activate('Verifikasi dan pulihkan');
+    await version(2);
+    await page.getByText('Rp978.500', { exact: true }).waitFor();
+    const violations = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    assert.deepEqual(violations.violations.map(row => row.id), []);
+    assert.deepEqual(outside, []);
+    console.log('Layout 4 daily-use Chromium loopback recovery, browser opt-in and retry lulus');
+  } finally {
+    await context.close();
+    await server.close();
   }
 } finally {
   await browser.close();

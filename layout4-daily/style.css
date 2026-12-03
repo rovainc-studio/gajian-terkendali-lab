@@ -9,3 +9,5 @@ dl + dl { margin-top: .8rem; border-top: 1px solid var(--line); padding-top: .8r
 details { margin-top: .5rem; border-top: 1px solid var(--line); padding-top: .35rem; }
 summary { cursor: pointer; min-height: 2.75rem; padding: .45rem 0; }
 .limits { margin-top: 1rem; }
+.storage { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.75rem; }
+.storage input { width: 1.2rem; min-height: 1.2rem; }

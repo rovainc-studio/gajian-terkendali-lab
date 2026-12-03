@@ -1,11 +1,17 @@
 import { useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Layout4 } from '../engineering/layout4/client';
-import type { Draft, Intent, Review, Stamp, State } from '../engineering/layout4/finance';
+import { Layout4, verifyArchive } from '../engineering/layout4/client';
+import type { CheckpointDevice, WorkbookTransport } from '../engineering/layout4/client';
+import { openIndexedDevice } from '../engineering/layout4/indexed-device';
+import { bootstrap } from '../engineering/layout4/journal';
+import type { Archive } from '../engineering/layout4/mock';
+import type { Draft, Intent, RecordEntry, Review, Setup, Stamp, State } from '../engineering/layout4/finance';
 import { projection } from '../engineering/layout4/finance';
 import { DenseSheetsGrid } from '../engineering/layout4/sheets-grid';
-import { MARKER, decode } from '../engineering/layout4/wire';
+import { LIMIT, check, decode, encodeEqual } from '../engineering/layout4/wire';
+import type { Proof } from '../engineering/layout4/wire';
+import { binding, provision, recoverWorkbook, sessionWorkbook, time } from './session';
 import { statusAt } from '../engineering/m3_1-native/account-registry';
 import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
 import { Button, Input, Select } from '../src/m2/ui';
@@ -14,12 +20,11 @@ import { canArchive, defaultCategory } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './style.css';
 
-const time = '2026-12-01T10:00:00.000Z';
-const binding = { marker: MARKER, fileId: 'dummy-daily-file', datasetId: 'dummy-daily-ledger', ownerId: 'dummy-daily-owner' } as const;
+const clock = () => new Date(time);
 const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
 const format = new Intl.NumberFormat('id-ID');
 const money = (value: string) => 'Rp' + format.format(BigInt(value));
-type Client = Awaited<ReturnType<typeof Layout4.create>>;
+type Client = Layout4<WorkbookTransport, CheckpointDevice>;
 type Entry = Readonly<{ id: string; draft: Draft }>;
 type Edit = Readonly<{ entry: Entry; review: Review }>;
 
@@ -27,6 +32,31 @@ function snapshot(client: Client) {
   const { state } = client.device.read();
   if (!state || state.pending) throw new Error('Belum ada checkpoint terverifikasi.');
   return { state: decode<State>(state.checkpoint), version: state.proof.head.version };
+}
+
+async function history(client: Client) {
+  const { records } = decode<Archive>(await client.exportArchive());
+  const entries = new Map<string, Entry>();
+  for (const raw of records) {
+    const { intent, transaction } = decode<RecordEntry>(raw);
+    if (intent.kind === 'correct' || intent.kind === 'cancel') entries.delete(intent.payload.target.event.id);
+    if (transaction && (intent.kind === 'post' || intent.kind === 'correct')) {
+      const id = transaction.event.id;
+      entries.set(id, { id, draft: intent.kind === 'post' ? intent.payload : intent.payload.replacement });
+    }
+  }
+  return [...entries.values()].reverse();
+}
+
+function saveFile(name: string, raw: string) {
+  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+  const anchor = Object.assign(document.createElement('a'), { href: url, download: name });
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function newDurableClient(enabled: boolean) {
+  return new Layout4(sessionWorkbook, await openIndexedDevice(binding, enabled), clock);
 }
 
 function TransactionFields({ state, edit, submit, close }: {
@@ -167,8 +197,10 @@ function App() {
   const [status, setStatus] = useState('Siapkan saldo contoh.');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
+  const [durable, setDurable] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const localOrigin = window.location.hostname === '127.0.0.1';
   const lock = useRef(false);
-  const sequence = useRef(0);
   const afterPending = useRef<() => void>(undefined);
 
   function run(action: () => Promise<void>) {
@@ -176,30 +208,116 @@ function App() {
     lock.current = true;
     setBusy(true);
     void action().catch(error => {
-      const blocked = !!client?.device.read().state?.pending;
-      setPending(blocked);
+      let blocked = false;
+      try {
+        blocked = !!client?.device.read().state?.pending;
+      } catch {
+        setUnavailable(true);
+      }
+      setPending(value => value || blocked);
       setStatus(blocked ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : String(error instanceof Error ? error.message : error));
     }).finally(() => { lock.current = false; setBusy(false); });
+  }
+
+  async function show(next: Client, loadHistory: boolean) {
+    await next.open();
+    if (loadHistory) setEntries(await history(next));
+    setConfirmed(snapshot(next));
+    setStatus('Saldo contoh terverifikasi.');
   }
 
   function setup(event: FormEvent) {
     event.preventDefault();
     run(async () => {
-      const next = await Layout4.create(binding, { id: 'setup-dummy', actorId: 'aktor-sintetis', recordedAt: time, opening: {
+      const initial: Setup = { id: 'setup-dummy', actorId: 'aktor-sintetis', recordedAt: time, opening: {
         date: '2026-11-01',
         accounts: [{ id: 'ops', label: 'Kas operasional', type: 'operational' }, { id: 'save', label: 'Dana simpanan', type: 'savings' }],
         balances: [{ accountId: 'ops', amount: accounts.ops }, { accountId: 'save', amount: accounts.savings }],
-      } }, undefined, () => new Date(time), new DenseSheetsGrid());
-      setClient(next);
-      setConfirmed(snapshot(next));
-      setStatus('Saldo contoh terverifikasi.');
+      } };
+      if (!durable) {
+        const next = await Layout4.create(binding, initial, undefined, clock, new DenseSheetsGrid());
+        setClient(next);
+        setConfirmed(snapshot(next));
+        setStatus('Saldo contoh terverifikasi.');
+        return;
+      }
+      const proof = bootstrap(binding, initial).proof;
+      const next = await newDurableClient(durable);
+      try {
+        check(!next.device.read().state, 'Checkpoint tersedia. Pilih lanjutkan sesi.');
+        await provision(initial);
+        await next.pair(proof);
+        setClient(next);
+        setConfirmed(snapshot(next));
+        setStatus('Saldo contoh terverifikasi.');
+      } catch (error) {
+        next.device.close();
+        throw error;
+      }
+    });
+  }
+
+  function resume() {
+    run(async () => {
+      const next = await newDurableClient(durable);
+      try {
+        const { state } = next.device.read();
+        check(state, 'Checkpoint belum tersedia. Siapkan saldo atau pulihkan dari arsip.');
+        if (state.pending) {
+          setPending(true);
+          setStatus('Simpan tertunda. Periksa ulang sebelum melanjutkan.');
+        } else {
+          await show(next, true);
+        }
+        setClient(next);
+      } catch (error) {
+        next.device.close();
+        throw error;
+      }
+    });
+  }
+
+  function restore(event: FormEvent<HTMLFormElement>) {
+    registrySubmit(event, data => run(async () => {
+      const archiveFile = data.get('archive'), proofFile = data.get('proof');
+      check(archiveFile instanceof File && archiveFile.size > 0 && archiveFile.size <= LIMIT.archiveBytes &&
+        proofFile instanceof File && proofFile.size > 0 && proofFile.size <= 8192, 'Pilih arsip sintetis dan bukti dari sumber terpisah.');
+      const archive = await archiveFile.text();
+      const witness = JSON.parse(await proofFile.text()) as Proof;
+      verifyArchive(binding, archive, witness);
+      const next = await newDurableClient(durable);
+      try {
+        const { state } = next.device.read();
+        check(!state || encodeEqual(state.proof, witness), 'Bukti berbeda dari checkpoint yang sudah ada. Pulihkan profil browser terpisah.');
+        await recoverWorkbook(archive, witness);
+        if (!state) await next.pair(witness);
+        if (state?.pending) {
+          setPending(true);
+          setStatus('Workbook dipulihkan. Periksa ulang simpan tertunda.');
+        } else {
+          await show(next, true);
+        }
+        setClient(next);
+      } catch (error) {
+        next.device.close();
+        throw error;
+      }
+    }));
+  }
+
+  function backup(part: 'arsip' | 'bukti') {
+    if (!client) return;
+    run(async () => {
+      const raw = part === 'arsip' ? await client.exportArchive() : JSON.stringify(await client.currentWitness());
+      saveFile('gt2-sintetis-' + part + '.json', raw);
+      setStatus(part === 'arsip' ? 'Arsip terverifikasi diunduh.' : 'Bukti terverifikasi diunduh. Simpan terpisah dari arsip.');
     });
   }
 
   function write(make: (stamp: Stamp) => Intent | Promise<Intent>, accepted?: (intent: Intent) => void) {
     if (!client || pending) return;
     run(async () => {
-      const intent = await make(client.stamp('latihan-' + ++sequence.current));
+      const intent = await make(client.stamp('latihan-' + crypto.randomUUID()));
       afterPending.current = accepted && (() => accepted(intent));
       await client.commit(intent);
       afterPending.current?.();
@@ -213,9 +331,10 @@ function App() {
     if (!client) return;
     run(async () => {
       await client.retry();
+      setPending(false);
+      if (!confirmed || !afterPending.current) setEntries(await history(client));
       afterPending.current?.();
       afterPending.current = undefined;
-      setPending(false);
       setConfirmed(snapshot(client));
       setStatus('Perubahan terverifikasi.');
     });
@@ -227,25 +346,47 @@ function App() {
     ['Saldo tercatat', report.tracked], ['Pemasukan', report.income], ['Pengeluaran', report.expenses],
     ['Biaya', report.fees], ['Selisih', report.difference],
   ] : [];
-  const control = (children: ReactNode) => <fieldset disabled={busy || pending}>{children}</fieldset>;
+  const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable}>{children}</fieldset>;
   return <main>
     <h1>Jurnal latihan GT2</h1>
-    <p>Gunakan angka dan nama fiktif. Sesi lokal hilang saat halaman dimuat ulang.</p>
+    <p>Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.</p>
     <p role="status">{status}</p>
-    {pending && <Button onClick={retry} disabled={busy}>Periksa ulang simpan</Button>}
-    {!state || !report || !client ? <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
-      {control(<form onSubmit={setup}><div className="fields">
+    {pending && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
+    {!state || !report || !client ? !pending && <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
+      {control(<>
+      {localOrigin && <p><label className="storage"><input type="checkbox" checked={durable} onChange={event => setDurable(event.target.checked)} />
+        Simpan checkpoint latihan di browser ini</label></p>}
+      <form onSubmit={setup}><div className="fields">
         <CurrencyInput label="Kas operasional (Rp)" required value={accounts.ops} onValueChange={ops => setAccounts({ ...accounts, ops })} />
         <CurrencyInput label="Dana simpanan (Rp)" required value={accounts.savings} onValueChange={savings => setAccounts({ ...accounts, savings })} />
-      </div><Button type="submit" variant="primary">Mulai sesi latihan</Button></form>)}</section> : <>
+      </div><Button type="submit" variant="primary">Mulai sesi latihan</Button></form>
+      {durable && <>
+        <p>Sesi tersimpan memakai workbook sintetis selama proses lokal berjalan. Simpan arsip dan bukti secara terpisah untuk pemulihan.</p>
+        <Button onClick={resume}>Lanjutkan sesi tersimpan</Button>
+        <details><summary>Pulihkan dari arsip</summary>
+          <form onSubmit={restore}>
+            <Input label="Arsip sintetis" type="file" name="archive" accept=".json,application/json" required />
+            <Input label="Bukti tepercaya dari sumber terpisah" type="file" name="proof" accept=".json,application/json" required />
+            <Button type="submit">Verifikasi dan pulihkan</Button>
+          </form>
+        </details>
+      </>}
+      </>)}</section> : <>
       <section aria-labelledby="report">
         <h2 id="report">Laporan terverifikasi</h2>
         <p>Sampai 1 Desember 2026 · versi {confirmed.version}</p>
+        {(pending || unavailable) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
         <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
         <dl>{report.accounts.map(row => <div key={row.id}><dt>{state.accounts.find(item => item.id === row.id)?.label}</dt>
           <dd>{money(row.amount)}</dd></div>)}</dl>
       </section>
       {control(<>
+        {durable && <section aria-labelledby="backups">
+          <h2 id="backups">Cadangan sintetis</h2>
+          <div className="controls"><Button onClick={() => backup('arsip')}>Unduh arsip</Button>
+            <Button onClick={() => backup('bukti')}>Unduh bukti terpisah</Button>
+            <Button onClick={() => run(() => show(client, true))}>Perbarui sesi tersimpan</Button></div>
+        </section>}
         <section aria-labelledby="transaction">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
           <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}

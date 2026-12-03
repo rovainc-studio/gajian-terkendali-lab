@@ -22,7 +22,7 @@ export interface CheckpointDevice {
 export interface WorkbookTransport {
   readonly binding: Binding;
   read(plan: ReadPlan): string | Promise<string>;
-  preflight?(plan: ReadPlan, raw: string): void;
+  preflight?(plan: ReadPlan, raw: string): void | Promise<void>;
   atomic(raw: string, fault?: Fault): void | Promise<void>;
   exportRaw(): string | Promise<string>;
 }
@@ -131,7 +131,8 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     const payload = encode(batch);
     check(bytes(payload) <= LIMIT.batchBytes && bytes(raw) + bytes(expectedReadback(this.workbook.binding, batch, verified.view)) <= LIMIT.routineBytes,
       'Anggaran byte simpan rutin terlampaui. Perubahan belum dikirim.');
-    this.workbook.preflight?.(request, payload);
+    const physicalPreflight = this.workbook.preflight?.(request, payload);
+    if (physicalPreflight) await physicalPreflight;
     const pending = await this.device.compareAndSet(revision, { ...state, pending: payload });
     await this.workbook.atomic(payload, fault);
     return this.confirm(pending, batch);

@@ -197,6 +197,16 @@ export class MockWorkbook {
     if (fault === 'after') throw new Error('Timeout mock setelah batch.');
   }
 
+  currentForEmulator() {
+    const raw = this.grid.get('proof');
+    const checkpoint = this.grid.get('checkpoint');
+    check(raw && checkpoint, 'Bukti workbook hilang.');
+    const proof = decode<Proof>(raw);
+    verifyTrusted(this.binding, proof);
+    check(hash(checkpoint) === proof.head.state, 'Snapshot workbook berbeda.');
+    return { proof, checkpoint };
+  }
+
   exportRaw() {
     check(this.grid.get('access') === encode({ binding: this.binding, permissions: ['owner'] }), 'Akses arsip workbook berubah.');
     const { records, guards, manifests, proof, checkpoint } = this.archiveCells();
