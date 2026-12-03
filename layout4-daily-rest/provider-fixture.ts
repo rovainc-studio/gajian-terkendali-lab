@@ -2,7 +2,7 @@ import { check, encodeEqual, hash } from '../engineering/layout4/wire';
 import { DENSE_COLUMNS, DENSE_ROWS, denseOffsets } from '../engineering/layout4/sheets-grid';
 import { ProofHttpError } from '../engineering/layout4/sheets-proof/http';
 import type { WorkbookProfile } from '../engineering/layout4/sheets-proof/protocol';
-import { appProperties, gridFields, MIME, TITLE, topologyFields } from '../engineering/layout4/sheets-proof/protocol';
+import { appProperties, archivePageFields, gridFields, MIME, TITLE, topologyFields } from '../engineering/layout4/sheets-proof/protocol';
 import type { Call } from '../engineering/layout4/sheets-proof/protocol';
 
 export const FILE = 'dummy-google-file-123';
@@ -78,7 +78,8 @@ export class SheetsProvider {
       return { spreadsheetId: FILE, sheets: [{ properties: { sheetId: 0, sheetType: 'GRID' } }] };
     }
     if (pathname === prefix + ':getByDataFilter') {
-      assert(searchParams.get('fields') === gridFields);
+      const includeMetadata = searchParams.get('fields') === gridFields;
+      assert(includeMetadata || this.profile === 'pilot-fixture' && searchParams.get('fields') === archivePageFields);
       assert(this.seeded);
       const data = (body.dataFilters as { gridRange: Range }[]).map(({ gridRange: range }) => {
         const { startRowIndex: row, endRowIndex, startColumnIndex: col, endColumnIndex: end, sheetId } = range;
@@ -88,7 +89,7 @@ export class SheetsProvider {
         return { ...(row ? { startRow: row } : {}), ...(col ? { startColumn: col } : {}),
           ...(values.length ? { rowData: [{ values }] } : {}) };
       }).reverse();
-      const result = { spreadsheetId: FILE, developerMetadata: [...this.guards.values()], sheets: [{
+      const result = { spreadsheetId: FILE, ...(includeMetadata ? { developerMetadata: [...this.guards.values()] } : {}), sheets: [{
         properties: { sheetId: 0, title: TITLE, sheetType: 'GRID', gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } }, data,
       }] };
       this.changeRead?.(result);

@@ -72,3 +72,21 @@ export function updateTimeline(cells: Cells, before: Timeline, changes: readonly
 }
 
 export const balance = (roots: Timeline, series: string) => BigInt(roots[series]?.[1] ?? '0');
+
+/** Inclusive prefix checked against the checkpoint root and the requested path. */
+export function verifiedBalanceThrough(cells: Cells, roots: Timeline, series: string, date: string) {
+  const target = leaf(date);
+  let node = roots[series] ?? null;
+  let position = 1;
+  let result = 0n;
+  for (let level = 22; node && level > 0; level--) {
+    const raw = cells.read(address(series, position));
+    check(raw !== null && hash(raw) === node[0], 'Bukti saldo historis berbeda dari checkpoint.');
+    const [left, right] = decode<Node>(raw);
+    const turnRight = Boolean(target >> (level - 1) & 1);
+    if (turnRight) result += BigInt(left?.[1] ?? '0');
+    node = turnRight ? right : left;
+    position = position * 2 + Number(turnRight);
+  }
+  return result + BigInt(node?.[1] ?? '0');
+}

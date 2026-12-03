@@ -150,7 +150,7 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
 
   private async accept(revision: number, batch: Batch, state: State) {
     await this.device.compareAndSet(revision, { proof: batch.proof, checkpoint: batch.checkpoint });
-    return { proof: batch.proof, projection: projection(state) };
+    return { proof: batch.proof, projection: projection(state), record: decode<RecordEntry>(batch.record) };
   }
 
   private async requireCurrentRevision(revision: number) {

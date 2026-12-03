@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { addCalendarDays } from '../engineering/m3_1-native/business-date';
-import { allocate, basisFor, budgetNeedsReview, budgetPresets, cycleActual, cycleAt, shiftPayday } from '../engineering/m3_1-native/payday-plan';
+import { allocate, basisFor, budgetNeedsReview, budgetPresets, comparablePeriods, cycleActual, cycleAt, shiftPayday } from '../engineering/m3_1-native/payday-plan';
 import type { BudgetPreset, BudgetShares, PlanningTransaction } from '../engineering/m3_1-native/payday-plan';
 import type { LedgerEvent } from '../engineering/m3_1-native/ledger-events';
 import type { Intent, RecordEntry, Stamp, State } from '../engineering/layout4/finance';
@@ -150,8 +150,8 @@ function reportEvents(records: readonly RecordEntry[]) {
   return { events: [...events.values()], metadata };
 }
 
-export function PilotReports({ state, records, write, load, readOnly }: {
-  state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean;
+export function PilotReports({ state, records, write, load, readOnly, productFixture }: {
+  state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean; productFixture: boolean;
 }) {
   const [mode, setMode] = useState('cycle');
   const [start, setStart] = useState(state.baseline.date);
@@ -164,13 +164,17 @@ export function PilotReports({ state, records, write, load, readOnly }: {
   const exclusive = mode === 'cycle' ? current : mode === 'calendar'
     ? { start: monthStart, end: shiftPayday(monthStart, 1, 1) }
     : inclusive.ok && start && start <= end ? { start, end: inclusive.value } : undefined;
-  const source = records && reportEvents(records);
+  const source = useMemo(() => records && reportEvents(records), [records]);
+  const accountTypes = useMemo(() => new Map(state.accounts.map(row => [row.id, row.type])), [state.accounts]);
   const forRange = (cycle: typeof current) => source && cycle && cycleActual({
     cycle, baseline: state.baseline.date, asOf: state.today, complete: true,
-    ...source, accountTypes: new Map(state.accounts.map(row => [row.id, row.type])),
+    ...source, accountTypes,
   });
   const report = forRange(exclusive);
   const currentActual = forRange(current);
+  const periods = productFixture && report && exclusive ? comparablePeriods(exclusive, state.baseline.date, state.today) : undefined;
+  const previousActual = forRange(periods?.previous);
+  const historicalPlans = state.pilot?.budgets.filter(row => row.start !== current?.start);
   const basis = basisFor(currentActual, state.estimate, includeExtra);
   const plan = state.pilot?.budgets.find(row => row.start === current?.start);
   const savedBasis = plan && basisFor(currentActual, state.estimate, plan.includeExtra);
@@ -197,6 +201,25 @@ export function PilotReports({ state, records, write, load, readOnly }: {
       ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{amount(value)}</dd></div>)}</dl>
       {report.unknown !== '0' && <p>Klasifikasi biaya dan pokok masih parsial.</p>}
     </>)}
+    {productFixture && report && (periods && previousActual ? <details>
+      <summary>Bandingkan dengan {periods.days} hari sebelumnya</summary>
+      <table>
+        <caption>Periode sebelumnya mulai {periods.previous.start} dan periode ini mulai {periods.current.start}</caption>
+        <thead><tr><th scope="col">Arus</th><th scope="col">Sebelumnya</th><th scope="col">Periode ini</th></tr></thead>
+        <tbody>{([
+          ['Pemasukan', 'income'], ['Pencairan utang bruto', 'financing'], ['Pengeluaran dan biaya', 'expense'],
+          ['Pokok terbayar', 'principal'], ['Arus belum terklasifikasi', 'unknown'],
+          ['Perpindahan neto ke simpanan', 'savings'], ['Penyesuaian saldo', 'adjustment'],
+        ] as const).map(([label, key]) => <tr key={key}><th scope="row">{label}</th>
+          <td>{amount(previousActual[key])}</td><td>{amount(report[key])}</td></tr>)}</tbody>
+      </table>
+      {(report.unknown !== '0' || previousActual.unknown !== '0') && <p>Sebagian arus masih menunggu klasifikasi.</p>}
+    </details> : <p>Cakupan histori sebelumnya belum cukup untuk perbandingan.</p>)}
+    {productFixture && historicalPlans && historicalPlans.length > 0 && <details>
+      <summary>Rencana gajian terdahulu</summary>
+      <ul>{historicalPlans.map(row => <li key={row.start}>{row.start} · Kebutuhan dan cicilan {amount(row.shares[0])} ·
+        Keinginan {amount(row.shares[1])} · Simpanan {amount(row.shares[2])}</li>)}</ul>
+    </details>}
     {plan && <p>Alokasi tersimpan · Kebutuhan dan cicilan {amount(plan.shares[0])} · Keinginan {amount(plan.shares[1])} ·
       Simpanan {amount(plan.shares[2])}.
       {savedBasis && currentActual && budgetNeedsReview(plan, savedBasis) && ' Dasar pendapatan berubah. Tinjau rencana secara manual.'}</p>}

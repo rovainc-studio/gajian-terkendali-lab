@@ -266,9 +266,8 @@ try {
     await post(winner, 'income', '1');
     await version(winner, 8);
     assert.equal(count('reads'), beforeHistory + 2);
-    await click(winner, 'Periksa histori terbaru');
-    await winner.getByRole('button', { name: 'Periksa histori terbaru' }).waitFor({ state: 'hidden' });
-    assert.equal(count('reads'), beforeHistory + 3);
+    assert.equal(await winner.getByRole('button', { name: 'Periksa histori terbaru' }).count(), 0);
+    assert.equal(await winner.getByRole('button', { name: 'Verifikasi seluruh histori untuk laporan' }).count(), 0);
     await winner.getByLabel('Nama utang', { exact: true }).fill('Cicilan UI');
     await winner.getByLabel('Pokok terdaftar (Rp)', { exact: true }).fill('400');
     await click(winner, 'Daftarkan utang');
@@ -294,9 +293,8 @@ try {
     await payday.getByLabel('Perkiraan gaji (Rp)').fill('800');
     await payday.getByRole('button', { name: 'Simpan jadwal gajian', exact: true }).click();
     await version(winner, 12);
-    await click(winner, 'Verifikasi seluruh histori untuk laporan');
     const reports = winner.getByRole('region', { name: 'Laporan dan anggaran gajian' });
-    await reports.getByText('Pokok terbayar', { exact: true }).locator('..').getByText('Rp80', { exact: true }).waitFor();
+    await reports.locator('dl').getByText('Pokok terbayar', { exact: true }).locator('..').getByText('Rp80', { exact: true }).waitFor();
     await winner.getByText('Riwayat pembayaran', { exact: true }).click();
     await winner.getByText(/Debit Rp100 · Pokok Rp80 · Bunga Rp15 · Admin Rp5/).waitFor();
     await click(winner, 'Simpan rencana anggaran');
@@ -310,14 +308,64 @@ try {
     await version(peer, 13);
     await post(peer, 'income', '2');
     await version(peer, 14);
-    await click(winner, 'Verifikasi seluruh histori untuk laporan');
-    await status(winner, /Versi berubah pada tab lain/);
     await version(winner, 13);
-    assert.equal(await reports.getByText('Pokok terbayar', { exact: true }).count(), 0);
+    const head13Income = await reports.locator('dl').getByText('Pemasukan', { exact: true }).locator('..').innerText();
     await click(winner, 'Perbarui checkpoint');
     await version(winner, 14);
-    await reports.getByText('Pokok terbayar', { exact: true }).waitFor();
+    await reports.locator('dl').getByText('Pokok terbayar', { exact: true }).waitFor();
+    assert.notEqual(await reports.locator('dl').getByText('Pemasukan', { exact: true }).locator('..').innerText(), head13Income);
     await peer.close();
+
+    await winner.getByLabel('Jenis transaksi', { exact: true }).selectOption('transfer');
+    await winner.getByLabel('Rekening asal', { exact: true }).selectOption('ops');
+    await winner.getByLabel('Rekening tujuan', { exact: true }).selectOption('save');
+    await winner.getByLabel('Nominal (Rp)', { exact: true }).fill('100');
+    await winner.getByLabel('Nominal diterima (Rp)', { exact: true }).fill('0');
+    const submit = winner.getByRole('button', { name: 'Simpan transaksi', exact: true });
+    assert(await submit.isDisabled());
+    await winner.getByLabel('Debit aktual teramati (Rp)', { exact: true }).fill('77');
+    assert(await submit.isDisabled());
+    await winner.getByLabel('Saya sudah memeriksa debit aktual dan penerimaan Rp0').check();
+    const beforeReviewedTransfer = count('reads');
+    await submit.click();
+    await version(winner, 15);
+    await amounts(winner, winner === a ? 'Rp980.076' : 'Rp980.066', 'Rp80.250');
+    await reports.locator('dl').getByText('Pengeluaran belum terklasifikasi', { exact: true }).locator('..').getByText('Rp77').waitFor();
+    await reports.getByText('Bandingkan dengan 1 hari sebelumnya', { exact: true }).click();
+    const comparison = reports.getByRole('row').filter({ hasText: 'Arus belum terklasifikasi' });
+    assert.deepEqual(await comparison.getByRole('cell').allTextContents(), ['Rp0', 'Rp77']);
+    assert.equal(count('reads'), beforeReviewedTransfer + 2);
+
+    await winner.getByLabel('Nama kategori baru', { exact: true }).fill('Kebutuhan uji lokal');
+    await winner.getByLabel('Ikon kategori', { exact: true }).selectOption('book');
+    await winner.getByLabel('Warna kategori', { exact: true }).selectOption('clay');
+    await click(winner, 'Buat kategori');
+    await version(winner, 16);
+    const addedCategory = winner.locator('details').filter({ has: winner.getByText('Kebutuhan uji lokal · Pengeluaran', { exact: true }) });
+    await addedCategory.locator('summary').click();
+    assert.equal(await addedCategory.getByLabel('Ikon kategori', { exact: true }).inputValue(), 'book');
+    assert.equal(await addedCategory.getByLabel('Warna kategori', { exact: true }).inputValue(), 'clay');
+
+    async function moveSavings(date, value, head) {
+      await winner.getByLabel('Jenis transaksi', { exact: true }).selectOption('transfer');
+      await winner.getByLabel('Rekening asal', { exact: true }).selectOption('save');
+      await winner.getByLabel('Rekening tujuan', { exact: true }).selectOption('ops');
+      await winner.getByLabel('Tanggal transaksi', { exact: true }).fill(date);
+      await winner.getByLabel('Nominal (Rp)', { exact: true }).fill(value);
+      await click(winner, 'Simpan transaksi');
+      await version(winner, head);
+    }
+    await moveSavings('2026-11-30', '80000', 17);
+    await moveSavings('2026-12-01', '250', 18);
+    const savingsAccount = winner.locator('details').filter({ has: winner.locator('summary').filter({ hasText: /^Dana simpanan ·/ }) });
+    await savingsAccount.locator('summary').click();
+    await savingsAccount.getByRole('button', { name: 'Arsipkan rekening', exact: true }).click();
+    await version(winner, 19);
+    await savingsAccount.getByText('Dana simpanan · Diarsipkan').waitFor();
+    await savingsAccount.getByRole('button', { name: 'Pulihkan rekening', exact: true }).click();
+    await version(winner, 20);
+    await savingsAccount.getByText('Dana simpanan · Aktif').waitFor();
+    await amounts(winner, winner === a ? 'Rp980.076' : 'Rp980.066', 'Rp0');
   }
   assert.deepEqual(outside, []);
   assert.deepEqual(errors, []);

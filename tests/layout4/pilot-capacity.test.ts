@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { Layout4, MemoryDevice, verifyArchive } from '../../engineering/layout4/client';
 import type { Draft, Intent } from '../../engineering/layout4/finance';
 import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
+import { archivePageFields, gridFields } from '../../engineering/layout4/sheets-proof/protocol';
 import { LIMIT, bytes } from '../../engineering/layout4/wire';
 import { canonicalOperation } from '../../engineering/m3_1-native/operation-audit';
 import { OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
@@ -91,7 +92,11 @@ it('keeps the mixed pilot workload within physical limits and audits corrections
     auditRows += page.records.filter(row => row.audit !== null).length;
   }
   expect(auditRows).toBe(2);
+  const beforeExport = provider.calls.length;
   expect(verifyArchive(connected.binding, await replacement.exportArchive(), witness).projection).toMatchObject(expected);
+  const archiveFields = provider.calls.slice(beforeExport).filter(call => call.channel === 'reads')
+    .map(call => new URL(call.url).searchParams.get('fields'));
+  expect(archiveFields).toEqual([gridFields, ...Array(65).fill(archivePageFields), gridFields]);
   expect(provider.calls.filter(call => call.channel === 'writes')).toHaveLength(513);
   expect(maximumBatch).toBeLessThanOrEqual(LIMIT.batchBytes);
 }, 60000);

@@ -1,8 +1,8 @@
-import { renameAccount, setAccountVisibility } from '../m3_1-native/account-registry';
+import { archiveAccount, renameAccount, restoreAccount, setAccountVisibility } from '../m3_1-native/account-registry';
 import type { Account, AccountType } from '../m3_1-native/account-registry';
 import { markCommittedHistory, openAccountAfterBaseline } from '../m3_1-native/baseline';
 import type { ConfirmedBaseline } from '../m3_1-native/baseline';
-import { classifyDateCoverage, resolveBusinessDate } from '../m3_1-native/business-date';
+import { addCalendarDays, classifyDateCoverage, resolveBusinessDate } from '../m3_1-native/business-date';
 import { accountPostings, classifyFlows, validateLedgerEvent } from '../m3_1-native/ledger-events';
 import type { LedgerEvent, PostedTransaction } from '../m3_1-native/ledger-events';
 import { parseIdr } from '../m3_1-native/money';
@@ -15,7 +15,7 @@ import type { Category, CategoryCommand } from '../../src/native-preview/categor
 import type { AccountCommand, TransactionDetails } from '../../src/native-preview/controller';
 import type { Intent as NativeIntent } from '../../src/native-preview/alpha/incremental/model';
 import { replay } from '../../src/native-preview/alpha/incremental/replay';
-import { balance, updateTimeline } from './timeline';
+import { balance, updateTimeline, verifiedBalanceThrough } from './timeline';
 import type { Delta, Timeline } from './timeline';
 import { isPilotIntent, planPilot } from './pilot-finance';
 import type { Payment, PilotIntent, PilotState } from './pilot-finance';
@@ -26,14 +26,14 @@ export type Setup = Readonly<{ id: string; actorId: string; recordedAt: string; 
 export type Stamp = Readonly<{ id: string; actorId: string; recordedAt: string; expectedVersion: number }>;
 export type Draft = Readonly<{
   kind: 'income' | 'expense' | 'transfer'; date: string; account: string; amount: string; categoryId: string; note: string;
-  fee?: string; destination?: string; received?: string;
+  fee?: string; destination?: string; received?: string; observedDebit?: string;
 }>;
 export type Review = Readonly<{ version: number; entry: string; originalId: string; event: PostedTransaction }>;
 export type Intent = Stamp & (
   | Readonly<{ kind: 'post'; payload: Draft }>
   | Readonly<{ kind: 'correct'; payload: { target: Review; replacement: Draft; reason: string } }>
   | Readonly<{ kind: 'cancel'; payload: { target: Review; reason: string } }>
-  | Readonly<{ kind: 'account'; payload: AccountCommand & { accountId: string } }>
+  | Readonly<{ kind: 'account'; payload: (AccountCommand | { kind: 'archive' | 'restore'; id: string; expectedVersion: number }) & { accountId: string } }>
   | Readonly<{ kind: 'category'; payload: CategoryCommand & { categoryId: string } }>
   | Readonly<{ kind: 'cycle'; payload: { day: number; estimate: string | null } }>
 ) | PilotIntent;
@@ -50,7 +50,7 @@ export type State = Readonly<{
   recordedAt: string; today: string; accounts: readonly Account[]; baseline: ConfirmedBaseline;
   categories: readonly Category[]; roots: Timeline; opening: string;
   income: string; expenses: string; fees: string; count: number;
-  payday: readonly PaydayRule[]; estimate: string | null; pilot?: PilotState;
+  payday: readonly PaydayRule[]; estimate: string | null; pilot?: PilotState; transferUnclassified?: string;
 }>;
 
 function value<T>(result: { ok: true; value: T } | { ok: false; error: { code: string } }) {
@@ -95,7 +95,8 @@ export function initialState(setup: Setup) {
 function draftEvent(draft: Draft, id: string): PostedTransaction {
   const base = ['kind', 'date', 'account', 'amount', 'categoryId', 'note'];
   check(draft && validId(id) && (draft.kind === 'income' || draft.kind === 'expense' || draft.kind === 'transfer') &&
-    keys(draft, draft.kind === 'income' ? base : draft.kind === 'expense' ? [...base, 'fee'] : [...base, 'fee', 'destination', ...(draft.received === undefined ? [] : ['received'])]) &&
+    keys(draft, draft.kind === 'income' ? base : draft.kind === 'expense' ? [...base, 'fee'] : [...base, 'fee', 'destination', ...(draft.received === undefined ? [] : ['received']),
+      ...(draft.observedDebit === undefined ? [] : ['observedDebit'])]) &&
     validId(draft.account) && validId(draft.categoryId) && typeof draft.note === 'string' &&
     draft.note.length <= 120 && draft.note.trim() === draft.note, 'Draf transaksi Layout 4 tidak sah.');
   value(parseIdr(draft.amount, 'positive'));
@@ -104,6 +105,12 @@ function draftEvent(draft: Draft, id: string): PostedTransaction {
   check(typeof draft.fee === 'string' && parseIdr(draft.fee, 'nonnegative').ok, 'Biaya transaksi tidak sah.');
   if (draft.kind === 'expense') return { ...head, kind: 'expense', amount: draft.amount, fee: draft.fee };
   check(validId(draft.destination), 'Rekening tujuan tidak sah.');
+  if (draft.received === '0') {
+    check(draft.fee === '0' && parseIdr(draft.observedDebit, 'positive').ok, 'Tinjau debit aktual untuk transfer yang diterima Rp0.');
+    return { ...head, kind: 'transfer', sent: draft.amount, received: '0', fee: '0', destination: draft.destination,
+      observedDebit: draft.observedDebit };
+  }
+  check(draft.observedDebit === undefined, 'Debit pengamatan hanya untuk tinjauan penerimaan Rp0.');
   return { ...head, kind: 'transfer', sent: draft.amount, received: draft.received === undefined ? draft.amount : String(value(parseIdr(draft.received, 'positive'))), fee: draft.fee, destination: draft.destination };
 }
 
@@ -143,7 +150,21 @@ export function planFinance(state: State, intent: Intent, version: number) {
   include(target?.event, -1n);
   include(replacement, 1n);
   include(pilot?.movement, 1n);
-  return { today, target, replacement, pilot, deltas: [...deltas.values()].filter(row => row.amount !== 0n) };
+  const archiveProbe = intent.kind === 'account' && intent.payload.kind === 'archive'
+    ? { series: accountSeries(intent.payload.accountId), on: value(addCalendarDays(today, -1)), amount: 0n } : undefined;
+  if (deltas.size) {
+    for (const account of state.accounts) {
+      if (!account.statusChanges.some(status => status.status === 'archived')) continue;
+      const changes = [...deltas.values()].filter(delta => delta.series === accountSeries(account.id));
+      if (!changes.length) continue;
+      for (const status of account.statusChanges) {
+        if (status.status !== 'archived') continue;
+        const effect = changes.filter(delta => delta.on < status.effectiveOn).reduce((sum, delta) => sum + delta.amount, 0n);
+        check(effect === 0n, 'Perubahan akan membatalkan saldo Rp0 yang menjadi bukti arsip rekening.');
+      }
+    }
+  }
+  return { today, target, replacement, pilot, archiveProbe, deltas: [...deltas.values()].filter(row => row.amount !== 0n) };
 }
 
 function snapshotTransaction(state: State, draft: Draft, event: PostedTransaction, old?: Transaction): Transaction {
@@ -159,7 +180,7 @@ function snapshotTransaction(state: State, draft: Draft, event: PostedTransactio
   return { event, details: { category, note: draft.note, ...(feeCategory ? { feeCategory } : {}) }, accounts };
 }
 
-export function applyFinance(before: State, intent: Intent, plan: ReturnType<typeof planFinance>, cells: Cells, old?: Transaction, pilotProfile = false) {
+export function applyFinance(before: State, intent: Intent, plan: ReturnType<typeof planFinance>, cells: Cells, old?: Transaction, pilotProfile = false, productFixture = false) {
   const { today, target, replacement, deltas, pilot } = plan;
   let state: State = { ...before, today, recordedAt: intent.recordedAt };
   let transaction: Transaction | null = null;
@@ -174,6 +195,19 @@ export function applyFinance(before: State, intent: Intent, plan: ReturnType<typ
         state = { ...state, ...value(openAccountAfterBaseline(state.accounts, state.baseline, {
           id: p.accountId, label: p.label, type: p.type, today, openedOn: today, expectedVersion: state.baseline.version,
         })) };
+      } else if (p.kind === 'archive' || p.kind === 'restore') {
+        check(productFixture && p.id === p.accountId && keys(p, [...common, 'id']), 'Arsip rekening khusus fixture produk.');
+        const input = { accountId: p.id, effectiveOn: today, today };
+        if (p.kind === 'archive') {
+          const probe = plan.archiveProbe!;
+          check(balance(state.roots, probe.series) === 0n, 'Saldo rekening saat ini harus Rp0 sebelum diarsipkan.');
+          const amount = String(verifiedBalanceThrough(cells, state.roots, probe.series, probe.on));
+          state = { ...state, accounts: value(archiveAccount(state.accounts, { ...input, evidence: {
+            accountId: p.id, asOf: probe.on, status: 'confirmed', amount,
+          } })) };
+        } else {
+          state = { ...state, accounts: value(restoreAccount(state.accounts, input)) };
+        }
       } else {
         check(p.id === p.accountId && (p.kind === 'rename' && keys(p, [...common, 'id', 'label']) ||
           p.kind === 'visibility' && keys(p, [...common, 'id', 'hidden']) && typeof p.hidden === 'boolean'),
@@ -222,7 +256,7 @@ export function applyFinance(before: State, intent: Intent, plan: ReturnType<typ
       const payload: TransactionChange = replacement
         ? { kind: 'correct_transaction', target: origin, replacement }
         : { kind: 'cancel_transaction', target: origin };
-      const auditPolicy = { allowDistinctTransferReceipt: pilotProfile };
+      const auditPolicy = { allowDistinctTransferReceipt: pilotProfile, allowReviewedZeroReceipt: productFixture };
       const operation = value(canonicalOperation({ operationId: intent.id, actorId: intent.actorId,
         recordedAt: intent.recordedAt, expectedVersion: intent.expectedVersion, reason: intent.payload.reason, payload }, auditPolicy));
       const result = value(applyAuditPayload({
@@ -242,7 +276,12 @@ export function applyFinance(before: State, intent: Intent, plan: ReturnType<typ
     for (const total of [income, expenses, fees, expenses + fees]) {
       check(parseIdr(String(total), 'nonnegative').ok, 'Total arus kas melampaui batas IDR.');
     }
-    state = { ...state, roots: updateTimeline(cells, state.roots, deltas), income: String(income), expenses: String(expenses),
+    const transferUnclassified = BigInt(before.transferUnclassified ?? '0') +
+      (next.unclassifiedOutflow ?? 0n) - (previous.unclassifiedOutflow ?? 0n);
+    requireIdr(String(transferUnclassified));
+    state = { ...state, ...(transferUnclassified || before.transferUnclassified !== undefined
+      ? { transferUnclassified: String(transferUnclassified) } : {}),
+      roots: updateTimeline(cells, state.roots, deltas), income: String(income), expenses: String(expenses),
       fees: String(fees), count: before.count + Number(!!transaction) - Number(!!old) };
   }
   if (pilot) state = { ...state, pilot: pilot.state, roots: updateTimeline(cells, state.roots, deltas),
@@ -259,7 +298,7 @@ export function projection(state: State) {
   const accounts = state.accounts.map(row => ({ id: row.id, amount: String(balance(state.roots, accountSeries(row.id))) }));
   const bridge = state.pilot ? BigInt(state.pilot.adjustments) + BigInt(state.pilot.financed) -
     BigInt(state.pilot.financingCosts) - BigInt(state.pilot.principal) - BigInt(state.pilot.unknown) : 0n;
-  const expected = bridge + BigInt(state.opening) + BigInt(state.income) - BigInt(state.expenses) - BigInt(state.fees);
+  const expected = bridge - BigInt(state.transferUnclassified ?? '0') + BigInt(state.opening) + BigInt(state.income) - BigInt(state.expenses) - BigInt(state.fees);
   const difference = tracked - expected;
   check(operational + savings === tracked && accounts.reduce((sum, row) => sum + BigInt(row.amount), 0n) === tracked,
     'Subtotal rekening tidak cocok.');
