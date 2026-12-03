@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { verifyArchive } from '../engineering/layout4/client';
-import { PILOT_VERSIONS, validRun } from '../engineering/layout4/sheets-proof/protocol';
+import { PILOT_ACTUAL_VERSIONS, PILOT_VERSIONS, appProperties, validRun } from '../engineering/layout4/sheets-proof/protocol';
 import { LIMIT, check, hash } from '../engineering/layout4/wire';
 import { Button, Input } from '../src/m2/ui';
 import { readTarget, readWitness } from './session';
 
-export function inspectRecoveryKit(identity: string, witness: string, archive: string) {
+type KitProfile = 'pilot-fixture' | 'pilot-actual';
+
+export function inspectRecoveryKit(identity: string, witness: string, archive: string, profile: KitProfile = 'pilot-fixture') {
   check(identity.length > 0 && identity.length <= 1024, 'Ukuran identitas kit tidak sah.');
   const identityData = JSON.parse(identity) as { run?: unknown };
   check(validRun(identityData?.run), 'Identitas kit tidak memiliki run yang sah.');
   const target = readTarget(identity, identityData.run);
   const proof = readWitness(witness);
   check(proof?.binding?.fileId === 'dummy-file-' + hash(target.fileId) &&
-    proof.binding.datasetId === 'dummy-pilot-' + target.run, 'Identitas dan bukti kit berbeda.');
-  check(proof.head?.version <= PILOT_VERSIONS, 'Versi bukti melampaui batas pilot.');
+    proof.binding.datasetId === appProperties(target.run, profile).gt2Dataset, 'Identitas dan bukti kit berbeda.');
+  check(proof.head?.version <= (profile === 'pilot-actual' ? PILOT_ACTUAL_VERSIONS : PILOT_VERSIONS), 'Versi bukti melampaui batas pilot.');
   const { projection } = verifyArchive(proof.binding, archive, proof);
   return { version: proof.head.version, cash: projection.tracked, savings: projection.savings, difference: projection.difference };
 }
@@ -35,7 +37,7 @@ function file(data: FormData, field: string, limit: number) {
 const rupiah = (value: string) => 'Rp' + BigInt(value).toLocaleString('id-ID');
 type Outcome = { ok: true; result: ReturnType<typeof inspectRecoveryKit> } | { ok: false };
 
-export function RecoveryKit() {
+export function RecoveryKit({ profile }: { profile?: KitProfile }) {
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   async function inspect(event: FormEvent<HTMLFormElement>) {
@@ -48,7 +50,7 @@ export function RecoveryKit() {
       const [identity, proof, archive] = await Promise.all([
         file(data, 'identity', 1024).text(), file(data, 'proof', 8192).text(), file(data, 'archive', LIMIT.archiveBytes).text(),
       ]);
-      setOutcome({ ok: true, result: inspectRecoveryKit(identity, proof, archive) });
+      setOutcome({ ok: true, result: inspectRecoveryKit(identity, proof, archive, profile) });
     } catch {
       setOutcome({ ok: false });
     } finally {

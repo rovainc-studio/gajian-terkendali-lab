@@ -59,7 +59,11 @@ export class RestProofWorkbook implements WorkbookTransport {
     const cells = stageDenseWrites([...initial.cells, ['access', initial.access], ['proof', encode(initial.proof)],
       ['guard/0', encode(initial.guard)], ['checkpoint', initial.checkpoint], ['setup', encode(setup)]], () => null);
     const requests = [{ updateSheetProperties: { properties: { sheetId, title: TITLE, gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } },
-      fields: 'title,gridProperties.rowCount,gridProperties.columnCount' } }, ...updateCells(sheetId, cells), metadataGuard(0)];
+      fields: 'title,gridProperties.rowCount,gridProperties.columnCount' } }, ...updateCells(sheetId, cells), metadataGuard(0, profile)];
+    if (profile === 'pilot-actual') {
+      check(encodeEqual(await ownerBinding(send, fileId, run, approvedOwner, profile), binding),
+        'Kepemilikan privat berubah sebelum provisioning pilot.');
+    }
     await sendBatch(send, batchCall(fileId, requests), fileId, requests.length);
     const identity = { fileId, run, sheetId };
     return { workbook: new RestProofWorkbook(binding, identity, send, approvedOwner, beforeWrite, profile),

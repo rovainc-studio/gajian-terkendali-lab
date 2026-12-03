@@ -157,7 +157,7 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     check(await this.device.isCurrent(revision), 'Checkpoint berubah selama pembacaan. Ulangi dari head terverifikasi.');
   }
 
-  async retry(fault?: Fault) {
+  async retry(fault?: Fault, allowResend = true) {
     if (this.device.refresh) await this.device.refresh();
     const { revision, state } = this.local();
     check(state.pending, 'Tidak ada batch pending.');
@@ -166,6 +166,7 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     if ((JSON.parse(next) as View).proof === encode(batch.proof)) {
       return this.accept(revision, batch, verifyReadback(this.workbook.binding, batch, next));
     }
+    check(allowResend, 'Baca balik tidak mengonfirmasi batch pilot. Hentikan run tanpa kirim ulang.');
     const { intent } = decode<RecordEntry>(batch.record);
     const plan = readPlan(state.proof, decode<State>(state.checkpoint), intent);
     const view = verifyView(this.workbook.binding, state.proof, plan, await this.workbook.read(plan));

@@ -167,3 +167,6 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 /dist-layout4-connected-pilot/
+
+/dist-layout4-connected-actual-pilot/
+/dist-layout4-connected-pilot-rehearsal/

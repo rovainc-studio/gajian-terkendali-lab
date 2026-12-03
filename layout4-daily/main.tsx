@@ -234,7 +234,8 @@ function Payday({ state, write }: { state: State; write: (intent: (stamp: Stamp)
   </section>;
 }
 
-type ConnectedView = { client: Client; entries: Entry[]; pilotHistory?: PilotHistory; ownershipFailure: (error: unknown) => string | undefined };
+type ConnectedView = { client: Client; entries: Entry[]; pilotHistory?: PilotHistory;
+  readOnly?: boolean; halt?: () => Promise<void>; ownershipFailure: (error: unknown) => string | undefined };
 
 function App({ connected }: { connected?: ConnectedView } = {}) {
   const initial = __GT2_DAILY_CONNECTED__ ? connected : undefined;
@@ -264,7 +265,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    void action().catch(error => {
+    void action().catch(async error => {
       const ownershipFailure = __GT2_DAILY_CONNECTED__ ? initial?.ownershipFailure(error) : undefined;
       if (ownershipFailure) {
         setUnavailable(true);
@@ -279,6 +280,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         changed = !!(confirmed && local && local.proof.head.version !== confirmed.version);
       } catch {
         setUnavailable(true);
+      }
+      if (initial?.halt && blocked && (!(error instanceof Error) || error.message !== 'Simulasi respons hilang sesudah provider mengakui batch.')) {
+        setUnavailable(true);
+        await initial.halt();
+        setStatus('Hasil batch pilot belum terverifikasi. Run dihentikan tanpa kirim ulang.');
+        return;
       }
       setPending(value => value || blocked);
       if (changed && !blocked) setNeedsRefresh(true);
@@ -316,6 +323,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         setNeedsRefresh(true);
       } else {
         setUnavailable(true);
+        await initial?.halt?.();
       }
       throw error;
     }
@@ -421,7 +429,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   }
 
   function write(make: (stamp: Stamp) => Intent | Promise<Intent>, accepted?: (intent: Intent) => void) {
-    if (!client || !confirmed || pending || needsRefresh || unavailable) return;
+    if (!client || !confirmed || pending || needsRefresh || unavailable || initial?.readOnly) return;
     run(async () => {
       const stamp = client.stamp('latihan-' + crypto.randomUUID());
       check(stamp.expectedVersion === confirmed.version, 'Perbarui sesi sebelum mengubah jurnal.');
@@ -439,10 +447,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   }
 
   function retry() {
-    if (!client) return;
+    if (!client || initial?.readOnly) return;
     run(async () => {
       try {
-        await client.retry();
+        await client.retry(undefined, !initial?.halt);
       } catch (error) {
         const current = client.device.read().state;
         if (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ ||
@@ -495,7 +503,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         ? 'Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal. Gunakan angka dan nama fiktif. Sesi berakhir saat halaman dimuat ulang.'
         : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p>
     <p role="status">{status}</p>
-    {pending && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
+    {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
     {__GT2_DAILY_CONNECTED__ ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
       Perbarui checkpoint
     </Button> : null}
@@ -530,7 +538,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         {(__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || __GT2_DAILY_CONNECTED__) && <details>
           <summary>Latihan memulihkan simpan</summary>
           <p>Simulasi menghentikan konfirmasi pada perubahan berikutnya. Periksa ulang simpan untuk memverifikasi hasilnya.</p>
-          <Button disabled={busy || pending} onClick={() => {
+          <Button disabled={busy || pending || initial?.readOnly || unavailable} onClick={() => {
             simulateTimeout.current = true;
             setStatus('Simulasi siap untuk perubahan berikutnya.');
           }}>Siapkan simulasi simpan tertunda</Button>
@@ -544,7 +552,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           <div className="controls"><Button onClick={() => backup('arsip')}>Unduh arsip</Button>
             <Button onClick={() => backup('bukti')}>Unduh bukti terpisah</Button></div>
         </section>}
-        <section aria-labelledby="transaction">
+        {!initial?.readOnly && <section aria-labelledby="transaction">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
           <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
             submit={(draft, reason) => write(stamp => edit ? { ...stamp, kind: 'correct', payload: { target: edit.review, replacement: draft, reason } }
@@ -554,7 +562,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
               setEntryForm(value => value + 1);
               setEdit(undefined);
             })} />
-        </section>
+        </section>}
         <section aria-labelledby="history">
           <h2 id="history">Transaksi aktif sesi ini</h2>
           {pilot && (!verifiedHistory || verifiedHistory.hasOlder) && <Button onClick={() =>
@@ -565,7 +573,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           {!entries.length && <p>Belum ada transaksi.</p>}
           {entries.map(entry => <details key={entry.id}>
             <summary>{kinds[entry.draft.kind]} · {entry.draft.date} · {money(entry.draft.amount)}</summary>
-            <Button onClick={() => run(async () => {
+            {!initial?.readOnly && <><Button onClick={() => run(async () => {
               setEdit({ entry, review: await client.review(entry.id) });
               requestAnimationFrame(() => document.querySelector<HTMLElement>('#transaction')?.focus());
             })}>Tinjau untuk koreksi</Button>
@@ -578,15 +586,17 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             }))}>
               <Input name="reason" label="Alasan pembatalan" required maxLength={120} />
               <Button type="submit">Batalkan transaksi</Button>
-            </form>
+            </form></>}
           </details>)}
         </section>
-        <Accounts state={state} write={write} />
-        <Categories state={state} write={write} />
-        <Payday key={refreshEpoch} state={state} write={write} />
+        {!initial?.readOnly && <>
+          <Accounts state={state} write={write} />
+          <Categories state={state} write={write} />
+          <Payday key={refreshEpoch} state={state} write={write} />
+        </>}
         {pilot && <>
-          <PilotCash state={state} write={write} records={reportRecords} version={confirmed.version} />
-          <PilotReports state={state} write={write} records={reportRecords}
+          {!initial?.readOnly && <PilotCash state={state} write={write} records={reportRecords} version={confirmed.version} />}
+          <PilotReports state={state} write={write} records={reportRecords} readOnly={initial?.readOnly}
             load={() => run(() => loadPilotHistory(client, confirmed.digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
         </>}
       </>)}

@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import type { CheckpointDevice, Layout4, WorkbookTransport } from '../engineering/layout4/client';
 import { check, encodeEqual } from '../engineering/layout4/wire';
 import { Button, Input } from '../src/m2/ui';
-import { ConnectedOwnershipError, connectDaily, prepareConnection, readTarget, readWitness } from './session';
+import { ConnectedOwnershipError, ConnectedPilotStopped, connectDaily, prepareConnection, readTarget, readWitness } from './session';
 import type { EntryMode } from './session';
 import { initialState } from '../engineering/layout4/finance';
 import type { Setup } from '../engineering/layout4/finance';
@@ -13,12 +13,13 @@ import './style.css';
 
 declare const __GT2_CONNECTED_ACTUAL__: boolean;
 declare const __GT2_CONNECTED_PILOT__: boolean;
+declare const __GT2_BOUNDED_PILOT__: boolean;
 type Active = Awaited<ReturnType<typeof connectDaily>>;
 type Gate = { resolve: () => void; reject: (error: Error) => void };
 
 export function connectedApp<Entry, PilotHistory>(
   Daily: ComponentType<{ connected?: { client: Active['client']; entries: Entry[]; pilotHistory?: PilotHistory;
-    ownershipFailure: (error: unknown) => string | undefined } }>,
+    ownershipFailure: (error: unknown) => string | undefined; readOnly?: boolean; halt?: () => Promise<void> } }>,
   history: (client: Layout4<WorkbookTransport, CheckpointDevice>) => Promise<Entry[]>,
   pilotHistory: (client: Layout4<WorkbookTransport, CheckpointDevice>) => Promise<{ entries: Entry[]; pilotHistory: PilotHistory }>,
 ) {
@@ -29,6 +30,7 @@ export function connectedApp<Entry, PilotHistory>(
     const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: PilotHistory }>();
     const [busy, setBusy] = useState(false);
     const [status, setStatus] = useState('Siapkan sesi fiktif secara eksplisit.');
+    const [deviceCode, setDeviceCode] = useState('');
     const [consent, setConsent] = useState(false);
     const [durable, setDurable] = useState(false);
     const [target, setTarget] = useState('');
@@ -67,15 +69,18 @@ export function connectedApp<Entry, PilotHistory>(
       });
     }
 
+    const confirmSource = !__GT2_CONNECTED_ACTUAL__ || __GT2_BOUNDED_PILOT__;
+    const readOnly = __GT2_BOUNDED_PILOT__ && config?.role === 'B';
+
     function open(mode: EntryMode) {
       initiate(async () => {
         check(config && consent, 'Konfirmasi scope sesi dummy terlebih dahulu.');
-        if (!__GT2_CONNECTED_ACTUAL__ && mode !== 'create') {
+        if (confirmSource && mode !== 'create') {
           check(sourceConfirmed, 'Pastikan sumber dan versi bukti sebelum membuka workbook.');
         }
         let setup: Setup | undefined;
         if (mode === 'create') {
-          check(!createAttempted.current, 'Pembuatan sudah dicoba. Jangan ulangi.');
+          check(!readOnly && !createAttempted.current, 'Pembuatan sudah dicoba. Jangan ulangi.');
           if (__GT2_CONNECTED_PILOT__) {
             setup = { id: 'saldo-awal', actorId: 'aktor-sintetis', recordedAt: time, opening: {
               date: opening.date, accounts: [{ id: 'ops', label: opening.ops.trim(), type: 'operational' },
@@ -128,11 +133,12 @@ export function connectedApp<Entry, PilotHistory>(
         <label>Identitas workbook dummy untuk dipindahkan secara privat
           <textarea readOnly value={target} rows={3} />
         </label>
-        {!__GT2_CONNECTED_ACTUAL__ && <p>Simpan identitas dan bukti head terbaru di luar workbook dan perangkat ini.
+        {confirmSource && <p>Simpan identitas dan bukti head terbaru di luar workbook dan perangkat ini.
           Simpan arsip secara privat dan terpisah dari bukti.</p>}
         <div className="controls">
           {__GT2_CONNECTED_PILOT__ && <Button onClick={() => downloadKitIdentity(target)}>Unduh identitas workbook</Button>}
           <Button onClick={stop}>Tutup sesi</Button>
+          {!__GT2_BOUNDED_PILOT__ && <>
           <Button disabled={armed || held} onClick={() => { hold.current = true; setArmed(true); }}>Tahan kirim perubahan berikutnya</Button>
           <Button disabled={!held} onClick={() => {
             const next = gate.current;
@@ -140,6 +146,7 @@ export function connectedApp<Entry, PilotHistory>(
             setHeld(false);
             next?.resolve();
           }}>Kirim batch tertahan</Button>
+          </>}
           <Button disabled={busy} onClick={() => initiate(async () => setUsage(JSON.stringify(await active.session.usage())))}>
             Lihat pemakaian run
           </Button>
@@ -149,24 +156,32 @@ export function connectedApp<Entry, PilotHistory>(
         {usage && <output>{usage}</output>}
       </section>
       <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
-        ownershipFailure: error => error instanceof ConnectedOwnershipError ? error.message : undefined }} />
+        readOnly, halt: __GT2_BOUNDED_PILOT__ ? active.session.halt : undefined,
+        ownershipFailure: error => error instanceof ConnectedOwnershipError || error instanceof ConnectedPilotStopped ? error.message : undefined }} />
     </>;
 
     return <main>
-      <h1>{__GT2_CONNECTED_PILOT__ ? 'GT2 Private Beta · latihan lokal' : 'Connected Daily Alpha'}</h1>
+      <h1>{__GT2_BOUNDED_PILOT__ ? 'GT2 Pilot terbatas · dummy' : __GT2_CONNECTED_PILOT__ ? 'GT2 Private Beta · latihan lokal' : 'Connected Daily Alpha'}</h1>
       <p>{__GT2_CONNECTED_ACTUAL__ ? 'Gunakan satu workbook fiktif privat dan akun uji yang disetujui.' : 'Gunakan fixture Drive dan Sheets lokal dengan angka fiktif.'}</p>
       <p role="status">{status}</p>
-      {__GT2_CONNECTED_PILOT__ && <RecoveryKit />}
+      {__GT2_CONNECTED_PILOT__ && <RecoveryKit profile={__GT2_BOUNDED_PILOT__ ? 'pilot-actual' : 'pilot-fixture'} />}
       <fieldset disabled={busy}>
         <p><label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
           Saya menggunakan data fiktif dalam lingkup uji</label></p>
         <p><label><input type="checkbox" checked={durable} onChange={e => setDurable(e.target.checked)} />
           Simpan checkpoint dan pending dummy di browser ini</label></p>
-        {!config ? <Button disabled={!consent} onClick={() => initiate(async () => {
-          setConfig(await prepareConnection(session.current.signal));
-          setStatus('Sesi siap. Buat workbook baru atau pilih workbook dari identitas dan bukti terpisah.');
-        })}>Siapkan koneksi</Button> : <>
-          {__GT2_CONNECTED_PILOT__ && !target && !createAttempted.current && <details>
+        {!config ? <>
+          {__GT2_BOUNDED_PILOT__ && <Input label="Kode perangkat pilot" type="password" autoComplete="off"
+            value={deviceCode} onChange={event => setDeviceCode(event.target.value)} maxLength={128} />}
+          <Button disabled={!consent} onClick={() => initiate(async () => {
+            const activation = await prepareConnection(session.current.signal, deviceCode);
+            setConfig(activation);
+            setDeviceCode('');
+            setStatus(activation.role === 'B' ? 'Sesi siap. Perangkat B hanya membaca.'
+              : 'Sesi siap. Buat workbook baru atau pilih workbook dari identitas dan bukti terpisah.');
+          })}>Siapkan koneksi</Button>
+        </> : <>
+          {__GT2_CONNECTED_PILOT__ && !readOnly && !target && !createAttempted.current && <details>
             <summary>Tanggal dan saldo awal workbook baru</summary>
             <div className="fields">
               <Input label="Tanggal saldo awal" type="date" max={time.slice(0, 10)} value={opening.date}
@@ -181,7 +196,7 @@ export function connectedApp<Entry, PilotHistory>(
                 onChange={e => setOpening({ ...opening, saveBalance: e.target.value })} />
             </div>
           </details>}
-          <Button disabled={!consent || createAttempted.current || !!target} onClick={() => open('create')}>Buat satu workbook dummy</Button>
+          <Button disabled={!consent || readOnly || createAttempted.current || !!target} onClick={() => open('create')}>Buat satu workbook dummy</Button>
           <p><label htmlFor="connected-target">Identitas workbook dummy</label>
             <textarea id="connected-target" value={target} onChange={e => {
               setTarget(e.target.value);
@@ -192,7 +207,7 @@ export function connectedApp<Entry, PilotHistory>(
               setProof(e.target.value);
               setSourceConfirmed(false);
             }} maxLength={8192} rows={3} /></p>
-          {!__GT2_CONNECTED_ACTUAL__ && <>
+          {confirmSource && <>
             <p id="connected-proof-help">Gunakan bukti head terakhir yang diketahui dari sumber tepercaya di luar workbook.
               Jika bukti hilang atau versinya meragukan, hentikan pairing. Workbook dan bukti yang sama-sama usang bisa tampak cocok.</p>
             <p><label><input type="checkbox" aria-describedby="connected-proof-help" checked={sourceConfirmed}
@@ -200,9 +215,9 @@ export function connectedApp<Entry, PilotHistory>(
               Saya memeriksa sumber dan versi bukti</label></p>
           </>}
           <div className="controls">
-            <Button disabled={!consent || !target || !proof || (!__GT2_CONNECTED_ACTUAL__ && !sourceConfirmed)}
+            <Button disabled={!consent || !target || !proof || (confirmSource && !sourceConfirmed)}
               onClick={() => open('pair')}>Pasangkan dengan bukti</Button>
-            <Button disabled={!consent || !target || !proof || !durable || (!__GT2_CONNECTED_ACTUAL__ && !sourceConfirmed)}
+            <Button disabled={!consent || !target || !proof || !durable || (confirmSource && !sourceConfirmed)}
               onClick={() => open('reopen')}>Buka checkpoint tersimpan</Button>
           </div>
         </>}
