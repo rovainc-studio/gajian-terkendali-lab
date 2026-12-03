@@ -1,7 +1,8 @@
 import { Layout4, MemoryDevice } from '../engineering/layout4/client';
 import { openIndexedDevice } from '../engineering/layout4/indexed-device';
 import { ProofHttp } from '../engineering/layout4/sheets-proof/http';
-import { CAP, checkedFileId, validRun } from '../engineering/layout4/sheets-proof/protocol';
+import type { Send } from '../engineering/layout4/sheets-proof/protocol';
+import { CAP, checkedFileId, validRun, verifyPrivateOwner } from '../engineering/layout4/sheets-proof/protocol';
 import { RestProofWorkbook } from '../engineering/layout4/sheets-proof/workbook';
 import type { Invitation } from '../engineering/layout4/sheets-proof/workbook';
 import { check, encodeEqual, hash, keys } from '../engineering/layout4/wire';
@@ -84,19 +85,28 @@ export async function connectDaily(config: Activation, mode: EntryMode, durable:
   const token = __GT2_CONNECTED_ACTUAL__ ? await authorize(config.clientId ?? '', signal)
     : { token: 'connected-fixture-only', expiresAt: config.deadline };
   const http = makeHttp(config, token, signal);
+  let owner: { fileId: string; bindingId: string } | undefined;
+  const send: Send = async call => {
+    if (call.channel === 'writes' && owner) {
+      const pinned = owner;
+      await verifyPrivateOwner(http.send, pinned.fileId, id => 'dummy-owner-' + hash(id) === pinned.bindingId);
+    }
+    return http.send(call);
+  };
   if (mode === 'create') {
     const bindCreated = __GT2_CONNECTED_ACTUAL__ ? async (fileId: string) => {
       await accepted('bind', signal, hash(checkedFileId(fileId)));
     } : undefined;
-    const { workbook, invitation } = await RestProofWorkbook.create(config.run, opening, http.send, config.approvedOwner, beforeWrite, bindCreated);
+    const { workbook, invitation } = await RestProofWorkbook.create(config.run, opening, send, config.approvedOwner, beforeWrite, bindCreated);
     const { witness: trusted, ...selection } = invitation;
     return attach(workbook, selection, trusted);
   }
   check(target && witness, 'Pilih workbook dan tempel bukti tepercaya yang disimpan terpisah.');
-  const workbook = await RestProofWorkbook.join({ ...target, witness }, http.send, config.approvedOwner, beforeWrite);
+  const workbook = await RestProofWorkbook.join({ ...target, witness }, send, config.approvedOwner, beforeWrite);
   return attach(workbook, target, witness);
 
   async function attach(book: RestProofWorkbook, selection: Target, trusted: Proof) {
+    owner = { fileId: selection.fileId, bindingId: book.binding.ownerId };
     const device = durable ? await openIndexedDevice(book.binding, true, 'connected') : new MemoryDevice();
     const close = () => { if ('close' in device) device.close(); };
     try {
@@ -106,6 +116,7 @@ export async function connectDaily(config: Activation, mode: EntryMode, durable:
         check(state, 'Checkpoint hilang. Pasangkan ulang memakai bukti head terkini dari sumber tepercaya.');
         check(encodeEqual(state.proof, trusted), 'Bukti terpisah berbeda dari checkpoint. Hentikan dan periksa freshness.');
         if (!state.pending) await client.open();
+        check(encodeEqual(device.read().state?.proof, trusted), 'Checkpoint berubah selama pembukaan. Gunakan bukti head yang sesuai.');
       } else {
         check(!state, 'Checkpoint sudah tersedia. Pilih Buka checkpoint tersimpan.');
         await client.pair(trusted);

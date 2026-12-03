@@ -13,6 +13,7 @@ const host = 'localhost';
 const port = 5173;
 const origin = 'http://' + host + ':' + port;
 const endpoint = '/_layout4_connected/';
+const m1ClientId = '502830107664-224j12na886hqr54n56mg9ngr92f91oq.apps.googleusercontent.com';
 
 async function payload(request: IncomingMessage, limit: number) {
   const chunks: Buffer[] = [];
@@ -47,10 +48,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
         if (actual) {
           const approval = process.env.GT2_CONNECTED_APPROVAL ?? '';
           const email = process.env.GT2_CONNECTED_OWNER_EMAIL?.trim().toLowerCase() ?? '';
-          clientId = process.env.GT2_CONNECTED_CLIENT_ID?.trim();
-          if (!/^[^ @]+@[^ @]+\.[^ @]+$/.test(email) || !/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId ?? '')) {
-            throw new Error('Masukkan akun uji dan Client ID publik M1.');
-          }
+          clientId = m1ClientId;
+          if (!/^[^ @]+@[^ @]+\.[^ @]+$/.test(email)) throw new Error('Masukkan akun uji untuk proyek M1.');
           const id = checkDailyApproval(approval, n => JSON.parse(execFileSync('gh', ['api', 'repos/' + repository + '/issues/comments/' + n],
             { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] })));
           approvedOwner = createHash('sha256').update(email).digest('hex');

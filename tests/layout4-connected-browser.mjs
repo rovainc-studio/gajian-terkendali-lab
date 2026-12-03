@@ -131,6 +131,23 @@ try {
   await prepare(a, true);
   await select(a, target, head4, true);
   await status(a, /Simpan tertunda/);
+  let changedPermission = false;
+  const fixtureUrl = '**/_layout4_connected/fixture';
+  const sharingChanged = async route => {
+    const request = route.request().postDataJSON();
+    if (new URL(request.url).pathname.endsWith('/permissions')) {
+      changedPermission = true;
+      await route.fulfill({ json: { permissions: [{ id: 'fictional-owner-permission', type: 'user', role: 'owner' },
+        { id: 'guest', type: 'anyone', role: 'reader' }] } });
+    } else await route.fallback();
+  };
+  await a.route(fixtureUrl, sharingChanged);
+  await click(a, 'Periksa ulang simpan');
+  await a.waitForFunction(() => !Array.from(document.querySelectorAll('button'))
+    .find(button => button.textContent === 'Periksa ulang simpan')?.disabled);
+  assert(changedPermission, 'Retry checked current ownership before writing');
+  assert.equal(count('writes'), beforeSend);
+  await a.unroute(fixtureUrl, sharingChanged);
   await click(a, 'Periksa ulang simpan');
   await version(a, 5);
   assert.equal(count('writes'), beforeSend + 1);

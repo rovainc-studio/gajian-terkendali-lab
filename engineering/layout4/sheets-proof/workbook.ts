@@ -131,7 +131,7 @@ export class RestProofWorkbook implements WorkbookTransport {
   restorePending(plan: ReadPlan, raw: string) {
     // A new transport after reload has no physical staging. Layout4 has already
     // checked the trusted prior head and recomputed the exact logical batch.
-    if (!this.staged) this.preflight(plan, raw);
+    if (this.staged?.raw !== raw) this.preflight(plan, raw);
   }
 
   async atomic(raw: string, fault?: Fault) {

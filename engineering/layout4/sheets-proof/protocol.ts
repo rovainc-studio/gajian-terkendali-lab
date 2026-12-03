@@ -56,15 +56,21 @@ export async function ownerBinding(send: Send, fileId: string, run: string, appr
   const properties = appProperties(run);
   check(file?.isAppAuthorized === true && encodeEqual(file.appProperties ?? null, properties), 'Workbook bukan dummy yang diotorisasi aplikasi ini.');
   checkOwner({ fileId, datasetId: properties.gt2Dataset }, { ...file, appProperties: { ...properties, gt2Native: DUMMY_MARKER } });
+  await verifyPrivateOwner(send, fileId, id => id === ownerId);
+  return Object.freeze({ marker: MARKER, fileId: 'dummy-file-' + hash(fileId), datasetId: properties.gt2Dataset,
+    ownerId: 'dummy-owner-' + hash(ownerId) });
+}
+
+
+export async function verifyPrivateOwner(send: Send, fileId: string, matches: (ownerId: string) => boolean) {
+  const path = drive + 'files/' + checkedFileId(fileId);
   const page = await send({ channel: 'drive', url: path + '/permissions?' + new URLSearchParams({
     pageSize: '2', includePermissionsForView: 'published', fields: 'nextPageToken,permissions(id,type,role,view,deleted)',
   }) }) as { nextPageToken?: string; permissions?: { id?: string; role?: string; type?: string; view?: string; deleted?: boolean }[] };
   const permissions = page?.permissions;
-  check(!page?.nextPageToken && Array.isArray(permissions) && permissions.length === 1 && permissions[0]?.id === ownerId &&
+  check(!page?.nextPageToken && Array.isArray(permissions) && permissions.length === 1 && typeof permissions[0]?.id === 'string' && matches(permissions[0].id) &&
     permissions[0].type === 'user' && permissions[0].role === 'owner' && permissions[0].view === undefined &&
     permissions[0].deleted !== true, 'Workbook dummy harus privat dengan satu pemilik yang sama.');
-  return Object.freeze({ marker: MARKER, fileId: 'dummy-file-' + hash(fileId), datasetId: properties.gt2Dataset,
-    ownerId: 'dummy-owner-' + hash(ownerId) });
 }
 
 export function topology(fileId: string): Call {

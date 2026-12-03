@@ -426,6 +426,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p>
     <p role="status">{status}</p>
     {pending && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
+    {__GT2_DAILY_CONNECTED__ ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
+      Perbarui checkpoint
+    </Button> : null}
     {!state || !report || !client ? !__GT2_DAILY_CONNECTED__ && !pending && <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
       {control(<>
       {localOrigin && <p><label className="storage"><input type="checkbox" checked={durable} onChange={event => setDurable(event.target.checked)} />
@@ -454,9 +457,6 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           Perbarui sesi tersimpan
         </Button>}
         <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
-        {__GT2_DAILY_CONNECTED__ ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
-          Perbarui checkpoint
-        </Button> : null}
         {(__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || __GT2_DAILY_CONNECTED__) && <details>
           <summary>Latihan memulihkan simpan</summary>
           <p>Simulasi menghentikan konfirmasi pada perubahan berikutnya. Periksa ulang simpan untuk memverifikasi hasilnya.</p>

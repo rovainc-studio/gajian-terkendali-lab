@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import type { CheckpointDevice, Layout4, WorkbookTransport } from '../engineering/layout4/client';
-import { check } from '../engineering/layout4/wire';
+import { check, encodeEqual } from '../engineering/layout4/wire';
 import { Button } from '../src/m2/ui';
 import { connectDaily, prepareConnection, readTarget, readWitness } from './session';
 import type { EntryMode } from './session';
@@ -68,8 +68,11 @@ export function connectedApp<Entry>(
         const witness = mode === 'create' ? undefined : readWitness(proof);
         const connection = await connectDaily(config, mode, durable, session.current.signal, beforeWrite, selection, witness);
         try {
-          const local = connection.client.device.read().state;
-          const entries = local?.pending || local?.proof.head.version === 0 ? [] : await history(connection.client);
+          const device = connection.client.device;
+          const { revision, state: local } = device.read();
+          check(local && encodeEqual(local.proof, connection.witness), 'Checkpoint berubah sebelum sesi aktif.');
+          const entries = local.pending || local.proof.head.version === 0 ? [] : await history(connection.client);
+          check(await device.isCurrent(revision), 'Checkpoint berubah sebelum sesi aktif. Gunakan bukti head yang sesuai.');
           setActive({ session: connection, entries });
           setTarget(JSON.stringify(connection.target));
           setProof('');
