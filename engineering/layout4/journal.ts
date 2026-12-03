@@ -1,6 +1,7 @@
 import { applyFinance, initialState, planFinance, projection } from './finance';
 import type { Intent, RecordEntry, Review, Setup, State } from './finance';
 import { EMPTY_INDEX, identityAddresses, identityAt, putIdentity } from './identity';
+import { isPilotIntent } from './pilot-finance';
 import { timelineAddresses, updateTimeline } from './timeline';
 import { Cells, LIMIT, bind, bytes, check, checkProof, decode, describeSegment, digest, emptyManifest, encode,
   encodeEqual, guardFor, hash, hashEntry, orderedCells, proofFor } from './wire';
@@ -92,6 +93,9 @@ export function prepare(proof: Proof, state: State, active: readonly string[], c
   const { binding, head } = proof;
   const version = head.version + 1;
   check(version < LIMIT.versions, 'Batas guard Layout 4 tercapai.');
+  const pilot = binding.datasetId.startsWith('dummy-pilot-');
+  const received = intent.kind === 'post' ? intent.payload.received : intent.kind === 'correct' ? intent.payload.replacement.received : undefined;
+  check(pilot || !isPilotIntent(intent) && received === undefined, 'Operasi hanya tersedia di pilot sintetis.');
   const plan = planFinance(state, intent, head.version);
   check(!identityAt(cells, head.index, intent.id), 'ID operasi sudah dipakai.');
   if (plan.replacement && plan.replacement.id !== intent.id) {
@@ -103,11 +107,13 @@ export function prepare(proof: Proof, state: State, active: readonly string[], c
       plan.target.version === target.version && plan.target.entry === target.entry, 'Tinjauan transaksi usang atau identitas berbeda.');
   }
   const old = target && sourceRecord(binding, row, target.version, target.entry, target.id);
-  const result = applyFinance(state, intent, plan, cells, old);
+  const result = applyFinance(state, intent, plan, cells, old, pilot);
   const checkpoint = encode(result.state);
   check(bytes(checkpoint) <= LIMIT.checkpointBytes, 'Checkpoint kompak melebihi batas.');
   const body: RecordEntry = { version, previous: proof.digest, segment: head.active.segment, intent,
-    transaction: result.transaction, audit: result.audit };
+    transaction: result.transaction, audit: result.audit,
+    ...(result.movement ? { movement: result.movement } : {}),
+    ...(result.reclassified ? { reclassified: result.reclassified } : {}) };
   let record = encode(body);
   const rotate = head.active.count === LIMIT.operations || head.active.size + bytes(record) + 1 > LIMIT.segmentBytes;
   const segment = head.active.segment + Number(rotate);

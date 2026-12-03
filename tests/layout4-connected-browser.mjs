@@ -233,6 +233,37 @@ try {
     await click(winner, 'Periksa histori terbaru');
     await winner.getByRole('button', { name: 'Periksa histori terbaru' }).waitFor({ state: 'hidden' });
     assert.equal(count('reads'), beforeHistory + 3);
+    await winner.getByLabel('Nama utang', { exact: true }).fill('Cicilan UI');
+    await winner.getByLabel('Pokok terdaftar (Rp)', { exact: true }).fill('400');
+    await click(winner, 'Daftarkan utang');
+    await version(winner, 9);
+    await winner.getByText(/Cicilan UI · Sisa pokok/).click();
+    const payment = winner.locator('form').filter({ has: winner.getByRole('button', { name: 'Catat pembayaran', exact: true }) });
+    await payment.getByLabel('Rekening kas').selectOption('ops');
+    await payment.getByLabel('Debit cicilan aktual (Rp)').fill('100');
+    await payment.getByRole('button', { name: 'Catat pembayaran', exact: true }).click();
+    await version(winner, 10);
+    const allocation = winner.locator('form').filter({ has: winner.getByRole('button', { name: 'Konfirmasi pokok dan biaya', exact: true }) });
+    await allocation.getByLabel('Pokok (Rp)').fill('80');
+    await allocation.getByLabel('Bunga (Rp)').fill('15');
+    await allocation.getByLabel('Admin (Rp)').fill('5');
+    await allocation.getByLabel('Rujukan pembagian').fill('Struk latihan');
+    await allocation.getByRole('button', { name: 'Konfirmasi pokok dan biaya', exact: true }).click();
+    await version(winner, 11);
+    await amounts(winner, winner === a ? 'Rp980.151' : 'Rp980.141', 'Rp80.250');
+
+    const payday = winner.locator('form').filter({ has: winner.getByRole('button', { name: 'Simpan jadwal gajian', exact: true }) });
+    await payday.locator('input[name="day"]').fill('1');
+    await payday.getByLabel('Perkiraan gaji (Rp)').fill('800');
+    await payday.getByRole('button', { name: 'Simpan jadwal gajian', exact: true }).click();
+    await version(winner, 12);
+    await click(winner, 'Verifikasi seluruh histori untuk laporan');
+    const reports = winner.getByRole('region', { name: 'Laporan dan anggaran gajian' });
+    await reports.getByText('Pokok terbayar', { exact: true }).locator('..').getByText('Rp80', { exact: true }).waitFor();
+    await click(winner, 'Simpan rencana anggaran');
+    await version(winner, 13);
+    await reports.getByText(/Alokasi tersimpan/).waitFor();
+    await amounts(winner, winner === a ? 'Rp980.151' : 'Rp980.141', 'Rp80.250');
   }
   assert.deepEqual(outside, []);
   assert.deepEqual(errors, []);
