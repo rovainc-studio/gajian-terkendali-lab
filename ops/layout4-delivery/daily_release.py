@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import re
 import subprocess
 import sys
@@ -25,8 +26,13 @@ EXISTING_PREVIEW = "8955246f-c5a2-417d-a9eb-ab3ed65e1800"
 EXISTING_HOST = f"{EXISTING_PREVIEW[:8]}.{common.HOST}"
 REFERENCE_MANIFEST = "0cae24f27c1f71efea79166be3c4630972b9723af214ca264f5bd3db25d4e1fb"
 OWNER_ID = 161348226
-HEADER = "GT2 Hosted Daily release evidence"
-QUOTA_HEADER = "GT2 Hosted Daily Direct Upload capacity"
+POLICY = 7364206184
+FREE_PLAN = 7350295254
+GITHUB_BUDGET = 7348850665
+STABLE_ASSET = "assets/index-BobMpAca.js"
+HEADER = "GT2 Hosted Daily execution evidence"
+ACCESS_WINDOW_HEADER = "GT2 Hosted Daily Access credential window"
+COST_MAX_AGE = timedelta(days=7)
 WINDOW = timedelta(minutes=12)
 MUTATION_ERRORS = (GateError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired)
 
@@ -41,7 +47,7 @@ def now():
 
 def timestamp(value):
     parsed = datetime.fromisoformat(value)
-    require(parsed.tzinfo is not None, "Waktu gate harus berzona.")
+    require(parsed.tzinfo is not None and parsed.utcoffset() is not None, "Waktu gate harus berzona.")
     return parsed
 
 
@@ -67,47 +73,54 @@ def owner_comment(token, comment_id):
 
 def record(evidence, header):
     body = re.fullmatch(header + r"\s+```json\s+(.+?)\s+```\s*", evidence["body"], re.DOTALL)
-    require(body, "Komentar owner belum memakai format Hosted Daily.")
+    require(body, "Catatan belum memakai format Hosted Daily.")
     parsed = json.loads(body[1])
     require(isinstance(parsed, dict), "Bukti Hosted Daily harus berupa objek.")
     return parsed
 
 
-def load_gate(token, commit):
-    evidence_id = os.environ.get("GT2_RELEASE_EVIDENCE")
-    require(common.matches(r"[1-9][0-9]*", evidence_id), "ID bukti Hosted Daily diperlukan.")
-    evidence = owner_comment(token, int(evidence_id))
-    gate = record(evidence, HEADER)
-    require(gate.get("project") == common.PROJECT and gate.get("branch") == BRANCH and
-            gate.get("commit") == commit and gate.get("accessTeam") == common.ACCESS_TEAM and
-            gate.get("stableDeployment") == STABLE and gate.get("protectedPreviewDeployment") == EXISTING_PREVIEW and
-            gate.get("protectedPreview") == EXISTING_HOST, "Target, SHA, atau deployment acuan berbeda dari gate.")
-    require(gate.get("previousDailyDeployment") == "none" or common.matches(common.ID, gate.get("previousDailyDeployment")),
+def owner_source(token, number, fragments, max_age=None):
+    source = owner_comment(token, number)
+    require(all(fragment in source["body"] for fragment in fragments), "Isi sumber standing policy berubah.")
+    created = timestamp(source["created_at"])
+    require(created <= now() and (max_age is None or now() - created <= max_age),
+            "Bukti Free plan atau GitHub $0 Usage blocked sudah kedaluwarsa.")
+    return source
+
+
+def cost_sources(token, gate):
+    owner_source(token, POLICY, ("Recurring release blocker", "one candidate deployment POST",
+                                 "at most one reserved withdrawal POST", "Record capacity as unknown"))
+    owner_source(token, gate["freePlanEvidence"], ("Workers Free Active", "Zero Trust Free", common.ACCESS_TEAM.split(".")[0]),
+                 COST_MAX_AGE)
+    owner_source(token, gate["githubBudgetEvidence"], ("GitHub Free $0/month", "Usage blocked"), COST_MAX_AGE)
+
+
+def load_gate(token):
+    pr_number = os.environ.get("GT2_REVIEWED_PR")
+    review_id = os.environ.get("GT2_RELEASE_EVIDENCE")
+    require(all(common.matches(r"[1-9][0-9]*", value) for value in (pr_number, review_id)),
+            "PR dan ID catatan review Hosted Daily diperlukan.")
+    review = issue_comment(token, int(pr_number), int(review_id))
+    require(review.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR"),
+            "Sumber catatan review Hosted Daily tidak tepercaya.")
+    approved = re.fullmatch(r"GT2 independent review: pass\s+(" + HEADER + r"\s+```json\s+.+?\s+```)\s*",
+                            review["body"], re.DOTALL)
+    require(approved, "Catatan review independen Hosted Daily diperlukan.")
+    gate = record({"body": approved[1]}, HEADER)
+    required = {"reviewedHead", "reviewedBase", "candidate", "withdrawal",
+                "previousDailyDeployment", "freePlanEvidence", "githubBudgetEvidence"}
+    require(set(gate) - {"accessWindowEvidence"} == required, "Field catatan review Hosted Daily tidak cocok.")
+    require(gate["previousDailyDeployment"] == "none" or common.matches(common.ID, gate["previousDailyDeployment"]),
             "ID preview harian sebelumnya diperlukan.")
-    require(all(gate.get(field) is True for field in ("freePlan", "githubUsageBlocked", "wildcardPreviewAccess")) and
-            type(gate.get("freeRemaining")) is int and gate["freeRemaining"] >= 2,
-            "Free, Usage blocked, Access wildcard dan kapasitas dua upload perlu bukti aktual.")
     for key, pattern in (("reviewedHead", common.SHA), ("reviewedBase", common.SHA), ("candidate", common.DIGEST),
-                         ("withdrawal", common.DIGEST), ("stableAsset", common.ASSET)):
-        require(common.matches(pattern, gate.get(key)), "SHA review, artefak, atau aset produksi belum lengkap.")
-    for key in ("reviewPr", "reviewComment", "quotaEvidence"):
-        require(type(gate.get(key)) is int and gate[key] > 0, "Referensi review dan bukti kuota diperlukan.")
-    quota = owner_comment(token, gate["quotaEvidence"])
-    capacity = record(quota, QUOTA_HEADER)
-    observed = timestamp(gate["quotaObservedAt"])
-    current = now()
-    require(capacity.get("project") == common.PROJECT and capacity.get("limit") == "Direct Upload" and
-            type(capacity.get("remaining")) is int and capacity["remaining"] == gate["freeRemaining"] and
-            timestamp(capacity["observedAt"]) == observed and
-            common.matches(r"https://(?:github\.com/user-attachments/assets|user-images\.githubusercontent\.com)/[^\s]+",
-                           capacity.get("attachment")), "Pengesahan kapasitas Direct Upload berbeda dari gate.")
-    require(observed <= timestamp(quota["created_at"]) <= timestamp(quota["updated_at"]) <= current and
-            current - observed <= timedelta(hours=24), "Bukti kapasitas Direct Upload harus aktual.")
-    expiry = timestamp(gate["expiresAt"])
-    require(current + WINDOW <= expiry <= current + timedelta(hours=24) and timestamp(evidence["updated_at"]) >= observed and
-            min(timestamp(gate["pagesTokenValidUntil"]), timestamp(gate["accessTokenValidUntil"])) >= expiry,
-            "Bukti atau kredensial tidak mencakup jendela upload dan penarikan.")
-    return gate
+                         ("withdrawal", common.DIGEST)):
+        require(common.matches(pattern, gate[key]), "SHA review atau hash artefak belum lengkap.")
+    created = timestamp(review["created_at"])
+    cutoff = created + timedelta(hours=24)
+    require(created <= now() and now() + WINDOW <= cutoff, "Catatan review kedaluwarsa atau jendela release tidak cukup.")
+    cost_sources(token, gate)
+    return gate | {"reviewPr": int(pr_number), "reviewComment": int(review_id), "expiresAt": cutoff}
 
 
 def check_review(token, commit, gate):
@@ -116,12 +129,20 @@ def check_review(token, commit, gate):
     merge = common.github(token, f"/git/commits/{commit}")
     require(pr["merged"] is True and pr["merge_commit_sha"] == commit and pr["base"]["ref"] == "main" and
             pr["head"]["sha"] == gate["reviewedHead"] and
+            pr["head"]["repo"]["full_name"] == common.REPO and
             [parent["sha"] for parent in merge["parents"]] == [gate["reviewedBase"], gate["reviewedHead"]] and
             merge["message"].startswith("[CF-Pages-Skip]"), "Induk merge tidak sesuai review.")
-    review = issue_comment(token, gate["reviewPr"], gate["reviewComment"])
-    require(review.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR") and
-            all(value in review["body"] for value in ("GT2 independent review: pass", gate["reviewedHead"], gate["reviewedBase"])),
-            "Review independen exact head/base perlu dicatat pada PR.")
+
+
+def access_window_from_owner(token, evidence_id, client_id):
+    evidence = owner_comment(token, evidence_id)
+    window = record(evidence, ACCESS_WINDOW_HEADER)
+    require(window.get("team") == common.ACCESS_TEAM and
+            window.get("clientIdSha256") == common.hash_bytes(client_id.encode("utf-8")) and window.get("enabled") is True and
+            window.get("currentSecretStored") is True and window.get("previousSecretOverlap") is False,
+            "Bukti waktu Access berbeda dari kredensial aktif.")
+    require(timestamp(evidence["created_at"]) <= now(), "Waktu bukti Access belum berlaku.")
+    return timestamp(window["expiresAt"])
 
 
 def once(token, commit, run):
@@ -142,11 +163,21 @@ def once(token, commit, run):
 
 def candidate_manifest(path):
     entries = common.manifest(path, license_name=LICENSE)
+    require({item.relative_to(path).as_posix() for item in path.rglob("*") if item.is_dir()} == {"assets", "licenses"},
+            "Artefak memuat direktori di luar daftar izin.")
     js = next(name for name in entries if name.endswith(".js"))
     require(not re.search(rb"indexedDB|localStorage|sessionStorage|_layout4_synthetic|localhost|127\.0\.0\.1|\bfetch\(|"
                           rb"googleapis\.com|accounts\.google\.com|sourceMappingURL", (path / js).read_bytes()),
             "Bundle Hosted Daily memuat kode storage, jaringan, atau source map.")
     return entries
+
+
+def reviewed_artifacts(candidate, withdrawal, gate):
+    approved, fallback = candidate_manifest(candidate), common.manifest(withdrawal, withdrawal=True)
+    require(not any(item.is_dir() for item in withdrawal.iterdir()), "Artefak penarikan harus hanya berisi file statis.")
+    require(common.manifest_digest(approved) == gate["candidate"] and common.manifest_digest(fallback) == gate["withdrawal"],
+            "Hash kandidat atau penarikan berbeda dari gate.")
+    return approved, fallback
 
 
 def prepare(candidate, withdrawal):
@@ -241,6 +272,7 @@ class Target:
         deployment = self.pages(f"/deployments/{STABLE}")
         require(deployment.get("id") == STABLE and deployment.get("environment") == "production" and
                 (deployment.get("latest_stage") or {}).get("status") == "success", "Rollback produksi belum terverifikasi.")
+
     def stable(self, asset):
         self.production()
         verified_asset(common.HOST, "/", self.auth)
@@ -283,15 +315,40 @@ class Target:
                 verified_asset(ALIAS, "/", self.auth)
         return previews
 
-    def credentials(self, expiry=None):
+    def pages_expiry(self):
         status, _, body = common.request("https://api.cloudflare.com/client/v4/user/tokens/verify",
                                          {"Authorization": f"Bearer {self.token}"})
         verified = json.loads(body)
         result = verified.get("result") or {}
         require(status == 200 and verified.get("success") is True and result.get("status") == "active",
                 "Token Pages belum aktif atau tidak dapat diverifikasi.")
-        if result.get("expires_on"):
-            require(timestamp(result["expires_on"]) >= (expiry or now() + WINDOW), "Token Pages segera kedaluwarsa.")
+        require(result.get("expires_on"), "Waktu kedaluwarsa token Pages belum dapat diverifikasi.")
+        return timestamp(result["expires_on"])
+
+    def access_expiry(self, git_token=None, evidence_id=None):
+        client_id = self.auth["CF-Access-Client-Id"]
+        if evidence_id:
+            return access_window_from_owner(git_token, evidence_id, client_id)
+        query = urlencode({"name": "GT2 GitHub Actions", "per_page": 10})
+        status, _, body = common.request(
+            f"https://api.cloudflare.com/client/v4/accounts/{self.account}/access/service_tokens?{query}",
+            {"Authorization": f"Bearer {self.token}"},
+        )
+        require(status not in (401, 403),
+                "Scope token Pages saat ini tidak dapat membaca waktu kedaluwarsa Access. Bukti kredensial Access diperlukan.")
+        require(status == 200, f"Cloudflare menolak pembacaan metadata Access (HTTP {status}).")
+        document = json.loads(body)
+        items = document.get("result")
+        require(document.get("success") is True and isinstance(items, list), "Metadata token Access tidak sah.")
+        matches = [item for item in items if item.get("client_id") == client_id]
+        require(len(matches) == 1 and matches[0].get("name") == "GT2 GitHub Actions" and
+                matches[0].get("enabled") is not False and matches[0].get("expires_at"),
+                "Waktu kedaluwarsa kredensial Access yang digunakan belum dapat diverifikasi.")
+        # An identifier survives secret rotation. During overlap, a valid probe may still use the older secret.
+        overlap = matches[0].get("previous_client_secret_expires_at")
+        require(overlap, "Metadata provider tidak membuktikan jendela secret Access yang dipakai. Bukti owner diperlukan.")
+        token_expiry, old_expiry = timestamp(matches[0]["expires_at"]), timestamp(overlap)
+        return min(token_expiry, old_expiry) if old_expiry > now() else token_expiry
 
     def observe(self, baseline, commit, message):
         for attempt in range(7):
@@ -320,10 +377,11 @@ class Target:
                      "--project-name", common.PROJECT, "--branch", BRANCH, "--commit-hash", commit,
                      "--commit-message", message, "--force"]
         try:
-            subprocess.run(arguments, cwd="/tmp", env={"PATH": os.environ["PATH"], "CI": "true",
-                           "CLOUDFLARE_ACCOUNT_ID": self.account, "CLOUDFLARE_API_TOKEN": self.token,
-                           "WRANGLER_SEND_METRICS": "false", "WRANGLER_WRITE_LOGS": "false"}, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=100)
+            with TemporaryDirectory() as isolated:
+                subprocess.run(arguments, cwd=isolated, env={"PATH": os.environ["PATH"], "CI": "true",
+                               "CLOUDFLARE_ACCOUNT_ID": self.account, "CLOUDFLARE_API_TOKEN": self.token,
+                               "WRANGLER_SEND_METRICS": "false", "WRANGLER_WRITE_LOGS": "false"}, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=100)
         except (OSError, subprocess.TimeoutExpired):
             pass  # Observe provider state without a blind re-upload.
         return self.observe(baseline, commit, message)
@@ -333,15 +391,32 @@ def target():
     return Target(*common.pages_credentials(), common.access_credentials())
 
 
-def preflight(candidate, _unused):
-    common.dispatch_commit()
+def preflight(candidate, withdrawal):
+    commit = common.dispatch_commit()
+    git_token = os.environ.get("GITHUB_TOKEN")
+    gate = load_gate(git_token) if os.environ.get("GT2_RELEASE_EVIDENCE") else None
+    if gate:
+        check_review(git_token, commit, gate)
+        approved, _ = reviewed_artifacts(candidate, withdrawal, gate)
+    else:
+        approved = candidate_manifest(candidate)
     service = target()
-    service.credentials()
-    # Historic production asset is used only for the read-only probe. Publish binds a fresh owner gate.
-    previews = service.preflight("assets/index-BobMpAca.js", candidate_manifest(candidate))
+    pages_expiry = service.pages_expiry()
+    require(pages_expiry >= now() + WINDOW, "Token Pages segera kedaluwarsa.")
+    window_error = None
+    try:
+        access_expiry = service.access_expiry(git_token, gate.get("accessWindowEvidence") if gate else None)
+    except GateError as error:
+        window_error = error
+    previews = service.preflight(STABLE_ASSET, approved, gate)
     print(f"Token Pages, Service Auth, preview sebelumnya dan produksi lulus. Alias harian: "
-          f"{'aktif' if any(owns(item, ALIAS) for item in previews) else 'belum ada'}.")
-    print("Preflight tidak mengukur sisa kuota akun atau izin upload.")
+          f"{'aktif' if any(owns(item, ALIAS) for item in previews) else 'belum ada'}.", flush=True)
+    if window_error:
+        raise window_error
+    deadline = min(pages_expiry, access_expiry, gate["expiresAt"]) if gate else min(pages_expiry, access_expiry)
+    require(deadline >= now() + WINDOW, "Jendela kredensial atau review tidak cukup untuk release.")
+    print(f"Jendela kredensial lulus. Pemeriksaan {'terikat review' if gate else 'diagnostik tanpa bukti release'}. "
+          "Kapasitas Direct Upload akun tidak diketahui.")
 
 
 def remove_candidate(service, candidate_id, commit, message):
@@ -395,31 +470,38 @@ def publish(candidate, withdrawal):
     run = os.environ.get("GITHUB_RUN_ID")
     require(token and common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
             "Identitas dispatch baru diperlukan.")
-    gate = load_gate(token, commit)
-    approved, fallback = candidate_manifest(candidate), common.manifest(withdrawal, withdrawal=True)
-    require(common.manifest_digest(approved) == gate["candidate"] and common.manifest_digest(fallback) == gate["withdrawal"],
-            "Hash kandidat atau penarikan berbeda dari gate.")
+    gate = load_gate(token)
+    approved, fallback = reviewed_artifacts(candidate, withdrawal, gate)
     check_review(token, commit, gate)
     once(token, commit, run)
     service = target()
-    service.credentials(timestamp(gate["expiresAt"]))
-    previews = service.preflight(gate["stableAsset"], approved, gate)
+    deadline = min(gate["expiresAt"], service.pages_expiry(), service.access_expiry(token, gate.get("accessWindowEvidence")))
+    require(now() + WINDOW <= deadline, "Waktu kredensial tidak cukup untuk upload dan penarikan.")
+    previews = service.preflight(STABLE_ASSET, approved, gate)
     require(not any(deployment_info(item).get("commit_hash") == commit and deployment_info(item).get("branch") == BRANCH
                     for item in previews), "Commit ini sudah pernah digunakan untuk Hosted Daily.")
     baseline = {item["id"] for item in previews}
-    require(now() + WINDOW <= timestamp(gate["expiresAt"]), "Waktu untuk upload dan penarikan tidak mencukupi.")
+    require(now() + WINDOW <= deadline, "Waktu untuk upload dan penarikan tidak mencukupi.")
     require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == commit, "Main berubah saat preflight.")
+    print(f"Bukti publish: policy={POLICY}, freePlan={gate['freePlanEvidence']}, githubUsageBlocked={gate['githubBudgetEvidence']}, "
+          f"pr={gate['reviewPr']}, review={gate['reviewComment']}, commit={commit}, kandidat={gate['candidate']}, "
+          f"penarikan={gate['withdrawal']}, previousDailyDeployment={gate['previousDailyDeployment']}, capacity=unknown, "
+          f"accessWindowSource={gate.get('accessWindowEvidence', 'provider')}, credentialDeadline={deadline.isoformat()}.",
+          flush=True)
     candidate_live = service.upload(candidate, baseline, commit, f"GT2 Hosted Daily {run}")
+    status = (candidate_live.get("latest_stage") or {}).get("status")
+    require(status not in ("failure", "canceled") or owns(candidate_live, ALIAS),
+            "Cloudflare menolak atau membatalkan kandidat sebelum alias berpindah.")
     try:
         require(owns(candidate_live, ALIAS) and (candidate_live.get("latest_stage") or {}).get("status") == "success",
                 "Kandidat tidak mencapai status sukses pada alias Daily.")
         verify_files(ALIAS, service.auth, approved)
         verify_files(deployment_host(candidate_live), service.auth, approved)
         service.reference(service.previews())
-        service.stable(gate["stableAsset"])
+        service.stable(STABLE_ASSET)
     except MUTATION_ERRORS:
         try:
-            withdraw_failed(service, candidate_live, withdrawal, fallback, commit, run, gate["stableAsset"])
+            withdraw_failed(service, candidate_live, withdrawal, fallback, commit, run, STABLE_ASSET)
         except CandidateRemoved:
             raise
         except MUTATION_ERRORS:
