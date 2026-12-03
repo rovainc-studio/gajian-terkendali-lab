@@ -8,11 +8,17 @@ import { MARKER, check, encodeEqual, hash, keys } from '../wire';
 
 export const CAP = { versions: 64, minutes: 60, reads: 120, writes: 45, drive: 15 } as const;
 export const PILOT_VERSIONS = 512;
-export type WorkbookProfile = 'proof' | 'pilot-fixture';
-export const maxVersion = (profile: WorkbookProfile) => profile === 'proof' ? CAP.versions : PILOT_VERSIONS;
+export const PILOT_ACTUAL_VERSIONS = 12;
+export type WorkbookProfile = 'proof' | 'pilot-fixture' | 'pilot-actual';
+export const maxVersion = (profile: WorkbookProfile) =>
+  profile === 'proof' ? CAP.versions : profile === 'pilot-actual' ? PILOT_ACTUAL_VERSIONS : PILOT_VERSIONS;
+const profileMarkers = {
+  proof: ['GT2_LAYOUT4_SHEETS_PROOF_V1', 'dummy-sheets-'],
+  'pilot-fixture': ['GT2_LAYOUT4_PILOT_FIXTURE_V1', 'dummy-pilot-'],
+  'pilot-actual': ['GT2_LAYOUT4_PILOT_ACTUAL_V1', 'dummy-pilot-actual-'],
+} as const;
 export const TITLE = 'GT2 Layout 4 dummy';
 export const MIME = 'application/vnd.google-apps.spreadsheet';
-const HARNESS = 'GT2_LAYOUT4_SHEETS_PROOF_V1';
 const drive = 'https://www.googleapis.com/drive/v3/';
 const sheets = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const fileFields = 'id,mimeType,ownedByMe,trashed,driveId,isAppAuthorized,appProperties,capabilities(canEdit)';
@@ -28,9 +34,10 @@ export function validRun(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
 }
 
-export const appProperties = (run: string, profile: WorkbookProfile = 'proof') => ({
-  gt2Native: MARKER, gt2Harness: profile === 'proof' ? HARNESS : 'GT2_LAYOUT4_PILOT_FIXTURE_V1',
-  gt2Dataset: (profile === 'proof' ? 'dummy-sheets-' : 'dummy-pilot-') + run,
+export const appProperties = (run: string, profile: WorkbookProfile = 'proof'): {
+  gt2Native: string; gt2Harness: string; gt2Dataset: string;
+} => ({
+  gt2Native: MARKER, gt2Harness: profileMarkers[profile][0], gt2Dataset: profileMarkers[profile][1] + run,
 });
 
 export const fileCreate = (run: string, profile: WorkbookProfile = 'proof'): Call => {

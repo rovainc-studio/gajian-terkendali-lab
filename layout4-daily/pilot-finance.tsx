@@ -150,8 +150,8 @@ function reportEvents(records: readonly RecordEntry[]) {
   return { events: [...events.values()], metadata };
 }
 
-export function PilotReports({ state, records, write, load }: {
-  state: State; records?: readonly RecordEntry[]; write: Write; load: () => void;
+export function PilotReports({ state, records, write, load, readOnly }: {
+  state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean;
 }) {
   const [mode, setMode] = useState('cycle');
   const [start, setStart] = useState(state.baseline.date);
@@ -202,7 +202,7 @@ export function PilotReports({ state, records, write, load }: {
       {savedBasis && currentActual && budgetNeedsReview(plan, savedBasis) && ' Dasar pendapatan berubah. Tinjau rencana secara manual.'}</p>}
     {!current && <p>Atur hari gajian sebelum menyusun anggaran.</p>}
     {currentActual && !basis.total && <p>Catat pemasukan berkategori Gaji atau isi perkiraan gaji untuk menyusun anggaran.</p>}
-    {current && currentActual && basis.total && <form onSubmit={event => {
+    {!readOnly && current && currentActual && basis.total && <form onSubmit={event => {
       const data = form(event);
       const shares: BudgetShares = preset === 'manual'
         ? [field(data, 'needs'), field(data, 'wants'), field(data, 'savings')] : allocate(basis.total!, preset);
