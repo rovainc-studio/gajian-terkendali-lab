@@ -8,16 +8,19 @@ import type { EntryMode } from './session';
 import './style.css';
 
 declare const __GT2_CONNECTED_ACTUAL__: boolean;
+declare const __GT2_CONNECTED_PILOT__: boolean;
 type Active = Awaited<ReturnType<typeof connectDaily>>;
 type Gate = { resolve: () => void; reject: (error: Error) => void };
 
-export function connectedApp<Entry>(
-  Daily: ComponentType<{ connected?: { client: Active['client']; entries: Entry[]; ownershipFailure: (error: unknown) => string | undefined } }>,
+export function connectedApp<Entry, PilotHistory>(
+  Daily: ComponentType<{ connected?: { client: Active['client']; entries: Entry[]; pilotHistory?: PilotHistory;
+    ownershipFailure: (error: unknown) => string | undefined } }>,
   history: (client: Layout4<WorkbookTransport, CheckpointDevice>) => Promise<Entry[]>,
+  pilotHistory: (client: Layout4<WorkbookTransport, CheckpointDevice>) => Promise<{ entries: Entry[]; pilotHistory: PilotHistory }>,
 ) {
   function Connected() {
     const [config, setConfig] = useState<Awaited<ReturnType<typeof prepareConnection>>>();
-    const [active, setActive] = useState<{ session: Active; entries: Entry[] }>();
+    const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: PilotHistory }>();
     const [busy, setBusy] = useState(false);
     const [status, setStatus] = useState('Siapkan sesi fiktif secara eksplisit.');
     const [consent, setConsent] = useState(false);
@@ -75,9 +78,10 @@ export function connectedApp<Entry>(
           const device = connection.client.device;
           const { revision, state: local } = device.read();
           check(local && encodeEqual(local.proof, connection.witness), 'Checkpoint berubah sebelum sesi aktif.');
-          const entries = local.pending || local.proof.head.version === 0 ? [] : await history(connection.client);
+          const list = local.pending ? { entries: [] } : __GT2_CONNECTED_PILOT__ ? await pilotHistory(connection.client)
+            : { entries: local.proof.head.version === 0 ? [] : await history(connection.client) };
           check(await device.isCurrent(revision), 'Checkpoint berubah sebelum sesi aktif. Gunakan bukti head yang sesuai.');
-          setActive({ session: connection, entries });
+          setActive({ session: connection, ...list });
           setTarget(JSON.stringify(connection.target));
           setProof('');
           setSourceConfirmed(false);
@@ -128,12 +132,12 @@ export function connectedApp<Entry>(
         {held && <p role="status">Batch pending siap. Kirim sekali atau tutup untuk menguji pemulihan.</p>}
         {usage && <output>{usage}</output>}
       </section>
-      <Daily connected={{ client: active.session.client, entries: active.entries,
+      <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
         ownershipFailure: error => error instanceof ConnectedOwnershipError ? error.message : undefined }} />
     </>;
 
     return <main>
-      <h1>Connected Daily Alpha</h1>
+      <h1>{__GT2_CONNECTED_PILOT__ ? 'GT2 Private Beta · latihan lokal' : 'Connected Daily Alpha'}</h1>
       <p>{__GT2_CONNECTED_ACTUAL__ ? 'Gunakan satu workbook fiktif privat dan akun uji yang disetujui.' : 'Gunakan fixture Drive dan Sheets lokal dengan angka fiktif.'}</p>
       <p role="status">{status}</p>
       <fieldset disabled={busy}>

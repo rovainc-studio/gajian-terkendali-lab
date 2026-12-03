@@ -22,6 +22,8 @@ import './style.css';
 declare const __GT2_DAILY_HOSTED__: boolean;
 declare const __GT2_DAILY_REST__: boolean;
 declare const __GT2_DAILY_CONNECTED__: boolean;
+declare const __GT2_CONNECTED_PILOT__: boolean;
+const pilot = __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_PILOT__;
 
 const clock = () => new Date(time);
 const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
@@ -39,9 +41,12 @@ function snapshot(client: Client) {
 
 async function history(client: Client) {
   const { records } = decode<Archive>(await client.exportArchive());
+  return activeEntries(records.map(row => decode<RecordEntry>(row)));
+}
+
+function activeEntries(records: readonly RecordEntry[]) {
   const entries = new Map<string, Entry>();
-  for (const raw of records) {
-    const { intent, transaction } = decode<RecordEntry>(raw);
+  for (const { intent, transaction } of records) {
     if (intent.kind === 'correct' || intent.kind === 'cancel') entries.delete(intent.payload.target.event.id);
     if (transaction && (intent.kind === 'post' || intent.kind === 'correct')) {
       const id = transaction.event.id;
@@ -49,6 +54,19 @@ async function history(client: Client) {
     }
   }
   return [...entries.values()].reverse();
+}
+
+type PilotHistory = {
+  pages: ReturnType<Client['historySegments']>;
+  records: RecordEntry[];
+  hasOlder: boolean;
+};
+
+async function nextHistory(client: Client, previous?: PilotHistory): Promise<PilotHistory> {
+  const pages = previous?.pages ?? client.historySegments();
+  const page = await pages.next();
+  return page.done ? { pages, records: previous?.records ?? [], hasOlder: false }
+    : { pages, records: [...page.value.records, ...(previous?.records ?? [])], hasOlder: page.value.hasOlder };
 }
 
 function saveFile(name: string, raw: string) {
@@ -193,7 +211,7 @@ function Payday({ state, write }: { state: State; write: (intent: (stamp: Stamp)
   </section>;
 }
 
-type ConnectedView = { client: Client; entries: Entry[]; ownershipFailure: (error: unknown) => string | undefined };
+type ConnectedView = { client: Client; entries: Entry[]; pilotHistory?: PilotHistory; ownershipFailure: (error: unknown) => string | undefined };
 
 function App({ connected }: { connected?: ConnectedView } = {}) {
   const initial = __GT2_DAILY_CONNECTED__ ? connected : undefined;
@@ -202,6 +220,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     initial && !initial.client.device.read().state?.pending ? snapshot(initial.client) : undefined);
   const [accounts, setAccounts] = useState({ ops: '900000', savings: '80000' });
   const [entries, setEntries] = useState<Entry[]>(initial?.entries ?? []);
+  const [verifiedHistory, setVerifiedHistory] = useState(initial?.pilotHistory);
   const [edit, setEdit] = useState<Edit>();
   const [entryForm, setEntryForm] = useState(0);
   const [status, setStatus] = useState(initial
@@ -249,7 +268,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   async function show(next: Client, loadHistory: boolean) {
     await next.open();
     if (loadHistory) {
-      setEntries(await history(next));
+      if (pilot) await loadPilotHistory(next);
+      else setEntries(await history(next));
       setEdit(undefined);
       setEntryForm(value => value + 1);
       setRefreshEpoch(value => value + 1);
@@ -257,6 +277,17 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     setConfirmed(snapshot(next));
     setNeedsRefresh(false);
     setStatus('Saldo contoh terverifikasi.');
+  }
+
+  async function loadPilotHistory(next: Client, older?: PilotHistory) {
+    try {
+      const result = await nextHistory(next, older);
+      setVerifiedHistory(result);
+      setEntries(activeEntries(result.records));
+    } catch (error) {
+      setNeedsRefresh(true);
+      throw error;
+    }
   }
 
   function setup(event: FormEvent) {
@@ -370,6 +401,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       await client.commit(intent, fault);
       afterPending.current?.();
       afterPending.current = undefined;
+      if (pilot) setVerifiedHistory(undefined);
       setConfirmed(snapshot(client));
       setStatus('Perubahan terverifikasi.');
     });
@@ -493,6 +525,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         </section>
         <section aria-labelledby="history">
           <h2 id="history">Transaksi aktif sesi ini</h2>
+          {pilot && (!verifiedHistory || verifiedHistory.hasOlder) && <Button onClick={() =>
+            run(() => loadPilotHistory(client, verifiedHistory))}>
+            {verifiedHistory ? 'Baca segmen sebelumnya' : 'Periksa histori terbaru'}
+          </Button>}
+          {pilot && verifiedHistory?.hasOlder && <p>Histori yang ditampilkan mencakup segmen yang sudah diverifikasi.</p>}
           {!entries.length && <p>Belum ada transaksi.</p>}
           {entries.map(entry => <details key={entry.id}>
             <summary>{kinds[entry.draft.kind]} · {entry.draft.date} · {money(entry.draft.amount)}</summary>
@@ -523,7 +560,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 
 if (__GT2_DAILY_CONNECTED__) {
   void import('../layout4-connected/app').then(({ connectedApp }) => {
-    createRoot(document.getElementById('root')!).render(connectedApp(App, history));
+    createRoot(document.getElementById('root')!).render(connectedApp(App, history, async client => {
+      const pilotHistory = await nextHistory(client);
+      return { pilotHistory, entries: activeEntries(pilotHistory.records) };
+    }));
   });
 } else {
   createRoot(document.getElementById('root')!).render(<App />);

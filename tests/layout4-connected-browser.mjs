@@ -10,6 +10,7 @@ const { AxeBuilder } = tools('@axe-core/playwright');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium' });
 let server;
 const origin = 'http://localhost:5173';
+const pilot = process.env.GT2_CONNECTED_PILOT_TEST === '1';
 const requests = [];
 const outside = [];
 const errors = [];
@@ -79,7 +80,7 @@ async function accessible(page) {
 }
 
 try {
-  server = await preview({ configFile: resolve('vite.layout4-connected.config.ts') });
+  server = await preview({ configFile: resolve('vite.layout4-connected.config.ts'), mode: pilot ? 'connected-pilot' : 'production' });
   const primary = await context(390, 'dark');
   const secondary = await context(1440, 'light');
   const wrong = await secondary.newPage();
@@ -224,6 +225,15 @@ try {
   const witness = JSON.parse(await download(winner, 'Unduh bukti terpisah'));
   assert.equal(archive.records.length, 7);
   assert.deepEqual(JSON.parse(archive.proof), witness);
+  if (pilot) {
+    const beforeHistory = count('reads');
+    await post(winner, 'income', '1');
+    await version(winner, 8);
+    assert.equal(count('reads'), beforeHistory + 2);
+    await click(winner, 'Periksa histori terbaru');
+    await winner.getByRole('button', { name: 'Periksa histori terbaru' }).waitFor({ state: 'hidden' });
+    assert.equal(count('reads'), beforeHistory + 3);
+  }
   assert.deepEqual(outside, []);
   assert.deepEqual(errors, []);
   console.log('Connected Daily fixture: source confirmation, owner, close/reopen, two pending paths, stale proof, lost checkpoint, tab refresh, two-profile race, archive, Rp0');

@@ -44,7 +44,8 @@ export class ProofHttp {
 
   constructor(private readonly session: GoogleSession, private readonly deadline: number,
     private readonly signal: AbortSignal, private readonly fetcher: typeof fetch,
-    private readonly clock = Date.now, private readonly sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms))) {}
+    private readonly clock = Date.now, private readonly sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms)),
+    private readonly budget: Readonly<Record<Call['channel'], number>> = CAP, private readonly requestGap = 2100) {}
 
   private checkWindow(extraMs = 0) {
     check(!this.stopped && this.session.token && !this.signal.aborted &&
@@ -69,11 +70,10 @@ export class ProofHttp {
         this.checkWindow(delay);
         if (delay) await this.sleep(delay);
         this.checkWindow();
-        check(this.counts[call.channel] < CAP[call.channel], 'Batas permintaan profil dummy tercapai.');
+        check(this.counts[call.channel] < this.budget[call.channel], 'Batas permintaan profil dummy tercapai.');
         this.counts[call.channel]++;
         this.counts.sentBytes += bytes(call.body ?? '');
-        // Each of the two profiles has strictly fewer than 30 requests per rolling minute.
-        this.nextRequest = this.clock() + 2100;
+        this.nextRequest = this.clock() + this.requestGap;
         let response: Response;
         try {
           response = await this.fetcher(call.url, {

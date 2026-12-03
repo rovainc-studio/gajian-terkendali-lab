@@ -1,6 +1,7 @@
 import { check, encodeEqual, hash } from '../engineering/layout4/wire';
 import { DENSE_COLUMNS, DENSE_ROWS, denseOffsets } from '../engineering/layout4/sheets-grid';
 import { ProofHttpError } from '../engineering/layout4/sheets-proof/http';
+import type { WorkbookProfile } from '../engineering/layout4/sheets-proof/protocol';
 import { appProperties, gridFields, MIME, TITLE, topologyFields } from '../engineering/layout4/sheets-proof/protocol';
 import type { Call } from '../engineering/layout4/sheets-proof/protocol';
 
@@ -21,9 +22,12 @@ function assert(condition: unknown): asserts condition {
 }
 
 export class SheetsProvider {
+  constructor(private readonly profile: WorkbookProfile = 'proof') {
+    this.identity = { id: FILE, mimeType: MIME, ownedByMe: true, trashed: false, isAppAuthorized: true,
+      capabilities: { canEdit: true }, appProperties: appProperties(RUN, profile) };
+  }
   readonly calls: Call[] = [];
-  readonly identity = { id: FILE, mimeType: MIME, ownedByMe: true, trashed: false, isAppAuthorized: true,
-    capabilities: { canEdit: true }, appProperties: appProperties(RUN) };
+  readonly identity;
   permissions: unknown = { permissions: [{ id: owner, type: 'user', role: 'owner' }] };
   principal = owner;
   email = email;
@@ -50,7 +54,7 @@ export class SheetsProvider {
     if (pathname === '/drive/v3/files') {
       assert(!this.created);
       assert(searchParams.get('fields') === 'id');
-      assert(encodeEqual(body, { name: TITLE, mimeType: MIME, appProperties: appProperties(RUN) }));
+      assert(encodeEqual(body, { name: TITLE, mimeType: MIME, appProperties: appProperties(RUN, this.profile) }));
       this.created = true;
       return { id: FILE };
     }

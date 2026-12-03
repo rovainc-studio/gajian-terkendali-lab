@@ -7,6 +7,9 @@ import type { PhysicalCell } from '../sheets-grid';
 import { MARKER, check, encodeEqual, hash, keys } from '../wire';
 
 export const CAP = { versions: 64, minutes: 60, reads: 120, writes: 45, drive: 15 } as const;
+export const PILOT_VERSIONS = 512;
+export type WorkbookProfile = 'proof' | 'pilot-fixture';
+export const maxVersion = (profile: WorkbookProfile) => profile === 'proof' ? CAP.versions : PILOT_VERSIONS;
 export const TITLE = 'GT2 Layout 4 dummy';
 export const MIME = 'application/vnd.google-apps.spreadsheet';
 const HARNESS = 'GT2_LAYOUT4_SHEETS_PROOF_V1';
@@ -25,12 +28,15 @@ export function validRun(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
 }
 
-export const appProperties = (run: string) => ({ gt2Native: MARKER, gt2Harness: HARNESS, gt2Dataset: 'dummy-sheets-' + run });
+export const appProperties = (run: string, profile: WorkbookProfile = 'proof') => ({
+  gt2Native: MARKER, gt2Harness: profile === 'proof' ? HARNESS : 'GT2_LAYOUT4_PILOT_FIXTURE_V1',
+  gt2Dataset: (profile === 'proof' ? 'dummy-sheets-' : 'dummy-pilot-') + run,
+});
 
-export const fileCreate = (run: string): Call => {
+export const fileCreate = (run: string, profile: WorkbookProfile = 'proof'): Call => {
   check(validRun(run), 'ID run dummy tidak sah.');
   return { channel: 'drive', url: drive + 'files?fields=id',
-    body: JSON.stringify({ name: TITLE, mimeType: MIME, appProperties: appProperties(run) }) };
+    body: JSON.stringify({ name: TITLE, mimeType: MIME, appProperties: appProperties(run, profile) }) };
 };
 
 export function checkedFileId(value: unknown): string {
@@ -47,13 +53,13 @@ export async function verifiedOwner(send: Send, approvedOwner: string) {
   return ownerId;
 }
 
-export async function ownerBinding(send: Send, fileId: string, run: string, approvedOwner: string) {
+export async function ownerBinding(send: Send, fileId: string, run: string, approvedOwner: string, profile: WorkbookProfile = 'proof') {
   check(validRun(run), 'ID run dummy tidak sah.');
   const path = drive + 'files/' + checkedFileId(fileId);
   const ownerId = await verifiedOwner(send, approvedOwner);
   const file = await send({ channel: 'drive', url: path + '?fields=' + encodeURIComponent(fileFields) }) as
     { appProperties?: Record<string, string>; isAppAuthorized?: boolean };
-  const properties = appProperties(run);
+  const properties = appProperties(run, profile);
   check(file?.isAppAuthorized === true && encodeEqual(file.appProperties ?? null, properties), 'Workbook bukan dummy yang diotorisasi aplikasi ini.');
   checkOwner({ fileId, datasetId: properties.gt2Dataset }, { ...file, appProperties: { ...properties, gt2Native: DUMMY_MARKER } });
   await verifyPrivateOwner(send, fileId, id => id === ownerId);
@@ -148,13 +154,13 @@ export function decodeGrid(fileId: string, sheetId: number, ranges: readonly Gri
   return { cells, metadata: book.developerMetadata };
 }
 
-export function metadataGuard(version: number) {
-  check(Number.isInteger(version) && version >= 0 && version <= CAP.versions, 'Batas 64 mutasi dummy tercapai.');
+export function metadataGuard(version: number, profile: WorkbookProfile = 'proof') {
+  check(Number.isInteger(version) && version >= 0 && version <= maxVersion(profile), 'Batas ' + maxVersion(profile) + ' mutasi dummy tercapai.');
   return { createDeveloperMetadata: { developerMetadata: compactGuard(version) } };
 }
 
-export function verifyGuards(metadata: unknown[], version: number) {
-  check(Number.isInteger(version) && version >= 0 && version <= CAP.versions && metadata.length === version + 1,
+export function verifyGuards(metadata: unknown[], version: number, profile: WorkbookProfile = 'proof') {
+  check(Number.isInteger(version) && version >= 0 && version <= maxVersion(profile) && metadata.length === version + 1,
     'Jumlah guard Sheet berbeda dari head.');
   const seen = new Set<number>();
   for (const item of metadata) {

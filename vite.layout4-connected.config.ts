@@ -28,6 +28,7 @@ async function payload(request: IncomingMessage, limit: number) {
 
 export default defineConfig(({ mode, command, isPreview }) => {
   const actual = mode === 'connected-actual';
+  const pilot = mode === 'connected-pilot';
   if (command === 'serve' && !isPreview) throw new Error('Gunakan build dan preview loopback Connected Daily.');
   const google = actual ? ' https://accounts.google.com/gsi/' : '';
   return {
@@ -35,13 +36,13 @@ export default defineConfig(({ mode, command, isPreview }) => {
     publicDir: false,
     envDir: false,
     envPrefix: [],
-    define: { __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_CONNECTED_ACTUAL__: actual },
+    define: { __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_CONNECTED_ACTUAL__: actual, __GT2_CONNECTED_PILOT__: pilot },
     resolve: { alias: { 'node:crypto': fileURLToPath(new URL('./layout4-review/browser-crypto.ts', import.meta.url)) } },
     plugins: [{
       name: 'layout4-connected-loopback',
       configurePreviewServer(server) {
         if (server.config.preview.host !== host || server.config.preview.port !== port) throw new Error('Gunakan origin M1 ' + origin);
-        const provider = actual ? undefined : new SheetsProvider();
+        const provider = actual ? undefined : new SheetsProvider(pilot ? 'pilot-fixture' : 'proof');
         let actualRun: DailyRun | undefined;
         let clientId: string | undefined;
         let approvedOwner = OWNER;
@@ -110,7 +111,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
         'X-Robots-Tag': 'noindex, nofollow, noarchive',
       },
     },
-    build: { outDir: actual ? '../dist-layout4-connected-actual' : '../dist-layout4-connected',
+    build: { outDir: actual ? '../dist-layout4-connected-actual' : pilot ? '../dist-layout4-connected-pilot' : '../dist-layout4-connected',
       emptyOutDir: true, sourcemap: false, license: true },
   };
 });
