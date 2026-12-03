@@ -138,7 +138,8 @@ def access_window_from_owner(token, evidence_id, client_id):
     evidence = owner_comment(token, evidence_id)
     window = record(evidence, ACCESS_WINDOW_HEADER)
     require(window.get("team") == common.ACCESS_TEAM and
-            window.get("clientIdSha256") == common.hash_bytes(client_id.encode("utf-8")) and window.get("enabled") is True,
+            window.get("clientIdSha256") == common.hash_bytes(client_id.encode("utf-8")) and window.get("enabled") is True and
+            window.get("currentSecretStored") is True and window.get("previousSecretOverlap") is False,
             "Bukti waktu Access berbeda dari kredensial aktif.")
     require(timestamp(evidence["created_at"]) <= now(), "Waktu bukti Access belum berlaku.")
     return timestamp(window["expiresAt"])
@@ -169,6 +170,14 @@ def candidate_manifest(path):
                           rb"googleapis\.com|accounts\.google\.com|sourceMappingURL", (path / js).read_bytes()),
             "Bundle Hosted Daily memuat kode storage, jaringan, atau source map.")
     return entries
+
+
+def reviewed_artifacts(candidate, withdrawal, gate):
+    approved, fallback = candidate_manifest(candidate), common.manifest(withdrawal, withdrawal=True)
+    require(not any(item.is_dir() for item in withdrawal.iterdir()), "Artefak penarikan harus hanya berisi file statis.")
+    require(common.manifest_digest(approved) == gate["candidate"] and common.manifest_digest(fallback) == gate["withdrawal"],
+            "Hash kandidat atau penarikan berbeda dari gate.")
+    return approved, fallback
 
 
 def prepare(candidate, withdrawal):
@@ -335,7 +344,11 @@ class Target:
         require(len(matches) == 1 and matches[0].get("name") == "GT2 GitHub Actions" and
                 matches[0].get("enabled") is not False and matches[0].get("expires_at"),
                 "Waktu kedaluwarsa kredensial Access yang digunakan belum dapat diverifikasi.")
-        return timestamp(matches[0]["expires_at"])
+        # An identifier survives secret rotation. During overlap, a valid probe may still use the older secret.
+        overlap = matches[0].get("previous_client_secret_expires_at")
+        require(overlap, "Metadata provider tidak membuktikan jendela secret Access yang dipakai. Bukti owner diperlukan.")
+        token_expiry, old_expiry = timestamp(matches[0]["expires_at"]), timestamp(overlap)
+        return min(token_expiry, old_expiry) if old_expiry > now() else token_expiry
 
     def observe(self, baseline, commit, message):
         for attempt in range(7):
@@ -378,20 +391,32 @@ def target():
     return Target(*common.pages_credentials(), common.access_credentials())
 
 
-def preflight(candidate, _unused):
+def preflight(candidate, withdrawal):
     commit = common.dispatch_commit()
-    service = target()
-    require(service.pages_expiry() >= now() + WINDOW, "Token Pages segera kedaluwarsa.")
-    previews = service.preflight(STABLE_ASSET, candidate_manifest(candidate))
-    print(f"Token Pages, Service Auth, preview sebelumnya dan produksi lulus. Alias harian: "
-          f"{'aktif' if any(owns(item, ALIAS) for item in previews) else 'belum ada'}.", flush=True)
     git_token = os.environ.get("GITHUB_TOKEN")
-    gate = load_gate(git_token) if os.environ.get("GT2_RELEASE_EVIDENCE") else {}
+    gate = load_gate(git_token) if os.environ.get("GT2_RELEASE_EVIDENCE") else None
     if gate:
         check_review(git_token, commit, gate)
-    require(service.access_expiry(git_token, gate.get("accessWindowEvidence")) >= now() + WINDOW,
-            "Token Access segera kedaluwarsa.")
-    print("Waktu kredensial lulus. Kapasitas Direct Upload akun tidak diketahui.")
+        approved, _ = reviewed_artifacts(candidate, withdrawal, gate)
+    else:
+        approved = candidate_manifest(candidate)
+    service = target()
+    pages_expiry = service.pages_expiry()
+    require(pages_expiry >= now() + WINDOW, "Token Pages segera kedaluwarsa.")
+    window_error = None
+    try:
+        access_expiry = service.access_expiry(git_token, gate.get("accessWindowEvidence") if gate else None)
+    except GateError as error:
+        window_error = error
+    previews = service.preflight(STABLE_ASSET, approved, gate)
+    print(f"Token Pages, Service Auth, preview sebelumnya dan produksi lulus. Alias harian: "
+          f"{'aktif' if any(owns(item, ALIAS) for item in previews) else 'belum ada'}.", flush=True)
+    if window_error:
+        raise window_error
+    deadline = min(pages_expiry, access_expiry, gate["expiresAt"]) if gate else min(pages_expiry, access_expiry)
+    require(deadline >= now() + WINDOW, "Jendela kredensial atau review tidak cukup untuk release.")
+    print(f"Jendela kredensial lulus. Pemeriksaan {'terikat review' if gate else 'diagnostik tanpa bukti release'}. "
+          "Kapasitas Direct Upload akun tidak diketahui.")
 
 
 def remove_candidate(service, candidate_id, commit, message):
@@ -446,10 +471,7 @@ def publish(candidate, withdrawal):
     require(token and common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
             "Identitas dispatch baru diperlukan.")
     gate = load_gate(token)
-    approved, fallback = candidate_manifest(candidate), common.manifest(withdrawal, withdrawal=True)
-    require(not any(item.is_dir() for item in withdrawal.iterdir()), "Artefak penarikan harus hanya berisi file statis.")
-    require(common.manifest_digest(approved) == gate["candidate"] and common.manifest_digest(fallback) == gate["withdrawal"],
-            "Hash kandidat atau penarikan berbeda dari gate.")
+    approved, fallback = reviewed_artifacts(candidate, withdrawal, gate)
     check_review(token, commit, gate)
     once(token, commit, run)
     service = target()
@@ -463,7 +485,8 @@ def publish(candidate, withdrawal):
     require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == commit, "Main berubah saat preflight.")
     print(f"Bukti publish: policy={POLICY}, freePlan={gate['freePlanEvidence']}, githubUsageBlocked={gate['githubBudgetEvidence']}, "
           f"pr={gate['reviewPr']}, review={gate['reviewComment']}, commit={commit}, kandidat={gate['candidate']}, "
-          f"penarikan={gate['withdrawal']}, capacity=unknown, credentialDeadline={deadline.isoformat()}.",
+          f"penarikan={gate['withdrawal']}, previousDailyDeployment={gate['previousDailyDeployment']}, capacity=unknown, "
+          f"accessWindowSource={gate.get('accessWindowEvidence', 'provider')}, credentialDeadline={deadline.isoformat()}.",
           flush=True)
     candidate_live = service.upload(candidate, baseline, commit, f"GT2 Hosted Daily {run}")
     status = (candidate_live.get("latest_stage") or {}).get("status")

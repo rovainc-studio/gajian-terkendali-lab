@@ -129,10 +129,19 @@ class DailyRelease(unittest.TestCase):
         with patch.object(common, "request", return_value=(200, {}, json.dumps({"success": True, "result": result}).encode())):
             with self.assertRaisesRegex(daily.GateError, "kedaluwarsa token Pages"):
                 service.pages_expiry()
-        result = [{"client_id": "access-client", "name": "GT2 GitHub Actions", "enabled": True, "expires_at": expiry.isoformat()}]
-        with patch.object(common, "request", return_value=(200, {}, json.dumps({"success": True, "result": result}).encode())) as network:
-            self.assertEqual(service.access_expiry(), expiry)
-            self.assertNotIn("access-client", network.call_args.args[0])
+        result = {"client_id": "access-client", "name": "GT2 GitHub Actions", "enabled": True, "expires_at": expiry.isoformat()}
+        for overlap in (None, NOW - timedelta(minutes=1), NOW + timedelta(minutes=6)):
+            if overlap is not None:
+                result["previous_client_secret_expires_at"] = overlap.isoformat()
+            response = (200, {}, json.dumps({"success": True, "result": [result]}).encode())
+            with (patch.object(common, "request", return_value=response) as network,
+                  patch.object(daily, "now", return_value=NOW)):
+                if overlap is None:
+                    with self.assertRaisesRegex(daily.GateError, "jendela secret Access"):
+                        service.access_expiry()
+                else:
+                    self.assertEqual(service.access_expiry(), overlap if overlap > NOW else expiry)
+                self.assertNotIn("access-client", network.call_args.args[0])
         with patch.object(common, "request", return_value=(403, {}, b"")):
             with self.assertRaisesRegex(daily.GateError, "Scope token Pages"):
                 service.access_expiry()
@@ -141,16 +150,18 @@ class DailyRelease(unittest.TestCase):
         service = daily.Target("account", "pages-token", {"CF-Access-Client-Id": "access-client"})
         expires = NOW + timedelta(hours=1)
         evidence = {"team": common.ACCESS_TEAM, "clientIdSha256": common.hash_bytes(b"access-client"),
-                    "enabled": True, "expiresAt": expires.isoformat()}
+                    "enabled": True, "expiresAt": expires.isoformat(),
+                    "currentSecretStored": True, "previousSecretOverlap": False}
         with (patch.object(daily, "owner_comment", return_value=owner(101, "")) as source,
               patch.object(daily, "now", return_value=NOW), patch.object(daily, "record", return_value=evidence),
               patch.object(common, "request") as network):
             self.assertEqual(service.access_expiry("git", 101), expires)
             source.assert_called_once_with("git", 101)
             network.assert_not_called()
-            evidence["clientIdSha256"] = common.hash_bytes(b"another-client")
-            with self.assertRaisesRegex(daily.GateError, "berbeda"):
-                service.access_expiry("git", 101)
+            for change in ({"clientIdSha256": common.hash_bytes(b"another-client")},
+                           {"currentSecretStored": False}, {"previousSecretOverlap": True}):
+                with patch.dict(evidence, change), self.assertRaisesRegex(daily.GateError, "berbeda"):
+                    service.access_expiry("git", 101)
 
     def test_preflight_is_read_only_and_protects_existing_alias(self):
         service = daily.Target("account", "token", {})
@@ -165,6 +176,27 @@ class DailyRelease(unittest.TestCase):
             old["aliases"] = []
             with self.assertRaisesRegex(daily.GateError, "Alias preview"):
                 service.preflight("assets/index-test.js", {}, self.gate())
+
+    def test_preflight_checks_exact_review_artifacts_and_alias_before_write_run(self):
+        gate = self.gate() | {"expiresAt": NOW + timedelta(hours=1)}
+        service = Mock()
+        service.pages_expiry.return_value = NOW + timedelta(hours=2)
+        service.access_expiry.return_value = NOW + timedelta(hours=2)
+        service.preflight.return_value = []
+        with (patch.dict(daily.os.environ, GITHUB_TOKEN="test", GT2_RELEASE_EVIDENCE="100"),
+              patch.object(daily, "now", return_value=NOW), patch.object(common, "dispatch_commit", return_value=COMMIT),
+              patch.object(daily, "load_gate", return_value=gate), patch.object(daily, "check_review") as review,
+              patch.object(daily, "reviewed_artifacts", return_value=({"assets/index-test.js": "digest"}, {})) as artifacts,
+              patch.object(daily, "target", return_value=service)):
+            daily.preflight(Path("/candidate"), Path("/withdrawal"))
+            review.assert_called_once_with("test", COMMIT, gate)
+            artifacts.assert_called_once_with(Path("/candidate"), Path("/withdrawal"), gate)
+            service.preflight.assert_called_once_with(daily.STABLE_ASSET, {"assets/index-test.js": "digest"}, gate)
+            service.preflight.reset_mock()
+            artifacts.side_effect = daily.GateError("Hash kandidat atau penarikan berbeda dari gate.")
+            with self.assertRaisesRegex(daily.GateError, "Hash kandidat"):
+                daily.preflight(Path("/candidate"), Path("/withdrawal"))
+            service.preflight.assert_not_called()
 
     def test_github_attempt_is_not_reusable(self):
         response = {"total_count": 2, "workflow_runs": [{"id": 1}, {"id": 2}]}
