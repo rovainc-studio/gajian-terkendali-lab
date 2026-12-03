@@ -29,6 +29,8 @@ OWNER_ID = 161348226
 POLICY = 7364206184
 FREE_PLAN = 7350295254
 GITHUB_BUDGET = 7348850665
+ACCESS_NOT_CREATED = 7350295254
+ACCESS_CREATED = 7350631958
 STABLE_ASSET = "assets/index-BobMpAca.js"
 HEADER = "GT2 Hosted Daily execution evidence"
 ACCESS_WINDOW_HEADER = "GT2 Hosted Daily Access credential window"
@@ -145,8 +147,24 @@ def access_window_from_owner(token, evidence_id, client_id):
             window.get("clientIdSha256") == common.hash_bytes(client_id.encode("utf-8")) and window.get("enabled") is True and
             window.get("currentSecretStored") is True and window.get("previousSecretOverlap") is False,
             "Bukti waktu Access berbeda dari kredensial aktif.")
-    require(timestamp(evidence["created_at"]) <= now(), "Waktu bukti Access belum berlaku.")
-    return timestamp(window["expiresAt"])
+    recorded = timestamp(evidence["created_at"])
+    require(recorded <= now(), "Waktu bukti Access belum berlaku.")
+    if "expiresAt" in window:
+        require("durationEvidence" not in window, "Gunakan satu jenis bukti jendela Access.")
+        return timestamp(window["expiresAt"])
+
+    # The original token was not in place at the first checkpoint. Its 24 h
+    # duration therefore guarantees at least this much validity, independently of the exact creation minute.
+    require(window.get("durationEvidence") == {"hours": 24, "after": ACCESS_NOT_CREATED, "installed": ACCESS_CREATED} and
+            window.get("durationUnchanged") is True, "Bukti durasi token Access belum terikat checkpoint.")
+    before = owner_source(token, ACCESS_NOT_CREATED, ("No new service credentials", "yet been approved/configured"))
+    installed = owner_source(token, ACCESS_CREATED, ("GT2 GitHub Actions", "GT2_EXISTING_ACCESS_CLIENT_ID",
+                                                     "GT2_EXISTING_ACCESS_CLIENT_SECRET"))
+    earliest, latest = (timestamp(note["created_at"]) for note in (before, installed))
+    require(all(note["created_at"] == note["updated_at"] for note in (before, installed)) and
+            earliest < latest <= recorded, "Urutan checkpoint token Access tidak terverifikasi.")
+    return earliest + timedelta(hours=24)
+
 
 
 def once(token, commit, run):
@@ -416,6 +434,9 @@ def preflight(candidate, withdrawal):
     print(f"Token Pages, Service Auth, preview sebelumnya dan produksi lulus. Alias harian: "
           f"{'aktif' if any(owns(item, ALIAS) for item in previews) else 'belum ada'}.", flush=True)
     if window_error:
+        if not gate or not gate.get("accessWindowEvidence"):
+            fingerprint = common.hash_bytes(service.auth["CF-Access-Client-Id"].encode("utf-8"))
+            print(f"Fingerprint SHA-256 Client ID untuk mengikat bukti owner: {fingerprint}", flush=True)
         raise window_error
     deadline = min(pages_expiry, access_expiry, gate["expiresAt"]) if gate else min(pages_expiry, access_expiry)
     require(deadline >= now() + WINDOW, "Jendela kredensial atau review tidak cukup untuk release.")

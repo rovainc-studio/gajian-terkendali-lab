@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import shutil
@@ -170,6 +172,47 @@ class DailyRelease(unittest.TestCase):
                            {"currentSecretStored": False}, {"previousSecretOverlap": True}):
                 with patch.dict(evidence, change), self.assertRaisesRegex(daily.GateError, "berbeda"):
                     service.access_expiry("git", 101)
+
+    def test_duration_uses_the_unedited_before_setup_checkpoint_as_lower_bound(self):
+        earliest = datetime(2026, 12, 2, 15, 25, 19, tzinfo=timezone.utc)
+        latest = earliest + timedelta(minutes=12)
+        before = owner(daily.ACCESS_NOT_CREATED, "No new service credentials have yet been approved/configured.")
+        installed = owner(daily.ACCESS_CREATED, "GT2 GitHub Actions GT2_EXISTING_ACCESS_CLIENT_ID GT2_EXISTING_ACCESS_CLIENT_SECRET")
+        for note, time in ((before, earliest), (installed, latest)):
+            note["created_at"] = note["updated_at"] = time.isoformat()
+
+        evidence = {"team": common.ACCESS_TEAM, "clientIdSha256": common.hash_bytes(b"access-client"),
+                    "enabled": True, "currentSecretStored": True, "previousSecretOverlap": False, "durationUnchanged": True,
+                    "durationEvidence": {"hours": 24, "after": daily.ACCESS_NOT_CREATED, "installed": daily.ACCESS_CREATED}}
+        record = owner(101, f"{daily.ACCESS_WINDOW_HEADER}\n```json\n{json.dumps(evidence)}\n```")
+        records = {101: record, daily.ACCESS_NOT_CREATED: before, daily.ACCESS_CREATED: installed}
+        with (patch.object(daily, "now", return_value=NOW),
+              patch.object(daily, "issue_comment", side_effect=lambda _, issue, number: records[number])):
+            self.assertEqual(daily.access_window_from_owner("git", 101, "access-client"), earliest + timedelta(hours=24))
+            before["updated_at"] = latest.isoformat()
+            with self.assertRaisesRegex(daily.GateError, "Urutan checkpoint"):
+                daily.access_window_from_owner("git", 101, "access-client")
+            before["updated_at"] = before["created_at"]
+            evidence["durationUnchanged"] = False
+            record["body"] = f"{daily.ACCESS_WINDOW_HEADER}\n```json\n{json.dumps(evidence)}\n```"
+            with self.assertRaisesRegex(daily.GateError, "Bukti durasi"):
+                daily.access_window_from_owner("git", 101, "access-client")
+
+    def test_preflight_failure_shows_only_fingerprint_after_live_service_auth(self):
+        fake_id = "access-client-private-fixture"
+        service = Mock(auth={"CF-Access-Client-Id": fake_id})
+        service.pages_expiry.return_value = NOW + timedelta(hours=1)
+        service.access_expiry.side_effect = daily.GateError("Metadata belum lengkap")
+        service.preflight.return_value = []
+        messages = StringIO()
+        with (patch.dict(daily.os.environ, GT2_RELEASE_EVIDENCE=""),
+              patch.object(daily, "now", return_value=NOW), patch.object(common, "dispatch_commit", return_value=COMMIT),
+              patch.object(daily, "candidate_manifest", return_value={}), patch.object(daily, "target", return_value=service),
+              redirect_stdout(messages), self.assertRaisesRegex(daily.GateError, "Metadata belum lengkap")):
+            daily.preflight(Path("/candidate"), Path("/withdrawal"))
+        service.preflight.assert_called_once()
+        self.assertIn(common.hash_bytes(fake_id.encode("utf-8")), messages.getvalue())
+        self.assertNotIn(fake_id, messages.getvalue())
 
     def test_preflight_is_read_only_and_protects_existing_alias(self):
         service = daily.Target("account", "token", {})
