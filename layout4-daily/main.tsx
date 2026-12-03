@@ -290,15 +290,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 
   async function show(next: Client, loadHistory: boolean) {
     await next.open();
-    const opened = snapshot(next);
+    const opened = pilot ? snapshot(next) : undefined;
     if (loadHistory) {
-      if (pilot) await loadPilotHistory(next, opened.digest);
+      if (opened) await loadPilotHistory(next, opened.digest);
       else setEntries(await history(next));
       setEdit(undefined);
       setEntryForm(value => value + 1);
       setRefreshEpoch(value => value + 1);
     }
-    setConfirmed(opened);
+    setConfirmed(opened ?? snapshot(next));
     setNeedsRefresh(false);
     setStatus('Saldo contoh terverifikasi.');
   }
