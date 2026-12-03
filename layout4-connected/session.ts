@@ -1,0 +1,121 @@
+import { Layout4, MemoryDevice } from '../engineering/layout4/client';
+import { openIndexedDevice } from '../engineering/layout4/indexed-device';
+import { ProofHttp } from '../engineering/layout4/sheets-proof/http';
+import { CAP, checkedFileId, validRun } from '../engineering/layout4/sheets-proof/protocol';
+import { RestProofWorkbook } from '../engineering/layout4/sheets-proof/workbook';
+import type { Invitation } from '../engineering/layout4/sheets-proof/workbook';
+import { check, encodeEqual, hash, keys } from '../engineering/layout4/wire';
+import type { Proof } from '../engineering/layout4/wire';
+import { authorize, loadIdentity } from '../src/google/oauth';
+import { time } from '../layout4-daily/fixture';
+import type { Setup } from '../engineering/layout4/finance';
+
+declare const __GT2_CONNECTED_ACTUAL__: boolean;
+
+export type Target = Omit<Invitation, 'witness'>;
+type Activation = { run: string; deadline: number; approvedOwner: string; clientId?: string };
+export type EntryMode = 'create' | 'pair' | 'reopen';
+const origin = 'http://localhost:5173';
+const clock = () => new Date(time);
+const opening: Setup = { id: 'saldo-awal', actorId: 'aktor-sintetis', recordedAt: time, opening: {
+  date: '2026-11-01',
+  accounts: [{ id: 'ops', label: 'Kas operasional', type: 'operational' }, { id: 'save', label: 'Dana simpanan', type: 'savings' }],
+  balances: [{ accountId: 'ops', amount: '900000' }, { accountId: 'save', amount: '80000' }],
+} };
+
+function local(action: 'activate' | 'permit' | 'bind' | 'fixture' | 'usage', signal: AbortSignal, body: unknown = null) {
+  check(location.origin === origin, 'Gunakan origin loopback Connected Daily.');
+  return fetch('/_layout4_connected/' + action, {
+    method: 'POST', mode: 'same-origin', credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+}
+
+async function accepted(action: 'activate' | 'permit' | 'bind' | 'usage', signal: AbortSignal, body?: unknown) {
+  const response = await local(action, signal, body);
+  check(response.ok, 'Run, anggaran atau identitas workbook dummy ditolak oleh loopback.');
+  return response;
+}
+
+export async function prepareConnection(signal: AbortSignal): Promise<Activation> {
+  const config = await (await accepted('activate', signal)).json() as Activation;
+  check(validRun(config.run) && /^[a-f0-9]{64}$/.test(config.approvedOwner) && Number.isSafeInteger(config.deadline) &&
+    config.deadline > Date.now() && config.deadline <= Date.now() + CAP.minutes * 60_000, 'Aktivasi Connected Daily tidak sah.');
+  if (__GT2_CONNECTED_ACTUAL__) await loadIdentity();
+  return config;
+}
+
+function reader<T>(raw: string, limit: number): T {
+  check(raw.length > 0 && raw.length <= limit, 'Periksa ukuran data yang ditempel.');
+  try { return JSON.parse(raw) as T; }
+  catch { throw new Error('Data yang ditempel harus berupa JSON yang sah.'); }
+}
+
+export function readTarget(raw: string, run: string): Target {
+  const target = reader<Target>(raw, 1024);
+  check(keys(target, ['fileId', 'run', 'sheetId']) && target.run === run &&
+    Number.isSafeInteger(target.sheetId) && target.sheetId >= 0, 'Identitas workbook tidak cocok dengan run ini.');
+  checkedFileId(target.fileId);
+  return target;
+}
+
+export function readWitness(raw: string) { return reader<Proof>(raw, 8192); }
+
+function makeHttp(config: Activation, token: { token: string; expiresAt: number }, signal: AbortSignal) {
+  let simulatedTime = Date.now();
+  return new ProofHttp(token, config.deadline, signal, async (input, init) => {
+    check(typeof input === 'string', 'Endpoint dummy tidak sah.');
+    const url = new URL(input);
+    const path = url.pathname;
+    const body = typeof init?.body === 'string' ? init.body : undefined;
+    const channel = path.startsWith('/drive/') ? 'drive' : path.endsWith(':batchUpdate') ? 'writes' : 'reads';
+    const requestSignal = init?.signal ?? signal;
+    if (!__GT2_CONNECTED_ACTUAL__) return local('fixture', requestSignal, { channel, url: input, body });
+    const kind = path === '/drive/v3/files' ? 'create' : path === '/drive/v3/about' ? 'about' : 'file';
+    const fileId = kind === 'file' ? checkedFileId(path.split('/')[channel === 'drive' ? 4 : 3]?.replace(/:[A-Za-z]+$/, '')) : undefined;
+    await accepted('permit', requestSignal, { kind, channel, target: fileId && hash(fileId) });
+    return fetch(input, init);
+  }, __GT2_CONNECTED_ACTUAL__ ? Date.now : () => Math.max(Date.now(), simulatedTime),
+  __GT2_CONNECTED_ACTUAL__ ? undefined : async ms => { simulatedTime = Math.max(Date.now(), simulatedTime) + ms; });
+}
+
+export async function connectDaily(config: Activation, mode: EntryMode, durable: boolean, signal: AbortSignal,
+  beforeWrite: () => Promise<void>, target?: Target, witness?: Proof) {
+  const token = __GT2_CONNECTED_ACTUAL__ ? await authorize(config.clientId ?? '', signal)
+    : { token: 'connected-fixture-only', expiresAt: config.deadline };
+  const http = makeHttp(config, token, signal);
+  if (mode === 'create') {
+    const bindCreated = __GT2_CONNECTED_ACTUAL__ ? async (fileId: string) => {
+      await accepted('bind', signal, hash(checkedFileId(fileId)));
+    } : undefined;
+    const { workbook, invitation } = await RestProofWorkbook.create(config.run, opening, http.send, config.approvedOwner, beforeWrite, bindCreated);
+    const { witness: trusted, ...selection } = invitation;
+    return attach(workbook, selection, trusted);
+  }
+  check(target && witness, 'Pilih workbook dan tempel bukti tepercaya yang disimpan terpisah.');
+  const workbook = await RestProofWorkbook.join({ ...target, witness }, http.send, config.approvedOwner, beforeWrite);
+  return attach(workbook, target, witness);
+
+  async function attach(book: RestProofWorkbook, selection: Target, trusted: Proof) {
+    const device = durable ? await openIndexedDevice(book.binding, true, 'connected') : new MemoryDevice();
+    const close = () => { if ('close' in device) device.close(); };
+    try {
+      const client = new Layout4(book, device, clock);
+      const { state } = device.read();
+      if (mode === 'reopen') {
+        check(state, 'Checkpoint hilang. Pasangkan ulang memakai bukti head terkini dari sumber tepercaya.');
+        check(encodeEqual(state.proof, trusted), 'Bukti terpisah berbeda dari checkpoint. Hentikan dan periksa freshness.');
+        if (!state.pending) await client.open();
+      } else {
+        check(!state, 'Checkpoint sudah tersedia. Pilih Buka checkpoint tersimpan.');
+        await client.pair(trusted);
+      }
+      signal.throwIfAborted();
+      return { client, close, target: selection, witness: trusted, usage: async () =>
+        __GT2_CONNECTED_ACTUAL__ ? await (await accepted('usage', signal)).json() as unknown : http.counts };
+    } catch (error) {
+      close();
+      throw error;
+    }
+  }
+}

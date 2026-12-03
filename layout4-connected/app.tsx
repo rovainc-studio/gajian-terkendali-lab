@@ -1,0 +1,151 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ComponentType } from 'react';
+import type { CheckpointDevice, Layout4, WorkbookTransport } from '../engineering/layout4/client';
+import { check } from '../engineering/layout4/wire';
+import { Button } from '../src/m2/ui';
+import { connectDaily, prepareConnection, readTarget, readWitness } from './session';
+import type { EntryMode } from './session';
+import './style.css';
+
+declare const __GT2_CONNECTED_ACTUAL__: boolean;
+type Active = Awaited<ReturnType<typeof connectDaily>>;
+type Gate = { resolve: () => void; reject: (error: Error) => void };
+
+export function connectedApp<Entry>(
+  Daily: ComponentType<{ connected?: { client: Active['client']; entries: Entry[] } }>,
+  history: (client: Layout4<WorkbookTransport, CheckpointDevice>) => Promise<Entry[]>,
+) {
+  function Connected() {
+    const [config, setConfig] = useState<Awaited<ReturnType<typeof prepareConnection>>>();
+    const [active, setActive] = useState<{ session: Active; entries: Entry[] }>();
+    const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState('Siapkan sesi fiktif secara eksplisit.');
+    const [consent, setConsent] = useState(false);
+    const [durable, setDurable] = useState(false);
+    const [target, setTarget] = useState('');
+    const [proof, setProof] = useState('');
+    const [armed, setArmed] = useState(false);
+    const [held, setHeld] = useState(false);
+    const [usage, setUsage] = useState('');
+    const session = useRef<AbortController>(new AbortController());
+    const lock = useRef(false);
+    const hold = useRef(false);
+    const gate = useRef<Gate>(undefined);
+    const createAttempted = useRef(false);
+
+    useEffect(() => {
+      const abort = () => session.current.abort();
+      window.addEventListener('pagehide', abort);
+      return () => window.removeEventListener('pagehide', abort);
+    }, []);
+
+    function initiate(action: () => Promise<void>) {
+      if (lock.current) return;
+      lock.current = true;
+      setBusy(true);
+      void action().catch((error: unknown) => setStatus(error instanceof Error ? error.message : 'Sesi dummy berhenti.'))
+        .finally(() => { lock.current = false; setBusy(false); });
+    }
+
+    function beforeWrite() {
+      if (!hold.current) return Promise.resolve();
+      hold.current = false;
+      setArmed(false);
+      return new Promise<void>((resolve, reject) => {
+        gate.current = { resolve, reject };
+        setHeld(true);
+      });
+    }
+
+    function open(mode: EntryMode) {
+      initiate(async () => {
+        check(config && consent, 'Konfirmasi scope sesi dummy terlebih dahulu.');
+        if (mode === 'create') {
+          check(!createAttempted.current, 'Pembuatan sudah dicoba. Jangan ulangi.');
+          createAttempted.current = true;
+        }
+        const selection = mode === 'create' ? undefined : readTarget(target, config.run);
+        const witness = mode === 'create' ? undefined : readWitness(proof);
+        const connection = await connectDaily(config, mode, durable, session.current.signal, beforeWrite, selection, witness);
+        try {
+          const local = connection.client.device.read().state;
+          const entries = local?.pending || local?.proof.head.version === 0 ? [] : await history(connection.client);
+          setActive({ session: connection, entries });
+          setTarget(JSON.stringify(connection.target));
+          setProof('');
+          setStatus(local?.pending ? 'Checkpoint pending tersedia.' : 'Workbook dummy terverifikasi.');
+        } catch (error) {
+          connection.close();
+          throw error;
+        }
+      });
+    }
+
+    function stop() {
+      session.current.abort();
+      session.current = new AbortController();
+      gate.current?.reject(new Error('Sesi ditutup sebelum kirim. Periksa pending setelah membuka ulang.'));
+      gate.current = undefined;
+      hold.current = false;
+      setArmed(false);
+      setHeld(false);
+      setUsage('');
+      active?.session.close();
+      setActive(undefined);
+      setStatus('Sesi ditutup. Autentikasi dan bukti terpisah diperlukan untuk membuka kembali.');
+    }
+
+    if (active) return <>
+      <section aria-label="Sesi Connected Daily" className="connected-session">
+        <p role="alert">{status}</p>
+        <label>Identitas workbook dummy untuk dipindahkan secara privat
+          <textarea readOnly value={target} rows={3} />
+        </label>
+        <div className="controls">
+          <Button onClick={stop}>Tutup sesi</Button>
+          <Button disabled={armed || held} onClick={() => { hold.current = true; setArmed(true); }}>Tahan kirim perubahan berikutnya</Button>
+          <Button disabled={!held} onClick={() => {
+            const next = gate.current;
+            gate.current = undefined;
+            setHeld(false);
+            next?.resolve();
+          }}>Kirim batch tertahan</Button>
+          <Button disabled={busy} onClick={() => initiate(async () => setUsage(JSON.stringify(await active.session.usage())))}>
+            Lihat pemakaian run
+          </Button>
+        </div>
+        {armed && <p role="status">Penulisan berikutnya akan ditahan setelah checkpoint pending.</p>}
+        {held && <p role="status">Batch pending siap. Kirim sekali atau tutup untuk menguji pemulihan.</p>}
+        {usage && <output>{usage}</output>}
+      </section>
+      <Daily connected={{ client: active.session.client, entries: active.entries }} />
+    </>;
+
+    return <main>
+      <h1>Connected Daily Alpha</h1>
+      <p>{__GT2_CONNECTED_ACTUAL__ ? 'Gunakan satu workbook fiktif privat dan akun uji yang disetujui.' : 'Gunakan fixture Drive dan Sheets lokal dengan angka fiktif.'}</p>
+      <p role="status">{status}</p>
+      <fieldset disabled={busy}>
+        <p><label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+          Saya menggunakan data fiktif dalam lingkup uji</label></p>
+        <p><label><input type="checkbox" checked={durable} onChange={e => setDurable(e.target.checked)} />
+          Simpan checkpoint dan pending dummy di browser ini</label></p>
+        {!config ? <Button disabled={!consent} onClick={() => initiate(async () => {
+          setConfig(await prepareConnection(session.current.signal));
+          setStatus('Sesi siap. Buat workbook baru atau pilih workbook dari identitas dan bukti terpisah.');
+        })}>Siapkan koneksi</Button> : <>
+          <Button disabled={!consent || createAttempted.current || !!target} onClick={() => open('create')}>Buat satu workbook dummy</Button>
+          <p><label htmlFor="connected-target">Identitas workbook dummy</label>
+            <textarea id="connected-target" value={target} onChange={e => setTarget(e.target.value)} maxLength={1024} rows={3} /></p>
+          <p><label htmlFor="connected-proof">Bukti head tepercaya dari sumber terpisah</label>
+            <textarea id="connected-proof" value={proof} onChange={e => setProof(e.target.value)} maxLength={8192} rows={3} /></p>
+          <div className="controls">
+            <Button disabled={!consent || !target || !proof} onClick={() => open('pair')}>Pasangkan dengan bukti</Button>
+            <Button disabled={!consent || !target || !proof || !durable} onClick={() => open('reopen')}>Buka checkpoint tersimpan</Button>
+          </div>
+        </>}
+      </fieldset>
+    </main>;
+  }
+  return <Connected />;
+}

@@ -23,6 +23,7 @@ export interface WorkbookTransport {
   readonly binding: Binding;
   read(plan: ReadPlan): string | Promise<string>;
   preflight?(plan: ReadPlan, raw: string): void | Promise<void>;
+  restorePending?(plan: ReadPlan, raw: string): void | Promise<void>;
   atomic(raw: string, fault?: Fault): void | Promise<void>;
   exportRaw(): string | Promise<string>;
 }
@@ -166,6 +167,8 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     const view = verifyView(this.workbook.binding, state.proof, plan, await this.workbook.read(plan));
     const computed = prepare(state.proof, view.state, view.active, view.cells, view.view.row, intent);
     check(encode(computed) === state.pending, 'Kandidat pending berbeda dari batch semula.');
+    const staged = this.workbook.restorePending?.(plan, state.pending);
+    if (staged) await staged;
     await this.requireCurrentRevision(revision);
     await this.workbook.atomic(state.pending, fault);
     return this.confirm(revision, batch);

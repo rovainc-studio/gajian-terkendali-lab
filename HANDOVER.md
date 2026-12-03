@@ -208,3 +208,7 @@ Untuk kelanjutan Issue #41 di Codex Cloud, cocokkan basis kerja dengan `main` te
 ## GT2 Layout 4 · Kandidat harian REST dummy
 
 Formulir GT2 Daily memakai transport proof REST dalam kandidat loopback terpisah. Fixture Drive dan Sheets di memori menjalankan bentuk permintaan, guard, pending, baca balik, arsip dan rekonsiliasi yang dipakai engine. Kandidat hanya berjalan dengan data fiktif dalam satu tab dan menyediakan ekspor arsip serta bukti head terpisah. Pengujian provider aktual dari PR #62 menjadi rujukan, dan iterasi kandidat memakai fixture/mock dengan Rp0 biaya tambahan. Penggunaan workbook aktual dari aplikasi harian, restore provider, perubahan OAuth atau deployment memerlukan otorisasi terpisah. Hentikan preview untuk menarik kandidat lokal. [Cara menjalankan, pengujian dan batas](docs/GT2_LAYOUT4_DAILY.md#kandidat-rest-dummy-menuju-private-beta)
+
+## GT2 Layout 4 · Connected Daily Alpha
+
+Kandidat terisolasi menggunakan formulir Daily, fixture Drive dan Sheets, transport REST proof, aktivasi eksplisit, pairing dengan bukti head terpisah, dan checkpoint serta pending opt-in dalam IndexedDB. Jalur aktual terpisah di loopback dan membutuhkan persetujuan baru untuk satu workbook fiktif, akun uji dan OAuth M1 `drive.file`. Pengujian dalam batch ini hanya fixture. Mode aktual, restore workbook, dan aktivasi data nyata tetap berada di jalur otorisasi terpisah. Hentikan preview untuk menarik kandidat lokal atau ajukan revert dengan marker skip untuk menarik kode. [Kandidat, prosedur dan paket acceptance](docs/GT2_CONNECTED_DAILY_ACCEPTANCE.md)

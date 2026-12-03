@@ -21,6 +21,7 @@ import './style.css';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
 declare const __GT2_DAILY_REST__: boolean;
+declare const __GT2_DAILY_CONNECTED__: boolean;
 
 const clock = () => new Date(time);
 const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
@@ -192,16 +193,22 @@ function Payday({ state, write }: { state: State; write: (intent: (stamp: Stamp)
   </section>;
 }
 
-function App() {
-  const [client, setClient] = useState<Client>();
-  const [confirmed, setConfirmed] = useState<ReturnType<typeof snapshot>>();
+type ConnectedView = { client: Client; entries: Entry[] };
+
+function App({ connected }: { connected?: ConnectedView } = {}) {
+  const initial = __GT2_DAILY_CONNECTED__ ? connected : undefined;
+  const [client, setClient] = useState<Client | undefined>(initial?.client);
+  const [confirmed, setConfirmed] = useState<ReturnType<typeof snapshot> | undefined>(() =>
+    initial && !initial.client.device.read().state?.pending ? snapshot(initial.client) : undefined);
   const [accounts, setAccounts] = useState({ ops: '900000', savings: '80000' });
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [entries, setEntries] = useState<Entry[]>(initial?.entries ?? []);
   const [edit, setEdit] = useState<Edit>();
   const [entryForm, setEntryForm] = useState(0);
-  const [status, setStatus] = useState('Siapkan saldo contoh.');
+  const [status, setStatus] = useState(initial
+    ? initial.client.device.read().state?.pending ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : 'Saldo contoh terverifikasi.'
+    : 'Siapkan saldo contoh.');
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(!!initial?.client.device.read().state?.pending);
   const [durable, setDurable] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
@@ -352,7 +359,7 @@ function App() {
       check(stamp.expectedVersion === confirmed.version, 'Perbarui sesi sebelum mengubah jurnal.');
       const intent = await make(stamp);
       afterPending.current = accepted && (() => accepted(intent));
-      const fault = (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__) && simulateTimeout.current ? 'after' : undefined;
+      const fault = (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || __GT2_DAILY_CONNECTED__) && simulateTimeout.current ? 'after' : undefined;
       simulateTimeout.current = false;
       await client.commit(intent, fault);
       afterPending.current?.();
@@ -369,7 +376,8 @@ function App() {
         await client.retry();
       } catch (error) {
         const current = client.device.read().state;
-        if (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || !durable || !current || current.pending) throw error;
+        if (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ ||
+            !(__GT2_DAILY_CONNECTED__ ? client.device.refresh : durable) || !current || current.pending) throw error;
         setPending(false);
         afterPending.current = undefined;
         await show(client, true);
@@ -378,7 +386,7 @@ function App() {
       setPending(false);
       const accepted = afterPending.current;
       afterPending.current = undefined;
-      if (!__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable) {
+      if (__GT2_DAILY_CONNECTED__ || !__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable) {
         // A different tab may have originated the shared pending batch.
         await show(client, true);
         return;
@@ -389,6 +397,17 @@ function App() {
     });
   }
 
+  async function refreshConnected() {
+    if (!client) return;
+    await client.device.refresh?.();
+    if (client.device.read().state?.pending) {
+      setPending(true);
+      setStatus('Simpan tertunda. Periksa ulang sebelum melanjutkan.');
+      return;
+    }
+    await show(client, true);
+  }
+
   const state = confirmed?.state;
   const report = state && projection(state);
   const totals: [string, string][] = report ? [
@@ -397,15 +416,17 @@ function App() {
   ] : [];
   const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable || needsRefresh}>{children}</fieldset>;
   return <main>
-    <h1>Jurnal latihan GT2</h1>
+    <h1>{__GT2_DAILY_CONNECTED__ ? 'Jurnal Connected Daily Alpha' : 'Jurnal latihan GT2'}</h1>
     <p>{__GT2_DAILY_HOSTED__
       ? 'Pratinjau privat untuk latihan. Gunakan angka dan nama fiktif. Sesi direset saat halaman dimuat ulang atau ditutup.'
-      : __GT2_DAILY_REST__
+      : __GT2_DAILY_CONNECTED__
+        ? 'Gunakan angka dan nama fiktif pada workbook dummy yang diaktifkan.'
+        : __GT2_DAILY_REST__
         ? 'Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal. Gunakan angka dan nama fiktif. Sesi berakhir saat halaman dimuat ulang.'
         : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p>
     <p role="status">{status}</p>
     {pending && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
-    {!state || !report || !client ? !pending && <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
+    {!state || !report || !client ? !__GT2_DAILY_CONNECTED__ && !pending && <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
       {control(<>
       {localOrigin && <p><label className="storage"><input type="checkbox" checked={durable} onChange={event => setDurable(event.target.checked)} />
         Simpan checkpoint latihan di browser ini</label></p>}
@@ -433,7 +454,10 @@ function App() {
           Perbarui sesi tersimpan
         </Button>}
         <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
-        {(__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__) && <details>
+        {__GT2_DAILY_CONNECTED__ ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
+          Perbarui checkpoint
+        </Button> : null}
+        {(__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || __GT2_DAILY_CONNECTED__) && <details>
           <summary>Latihan memulihkan simpan</summary>
           <p>Simulasi menghentikan konfirmasi pada perubahan berikutnya. Periksa ulang simpan untuk memverifikasi hasilnya.</p>
           <Button disabled={busy || pending} onClick={() => {
@@ -445,7 +469,7 @@ function App() {
           <dd>{money(row.amount)}</dd></div>)}</dl>
       </section>
       {control(<>
-        {(__GT2_DAILY_REST__ || !__GT2_DAILY_HOSTED__ && durable) && <section aria-labelledby="backups">
+        {(__GT2_DAILY_REST__ || __GT2_DAILY_CONNECTED__ || !__GT2_DAILY_HOSTED__ && durable) && <section aria-labelledby="backups">
           <h2 id="backups">Cadangan sintetis</h2>
           <div className="controls"><Button onClick={() => backup('arsip')}>Unduh arsip</Button>
             <Button onClick={() => backup('bukti')}>Unduh bukti terpisah</Button></div>
@@ -487,8 +511,14 @@ function App() {
         <Payday key={refreshEpoch} state={state} write={write} />
       </>)}
     </>}
-    <p className="limits">Anggaran, utang, penyesuaian saldo, dan transfer dengan nominal kirim dan terima berbeda belum tersedia. Seluruh perubahan disimulasikan dalam sesi ini.</p>
+    <p className="limits">Anggaran, utang, penyesuaian saldo, dan transfer dengan nominal kirim dan terima berbeda belum tersedia. {__GT2_DAILY_CONNECTED__ ? 'Perubahan dibatasi pada workbook dummy sesi ini.' : 'Seluruh perubahan disimulasikan dalam sesi ini.'}</p>
   </main>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+if (__GT2_DAILY_CONNECTED__) {
+  void import('../layout4-connected/app').then(({ connectedApp }) => {
+    createRoot(document.getElementById('root')!).render(connectedApp(App, history));
+  });
+} else {
+  createRoot(document.getElementById('root')!).render(<App />);
+}

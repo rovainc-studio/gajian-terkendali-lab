@@ -1,0 +1,11 @@
+.connected-session {
+  max-width: 70rem;
+  margin: 1rem auto;
+  padding: 0 1rem;
+}
+
+#root textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+}

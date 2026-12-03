@@ -5,7 +5,10 @@ import type { Batch } from './journal';
 import { LIMIT, bind, bytes, check, decode, digest, encodeEqual, guardFor, hash, hashEntry, keys } from './wire';
 import type { Binding } from './wire';
 
-const database = 'gt2-layout4-synthetic-checkpoints-v1';
+export const CHECKPOINT_DATABASE = {
+  synthetic: 'gt2-layout4-synthetic-checkpoints-v1',
+  connected: 'gt2-layout4-connected-dummy-v1',
+} as const;
 const store = 'checkpoints';
 const storageFailure = 'Checkpoint sintetis tidak dapat diverifikasi atau disimpan. Gunakan bukti independen untuk pemulihan.';
 const conflict = 'Checkpoint berubah pada tab lain. Muat ulang dari head terverifikasi.';
@@ -138,13 +141,13 @@ class IndexedDevice implements CheckpointDevice {
 }
 
 /** Requires explicit opt-in. An external witness is supplied separately to Layout4.pair(). */
-export async function openIndexedDevice(binding: Binding, enabled: boolean) {
+export async function openIndexedDevice(binding: Binding, enabled: boolean, namespace: keyof typeof CHECKPOINT_DATABASE = 'synthetic') {
   check(enabled === true, 'Penyimpanan browser sintetis memerlukan opt-in.');
   const identity = structuredClone(binding);
   bind(identity);
   check(typeof indexedDB !== 'undefined', storageFailure);
   const connection = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(database, 1);
+    const request = indexedDB.open(CHECKPOINT_DATABASE[namespace], 1);
     let blocked = false;
     request.onupgradeneeded = () => {
       if (blocked) request.transaction?.abort();
@@ -161,6 +164,11 @@ export async function openIndexedDevice(binding: Binding, enabled: boolean) {
     };
   });
   const device = new IndexedDevice(connection, identity);
-  await device.refresh();
-  return device;
+  try {
+    await device.refresh();
+    return device;
+  } catch (error) {
+    device.close();
+    throw error;
+  }
 }
