@@ -15,7 +15,12 @@ const click = (page, name) => page.getByRole('button', { name, exact: true }).cl
 const fill = (page, label, value) => page.getByLabel(label, { exact: true }).fill(value);
 const status = (page, predicate) => page.getByRole('status').filter({ hasText: predicate }).waitFor();
 const report = page => page.getByRole('region', { name: 'Laporan terverifikasi' });
-const version = (page, head) => report(page).getByText('Sampai 1 Desember 2026 · versi ' + head, { exact: true }).waitFor();
+const expectedCash = [980000, 981000, 980845, 980825, 980855, 980980, 980960, 980960, 981350, 981250, 981250, 981250, 981250];
+const rupiah = value => 'Rp' + value.toLocaleString('id-ID');
+async function version(page, head) {
+  await report(page).getByText('Sampai 1 Desember 2026 · versi ' + head, { exact: true }).waitFor();
+  await totals(page, rupiah(expectedCash[head]), rupiah(head < 3 ? 80000 : 80240));
+}
 const writes = () => requests.filter(entry => entry.channel === 'writes').length;
 const count = () => Object.fromEntries(['drive', 'reads', 'writes'].map(channel => [channel, requests.filter(entry => entry.channel === channel).length]));
 
@@ -82,7 +87,6 @@ try {
   await prepare(a, 'rehearsal-only-device-A-000000000');
   await click(a, 'Buat satu workbook dummy');
   await version(a, 0);
-  await totals(a, 'Rp980.000', 'Rp80.000');
   const target = await download(a, 'Unduh identitas workbook');
   await post(a, 'income', '1000');
   await version(a, 1);
@@ -90,7 +94,6 @@ try {
   await version(a, 2);
   await post(a, 'transfer', '250', '10', '240');
   await version(a, 3);
-  await totals(a, 'Rp980.825', 'Rp80.240');
 
   const original = a.locator('details').filter({ has: a.getByText('Pengeluaran · 2026-12-01 · Rp150', { exact: true }) });
   await original.locator('summary').click();
@@ -104,7 +107,6 @@ try {
   await revised.getByLabel('Alasan pembatalan').fill('Batalkan catatan latihan');
   await revised.getByRole('button', { name: 'Batalkan transaksi', exact: true }).click();
   await version(a, 5);
-  await totals(a, 'Rp980.980', 'Rp80.240');
 
   await a.getByText('Penyesuaian saldo', { exact: true }).click();
   const adjustment = a.locator('form').filter({ has: a.getByRole('button', { name: 'Catat penyesuaian', exact: true }) });
@@ -140,7 +142,6 @@ try {
   await click(a, 'Periksa ulang simpan');
   await version(a, 9);
   assert.equal(writes(), afterAcknowledgment);
-  await totals(a, 'Rp981.250', 'Rp80.240');
 
   await a.getByText(/Cicilan dummy · Sisa pokok/).click();
   await fill(a, 'Pokok (Rp)', '80');
@@ -149,7 +150,6 @@ try {
   await fill(a, 'Rujukan pembagian', 'Struk latihan');
   await click(a, 'Konfirmasi pokok dan biaya');
   await version(a, 10);
-  await totals(a, 'Rp981.250', 'Rp80.240');
   await fill(a, 'Hari gajian', '1');
   await fill(a, 'Perkiraan gaji (Rp)', '800');
   await click(a, 'Simpan jadwal gajian');
@@ -162,6 +162,7 @@ try {
   assert.equal(JSON.parse(archive).records.length, 12);
   assert.equal(writes(), 13);
   const writer = count();
+  assert.deepEqual(writer, { drive: 56, reads: 39, writes: 13 });
 
   const b = await newPage({ width: 390, height: 844 });
   const beforeKit = count();
@@ -182,11 +183,11 @@ try {
   assert(await b.getByRole('button', { name: 'Buat satu workbook dummy' }).isDisabled());
   await select(b, target, witness, 'Pasangkan dengan bukti');
   await version(b, 12);
-  await totals(b, 'Rp981.250', 'Rp80.240');
   assert.equal(await b.getByRole('button', { name: 'Simpan transaksi' }).count(), 0);
   assert.equal(await b.getByRole('button', { name: 'Simpan rencana anggaran' }).count(), 0);
   assert.equal(writes(), 13);
   const combined = count();
+  assert.deepEqual(combined, { drive: 62, reads: 41, writes: 13 });
   // Extra fault control after the planned sequence. Fail the integrity
   // check during an ordinary read, before any new pending state exists.
   await a.route('**/_layout4_connected/fixture', async route => {

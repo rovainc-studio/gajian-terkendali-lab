@@ -224,3 +224,9 @@ Jalur fixture lokal meminta konfirmasi sumber dan versi bukti sebelum pairing at
 Arah pilot terbatas memakai kit recovery milik pengguna tanpa jaminan anti-rollback absolut. Mode loopback `connected-pilot` memakai marker dummy terpisah, berhenti saat menemukan bukti tidak valid dan memverifikasi histori per segmen. Batas fixture 512 mutasi diuji melalui rotasi dan replay dengan rekonsiliasi Rp0. Profil proof aktual tetap di 64. Alur sintetis mencakup setup rekening dan saldo, transaksi dan biaya, penyesuaian, anggaran gajian, laporan periode, serta cicilan dasar dan pembagian tanpa debit kedua. [Panduan pilot, cakupan dan batas](docs/GT2_PILOT_LOCAL.md)
 
 Identitas workbook pilot dapat diunduh bersama arsip dan witness yang disimpan terpisah. Halaman awal pilot memeriksa kecocokan kit secara offline sebelum pairing. Prosedur untuk acceptance baru dan verifikasi bukti Access terpisah berada dalam [paket gate](docs/GT2_PILOT_ACCEPTANCE_PLAN.md).
+
+## GT2 · Kandidat actual-pilot terbatas dan acceptance
+
+Kandidat aktual terpisah memakai batas 12 mutasi, persetujuan satu run terikat SHA, pemeriksaan binding/pemilik/izin, dan perangkat B baca-saja. Rehearsal Chromium membuktikan head 12, kas Rp981.250, simpanan Rp80.240 dan selisih Rp0. Gabungan 62 Drive, 41 baca Sheets, 13 tulis termasuk seed. Pending yang direncanakan pulih dengan baca balik dan nol tulis tambahan. Latihan memakai fixture, jam pacing virtual, dan dua konteks browser. Google belum dipanggil.
+
+Paket acceptance menetapkan oracle setiap head, plafon runtime, dua perangkat fisik pada satu origin loopback privat, dan cara menangani ketidakpastian. Run Google baru memerlukan komentar pemilik yang cocok dengan SHA kandidat. Gate kapasitas 512 dan 10k di provider tetap terpisah. Verifikasi Access ditunda sampai preflight deployment yang relevan diotorisasi. [Kandidat](docs/GT2_ACTUAL_PILOT_CANDIDATE.md) · [Paket acceptance](docs/GT2_PILOT_ACCEPTANCE_PLAN.md)
