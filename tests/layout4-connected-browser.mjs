@@ -226,6 +226,42 @@ try {
   assert.equal(archive.records.length, 7);
   assert.deepEqual(JSON.parse(archive.proof), witness);
   if (pilot) {
+    const kitIdentity = await download(winner, 'Unduh identitas workbook');
+    assert.deepEqual(JSON.parse(kitIdentity), JSON.parse(target));
+    const kit = await secondary.newPage();
+    kit.on('pageerror', error => errors.push(error.message));
+    await kit.goto(origin);
+    await kit.getByText('Periksa kit recovery secara offline', { exact: true }).click();
+    const kitRequests = requests.length;
+    let kitEndpointCalls = 0;
+    await kit.route('**/_layout4_connected/**', route => {
+      kitEndpointCalls++;
+      return route.abort();
+    });
+    const attach = (label, contents) => kit.getByLabel(label, { exact: true }).setInputFiles({
+      name: 'fixture.json', mimeType: 'application/json', buffer: Buffer.from(contents),
+    });
+    await attach('Berkas identitas kit', kitIdentity);
+    await attach('Berkas arsip privat', JSON.stringify(archive));
+    await attach('Berkas bukti terpisah', JSON.stringify(witness));
+    await click(kit, 'Verifikasi kit lokal');
+    await status(kit, /Kit cocok sampai versi 7.*selisih Rp0/);
+    await attach('Berkas bukti terpisah', head6);
+    assert.equal(await kit.getByText(/Kit cocok sampai versi/).count(), 0);
+    await click(kit, 'Verifikasi kit lokal');
+    await status(kit, /Kit recovery ditolak/);
+    await attach('Berkas bukti terpisah', JSON.stringify(witness));
+    await attach('Berkas identitas kit', JSON.stringify({ ...JSON.parse(kitIdentity), fileId: 'another-fixture-workbook' }));
+    await click(kit, 'Verifikasi kit lokal');
+    await status(kit, /Kit recovery ditolak/);
+    await attach('Berkas identitas kit', kitIdentity);
+    await attach('Berkas arsip privat', JSON.stringify({ ...archive, records: archive.records.slice(1) }));
+    await click(kit, 'Verifikasi kit lokal');
+    await status(kit, /Kit recovery ditolak/);
+    assert.equal(requests.length, kitRequests);
+    assert.equal(kitEndpointCalls, 0);
+    await kit.close();
+
     const beforeHistory = count('reads');
     await post(winner, 'income', '1');
     await version(winner, 8);
