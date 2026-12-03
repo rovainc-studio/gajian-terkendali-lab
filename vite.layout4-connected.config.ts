@@ -78,6 +78,11 @@ export default defineConfig(({ mode, command, isPreview }) => {
               response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
               return;
             }
+            if (actualRun && action === 'halt') {
+              actualRun.halt();
+              response.writeHead(204).end();
+              return;
+            }
             if (actualRun && action === 'usage') {
               response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(actualRun.counts));
               return;

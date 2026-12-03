@@ -143,11 +143,14 @@ try {
   };
   await a.route(fixtureUrl, sharingChanged);
   await click(a, 'Periksa ulang simpan');
-  await a.waitForFunction(() => !Array.from(document.querySelectorAll('button'))
-    .find(button => button.textContent === 'Periksa ulang simpan')?.disabled);
+  await status(a, /Kepemilikan privat belum terverifikasi. Hentikan run/);
+  assert(await a.getByRole('button', { name: 'Periksa ulang simpan' }).isDisabled());
   assert(changedPermission, 'Retry checked current ownership before writing');
   assert.equal(count('writes'), beforeSend);
   await a.unroute(fixtureUrl, sharingChanged);
+  await prepare(a, true);
+  await select(a, target, head4, true);
+  await status(a, /Simpan tertunda/);
   await click(a, 'Periksa ulang simpan');
   await version(a, 5);
   assert.equal(count('writes'), beforeSend + 1);

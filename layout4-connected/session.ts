@@ -14,6 +14,10 @@ import type { Setup } from '../engineering/layout4/finance';
 declare const __GT2_CONNECTED_ACTUAL__: boolean;
 
 export type Target = Omit<Invitation, 'witness'>;
+export class ConnectedOwnershipError extends Error {
+  constructor() { super('Kepemilikan privat belum terverifikasi. Hentikan run. Batch pending tidak dikirim ulang.'); }
+}
+
 type Activation = { run: string; deadline: number; approvedOwner: string; clientId?: string };
 export type EntryMode = 'create' | 'pair' | 'reopen';
 const origin = 'http://localhost:5173';
@@ -24,7 +28,7 @@ const opening: Setup = { id: 'saldo-awal', actorId: 'aktor-sintetis', recordedAt
   balances: [{ accountId: 'ops', amount: '900000' }, { accountId: 'save', amount: '80000' }],
 } };
 
-function local(action: 'activate' | 'permit' | 'bind' | 'fixture' | 'usage', signal: AbortSignal, body: unknown = null) {
+function local(action: 'activate' | 'permit' | 'bind' | 'fixture' | 'usage' | 'halt', signal: AbortSignal, body: unknown = null) {
   check(location.origin === origin, 'Gunakan origin loopback Connected Daily.');
   return fetch('/_layout4_connected/' + action, {
     method: 'POST', mode: 'same-origin', credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
@@ -86,10 +90,18 @@ export async function connectDaily(config: Activation, mode: EntryMode, durable:
     : { token: 'connected-fixture-only', expiresAt: config.deadline };
   const http = makeHttp(config, token, signal);
   let owner: { fileId: string; bindingId: string } | undefined;
+  let halted = false;
   const send: Send = async call => {
+    if (halted) throw new ConnectedOwnershipError();
     if (call.channel === 'writes' && owner) {
       const pinned = owner;
-      await verifyPrivateOwner(http.send, pinned.fileId, id => 'dummy-owner-' + hash(id) === pinned.bindingId);
+      try {
+        await verifyPrivateOwner(http.send, pinned.fileId, id => 'dummy-owner-' + hash(id) === pinned.bindingId);
+      } catch {
+        halted = true;
+        if (__GT2_CONNECTED_ACTUAL__) await local('halt', signal).catch(() => undefined);
+        throw new ConnectedOwnershipError();
+      }
     }
     return http.send(call);
   };

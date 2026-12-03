@@ -193,7 +193,7 @@ function Payday({ state, write }: { state: State; write: (intent: (stamp: Stamp)
   </section>;
 }
 
-type ConnectedView = { client: Client; entries: Entry[] };
+type ConnectedView = { client: Client; entries: Entry[]; ownershipFailure: (error: unknown) => string | undefined };
 
 function App({ connected }: { connected?: ConnectedView } = {}) {
   const initial = __GT2_DAILY_CONNECTED__ ? connected : undefined;
@@ -223,6 +223,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     lock.current = true;
     setBusy(true);
     void action().catch(error => {
+      const ownershipFailure = __GT2_DAILY_CONNECTED__ ? initial?.ownershipFailure(error) : undefined;
+      if (ownershipFailure) {
+        setUnavailable(true);
+        setStatus(ownershipFailure);
+        return;
+      }
       let blocked = false;
       let changed = false;
       try {

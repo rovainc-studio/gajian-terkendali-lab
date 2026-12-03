@@ -26,6 +26,7 @@ export class DailyRun {
   readonly counts = { drive: 0, reads: 0, writes: 0 };
   private deadline?: number;
   private created = false;
+  private stopped = false;
   private target?: string;
   private attempts: number[] = [];
 
@@ -42,7 +43,10 @@ export class DailyRun {
     return { deadline: this.deadline, run: this.run };
   }
 
+  halt() { this.stopped = true; }
+
   private checkTime() {
+    if (this.stopped) throw new Error('Run Connected Daily dihentikan pada pemeriksaan kepemilikan.');
     if (this.deadline === undefined || this.clock() >= this.deadline) throw new Error('Run Connected Daily berakhir atau belum aktif.');
   }
 

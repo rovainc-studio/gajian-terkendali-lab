@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import type { CheckpointDevice, Layout4, WorkbookTransport } from '../engineering/layout4/client';
 import { check, encodeEqual } from '../engineering/layout4/wire';
 import { Button } from '../src/m2/ui';
-import { connectDaily, prepareConnection, readTarget, readWitness } from './session';
+import { ConnectedOwnershipError, connectDaily, prepareConnection, readTarget, readWitness } from './session';
 import type { EntryMode } from './session';
 import './style.css';
 
@@ -12,7 +12,7 @@ type Active = Awaited<ReturnType<typeof connectDaily>>;
 type Gate = { resolve: () => void; reject: (error: Error) => void };
 
 export function connectedApp<Entry>(
-  Daily: ComponentType<{ connected?: { client: Active['client']; entries: Entry[] } }>,
+  Daily: ComponentType<{ connected?: { client: Active['client']; entries: Entry[]; ownershipFailure: (error: unknown) => string | undefined } }>,
   history: (client: Layout4<WorkbookTransport, CheckpointDevice>) => Promise<Entry[]>,
 ) {
   function Connected() {
@@ -121,7 +121,8 @@ export function connectedApp<Entry>(
         {held && <p role="status">Batch pending siap. Kirim sekali atau tutup untuk menguji pemulihan.</p>}
         {usage && <output>{usage}</output>}
       </section>
-      <Daily connected={{ client: active.session.client, entries: active.entries }} />
+      <Daily connected={{ client: active.session.client, entries: active.entries,
+        ownershipFailure: error => error instanceof ConnectedOwnershipError ? error.message : undefined }} />
     </>;
 
     return <main>
