@@ -13,6 +13,7 @@ type Client = Layout4<RestProofWorkbook>;
 type Ticket = Invitation & { deadline: number; approval: string };
 const approval = import.meta.env.GT2_APPROVAL;
 const clientId = import.meta.env.GT2_OAUTH_CLIENT_ID;
+const approvedOwner = import.meta.env.GT2_APPROVED_OWNER;
 const proofOrigin = 'http://localhost:5173';
 const consent = document.querySelector<HTMLInputElement>('#confirmed')!;
 const exchange = document.querySelector<HTMLTextAreaElement>('#exchange')!;
@@ -44,12 +45,6 @@ function launch(action: () => Promise<void>) {
   void action().catch(error => record(error instanceof Error ? error.message : 'Proof dihentikan.'));
 }
 
-function pinProfile() {
-  const key = 'gt2-proof-once:' + approval;
-  check(!localStorage.getItem(key), 'Profil ini sudah memulai proof yang sama. Hentikan, jangan reset penanda.');
-  localStorage.setItem(key, 'started');
-}
-
 function rendezvous() {
   if (!waitForRace) return Promise.resolve();
   waitForRace = false;
@@ -73,21 +68,24 @@ function readExchange(): Ticket {
 async function start(choice: 'A' | 'B') {
   check(location.origin === proofOrigin && consent.checked && identityReady && !joined, 'Origin atau konfirmasi scope proof belum sesuai.');
   const source = choice === 'B' ? readExchange() : undefined;
-  const deadline = source?.deadline ?? Date.now() + CAP.minutes * 60_000;
-  check(Number.isSafeInteger(deadline) && deadline > Date.now() && deadline <= Date.now() + CAP.minutes * 60_000 &&
-    (!source || source.approval === approval && source.witness?.head?.version === 0), 'Undangan awal atau jendela run tidak cocok.');
-  // The lock and marker contain only the approval reference. They intentionally survive reload to prevent duplicate provisioning.
+  const started = Date.now();
+  check(!source || source.approval === approval && source.witness?.head?.version === 0 && Number.isSafeInteger(source.deadline) &&
+    source.deadline > started && source.deadline <= started + CAP.minutes * 60_000, 'Undangan awal atau jendela run tidak cocok.');
   joined = true;
   controls.create.disabled = controls.join.disabled = true;
   role = choice;
   const session = await authorize(clientId, abort.signal);
-  await navigator.locks.request('gt2-sheets-proof:' + approval, async () => pinProfile());
+  const claim = await fetch('/_layout4_sheets_proof/claim', { method: 'POST', cache: 'no-store', credentials: 'omit',
+    signal: abort.signal, headers: { 'x-gt2-proof-role': choice, 'x-gt2-proof-start': String(started) } });
+  check(claim.ok, 'Peran sudah diklaim atau jendela uji habis. Jangan mulai ulang.');
+  const { deadline } = await claim.json() as { deadline: number };
+  check(Number.isSafeInteger(deadline) && deadline > Date.now() && (!source || source.deadline === deadline), 'Jendela uji tidak cocok.');
   http = new ProofHttp(session, deadline, abort.signal, (...args) => fetch(...args));
   if (source) {
     ticket = source;
-    workbook = await RestProofWorkbook.join(source, http.send, rendezvous);
+    workbook = await RestProofWorkbook.join(source, http.send, approvedOwner, rendezvous);
   } else {
-    const initial = await RestProofWorkbook.create(crypto.randomUUID(), opening, http.send, rendezvous);
+    const initial = await RestProofWorkbook.create(crypto.randomUUID(), opening, http.send, approvedOwner, rendezvous);
     workbook = initial.workbook;
     ticket = { ...initial.invitation, deadline, approval };
   }
@@ -106,7 +104,8 @@ function draft(id: string, amount: string) {
 
 async function arm() {
   controls.arm.disabled = true;
-  check(client && http && client.witness().head.version === 0, 'Kandidat balapan wajib dari head 0.');
+  check(client && workbook && http && client.witness().head.version === 0, 'Kandidat balapan wajib dari head 0.');
+  await workbook.recheckOwner();
   waitForRace = true;
   const id = 'dummy-race-' + role.toLowerCase();
   try {
@@ -126,6 +125,7 @@ async function complete() {
   controls.complete.disabled = true;
   check(client && workbook && http && ticket, 'Belum ada sesi dummy pemenang.');
   const winnerExpense = role === 'A' ? 1100 : 1300;
+  await workbook.recheckOwner();
   const requests = http.counts;
   const rejected = await workbook.proveAtomicRejection();
   record('Batch guard ganda ditolak dengan HTTP ' + rejected + ' dan sel sentinel tetap kosong.');

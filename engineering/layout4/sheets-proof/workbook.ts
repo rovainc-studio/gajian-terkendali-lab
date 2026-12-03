@@ -8,7 +8,7 @@ import type { StoredCell } from '../sheets-grid';
 import { LIMIT, bytes, check, decode, encode, encodeEqual } from '../wire';
 import type { Binding, Proof } from '../wire';
 import { CAP, TITLE, batchCall, decodeGrid, fileCreate, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
-  updateCells, verifyGuards } from './protocol';
+  updateCells, verifiedOwner, verifyGuards } from './protocol';
 import type { Call, Send } from './protocol';
 import { ProofHttpError } from './http';
 
@@ -43,14 +43,15 @@ export class RestProofWorkbook implements WorkbookTransport {
   private last?: { plan: string; cells: Cells; view: View };
   private staged?: { raw: string; call: Call; count: number; checked: Cells };
 
-  private constructor(readonly binding: Binding, private readonly identity: Identity, private readonly send: Send,
+  private constructor(readonly binding: Binding, private readonly identity: Identity, private readonly send: Send, private readonly approvedOwner: string,
     private readonly beforeWrite?: () => Promise<void>) {}
 
-  static async create(run: string, setup: Setup, send: Send, beforeWrite?: () => Promise<void>) {
+  static async create(run: string, setup: Setup, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>) {
+    await verifiedOwner(send, approvedOwner);
     const created = await send(fileCreate(run)) as { id?: unknown };
     const fileId = created?.id;
     check(typeof fileId === 'string', 'Pembuatan dummy belum pasti. Jangan membuat ulang.');
-    const binding = await ownerBinding(send, fileId, run);
+    const binding = await ownerBinding(send, fileId, run, approvedOwner);
     const sheetId = seedSheet(fileId, await send(topology(fileId)));
     const initial = bootstrap(binding, setup);
     const cells = stageDenseWrites([...initial.cells, ['access', initial.access], ['proof', encode(initial.proof)],
@@ -59,22 +60,22 @@ export class RestProofWorkbook implements WorkbookTransport {
       fields: 'title,gridProperties.rowCount,gridProperties.columnCount' } }, ...updateCells(sheetId, cells), metadataGuard(0)];
     await sendBatch(send, batchCall(fileId, requests), fileId, requests.length);
     const identity = { fileId, run, sheetId };
-    return { workbook: new RestProofWorkbook(binding, identity, send, beforeWrite),
+    return { workbook: new RestProofWorkbook(binding, identity, send, approvedOwner, beforeWrite),
       invitation: { ...identity, witness: initial.proof } satisfies Invitation };
   }
 
-  static async join(invitation: Invitation, send: Send, beforeWrite?: () => Promise<void>) {
+  static async join(invitation: Invitation, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>) {
     const { fileId, run, sheetId, witness } = structuredClone(invitation);
     check(Number.isSafeInteger(sheetId) && sheetId >= 0, 'ID sheet dummy tidak sah.');
-    const binding = await ownerBinding(send, fileId, run);
+    const binding = await ownerBinding(send, fileId, run, approvedOwner);
     verifyTrusted(binding, witness);
     check(witness.head.version <= CAP.versions, 'Head berada di luar batas proof.');
-    return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, beforeWrite);
+    return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, approvedOwner, beforeWrite);
   }
 
   async recheckOwner() {
     const { fileId, run } = this.identity;
-    check(encodeEqual(await ownerBinding(this.send, fileId, run), this.binding), 'Pemilik workbook berbeda.');
+    check(encodeEqual(await ownerBinding(this.send, fileId, run, this.approvedOwner), this.binding), 'Pemilik workbook berbeda.');
   }
 
   private async cells(addresses: readonly string[]) {
@@ -148,7 +149,8 @@ export class RestProofWorkbook implements WorkbookTransport {
     try { await sendBatch(this.send, batchCall(this.identity.fileId, requests), this.identity.fileId, requests.length); }
     catch (error) { rejection = error; }
     const after = await this.cells(['proof', 'access', 'probe']);
-    check(encodeEqual(this.head(after.cells, after.metadata), head) &&
+    const access = (snapshot: Cells) => readDenseCell('access', offset => at(snapshot, offset));
+    check(encodeEqual(this.head(after.cells, after.metadata), head) && access(initial.cells) === access(after.cells) &&
       readDenseCell('probe', offset => at(after.cells, offset)) === null, 'Batch cacat mengubah jurnal atau sel fixture. Hentikan proof.');
     check(rejection instanceof ProofHttpError && [400, 409].includes(rejection.status),
       'Penolakan atomik belum terbukti dari respons provider.');

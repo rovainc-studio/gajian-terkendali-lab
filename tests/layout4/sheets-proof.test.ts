@@ -4,10 +4,10 @@ import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbo
 import { ProofHttp } from '../../engineering/layout4/sheets-proof/http';
 import { CAP, appProperties, batchCall, fileCreate, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
 import { clock, expense, opening } from './fixtures';
-import { FILE, RUN, SheetsProvider } from './sheets-proof-provider';
+import { FILE, OWNER, RUN, SheetsProvider } from './sheets-proof-provider';
 
 async function paired(provider: SheetsProvider, beforeWrite?: () => Promise<void>) {
-  const initial = await RestProofWorkbook.create(RUN, opening, provider.send, beforeWrite);
+  const initial = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, beforeWrite);
   const client = new Layout4(initial.workbook, new MemoryDevice(), clock);
   await client.pair(initial.invitation.witness);
   return { ...initial, client };
@@ -28,12 +28,19 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     expect(writes(provider)).toHaveLength(2);
   });
 
+  it('checks the approved account before any workbook is created', async () => {
+    const provider = new SheetsProvider();
+    provider.email = 'other@example.invalid';
+    await expect(RestProofWorkbook.create(RUN, opening, provider.send, OWNER)).rejects.toThrow(/akun uji/);
+    expect(provider.calls.map(call => new URL(call.url).pathname)).toEqual(['/drive/v3/about']);
+  });
+
   it('rejects a non-owner profile, visible sharing, incomplete permission pages, and forged application provenance', async () => {
     const provider = new SheetsProvider();
     await paired(provider);
     const ownerPermission = provider.permissions;
     provider.principal = 'other-user';
-    await expect(ownerBinding(provider.send, FILE, RUN)).rejects.toThrow(/satu pemilik/);
+    await expect(ownerBinding(provider.send, FILE, RUN, OWNER)).rejects.toThrow(/satu pemilik/);
     provider.principal = 'fictional-owner-permission';
     for (const invalid of [
       { nextPageToken: 'unseen', ...ownerPermission as object },
@@ -41,14 +48,14 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
       { permissions: [{ id: provider.principal, type: 'user', role: 'owner' }, { type: 'anyone', role: 'reader' }] },
     ]) {
       provider.permissions = invalid;
-      await expect(ownerBinding(provider.send, FILE, RUN)).rejects.toThrow(/satu pemilik/);
+      await expect(ownerBinding(provider.send, FILE, RUN, OWNER)).rejects.toThrow(/satu pemilik/);
     }
     provider.permissions = ownerPermission;
     provider.identity.isAppAuthorized = false;
-    await expect(ownerBinding(provider.send, FILE, RUN)).rejects.toThrow(/diotorisasi/);
+    await expect(ownerBinding(provider.send, FILE, RUN, OWNER)).rejects.toThrow(/diotorisasi/);
     provider.identity.isAppAuthorized = true;
     provider.identity.appProperties = { ...appProperties(RUN), gt2Harness: 'forged' };
-    await expect(ownerBinding(provider.send, FILE, RUN)).rejects.toThrow(/diotorisasi/);
+    await expect(ownerBinding(provider.send, FILE, RUN, OWNER)).rejects.toThrow(/diotorisasi/);
     expect(writes(provider)).toHaveLength(1);
   });
 
@@ -80,7 +87,7 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
       return gate;
     };
     const { client: a, invitation } = await paired(provider, wait);
-    const wb = await RestProofWorkbook.join(invitation, provider.send, wait);
+    const wb = await RestProofWorkbook.join(invitation, provider.send, OWNER, wait);
     const b = new Layout4(wb, new MemoryDevice(), clock);
     await b.pair(invitation.witness);
     const outcomes = Promise.allSettled([a.commit(draft(a, 'candidate-a', '1100')), b.commit(draft(b, 'candidate-b', '1300'))]);

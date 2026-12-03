@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import { hash } from '../../engineering/layout4/wire';
 import { DENSE_COLUMNS, DENSE_ROWS, denseOffsets } from '../../engineering/layout4/sheets-grid';
 import { ProofHttpError } from '../../engineering/layout4/sheets-proof/http';
 import { appProperties, gridFields, MIME, TITLE, topologyFields } from '../../engineering/layout4/sheets-proof/protocol';
@@ -7,6 +8,8 @@ import type { Call } from '../../engineering/layout4/sheets-proof/protocol';
 export const FILE = 'dummy-google-file-123';
 export const RUN = '12345678-abcd-4abc-8abc-123456789012';
 const owner = 'fictional-owner-permission';
+const email = 'dummy-owner@example.invalid';
+export const OWNER = hash(email);
 type Guard = { metadataId: number; metadataKey: string; visibility: string; location: object };
 type Range = { sheetId: number; startRowIndex: number; endRowIndex: number; startColumnIndex: number; endColumnIndex: number };
 type Cell = { userEnteredValue?: { stringValue?: string; formulaValue?: string; numberValue?: number } };
@@ -20,6 +23,7 @@ export class SheetsProvider {
     capabilities: { canEdit: true }, appProperties: appProperties(RUN) };
   permissions: unknown = { permissions: [{ id: owner, type: 'user', role: 'owner' }] };
   principal = owner;
+  email = email;
   cells = new Map<number, Cell>();
   guards = new Map<number, Guard>();
   changeRead?: (result: { sheets: { data: unknown[] }[] }) => void;
@@ -45,8 +49,8 @@ export class SheetsProvider {
       return { id: FILE };
     }
     if (pathname === '/drive/v3/about') {
-      expect(searchParams.get('fields')).toBe('user(permissionId)');
-      return { user: { permissionId: this.principal } };
+      expect(searchParams.get('fields')).toBe('user(permissionId,emailAddress)');
+      return { user: { permissionId: this.principal, emailAddress: this.email } };
     }
     expect(this.created).toBe(true);
     if (pathname === '/drive/v3/files/' + FILE) {

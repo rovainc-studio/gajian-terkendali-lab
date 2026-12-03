@@ -38,12 +38,19 @@ export function checkedFileId(value: unknown): string {
   return value;
 }
 
-export async function ownerBinding(send: Send, fileId: string, run: string) {
+export async function verifiedOwner(send: Send, approvedOwner: string) {
+  const own = await send({ channel: 'drive', url: drive + 'about?fields=user(permissionId,emailAddress)' }) as
+    { user?: { permissionId?: unknown; emailAddress?: unknown } };
+  const ownerId = own?.user?.permissionId, email = own?.user?.emailAddress;
+  check(typeof ownerId === 'string' && ownerId.length > 0 && ownerId.length <= 256 &&
+    typeof email === 'string' && hash(email.trim().toLowerCase()) === approvedOwner, 'Akun Google berbeda dari akun uji yang disetujui.');
+  return ownerId;
+}
+
+export async function ownerBinding(send: Send, fileId: string, run: string, approvedOwner: string) {
   check(validRun(run), 'ID run dummy tidak sah.');
   const path = drive + 'files/' + checkedFileId(fileId);
-  const own = await send({ channel: 'drive', url: drive + 'about?fields=user(permissionId)' }) as { user?: { permissionId?: unknown } };
-  const ownerId = own?.user?.permissionId;
-  check(typeof ownerId === 'string' && ownerId.length > 0 && ownerId.length <= 256, 'Identitas pemilik Drive tidak tersedia.');
+  const ownerId = await verifiedOwner(send, approvedOwner);
   const file = await send({ channel: 'drive', url: path + '?fields=' + encodeURIComponent(fileFields) }) as
     { appProperties?: Record<string, string>; isAppAuthorized?: boolean };
   const properties = appProperties(run);
