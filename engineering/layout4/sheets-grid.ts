@@ -1,7 +1,7 @@
 import { LIMIT, bytes, check, hash, validId } from './wire';
 
 export type StoredCell = readonly [key: string, value: string | null];
-type PhysicalCell = readonly [offset: number, value: string | null];
+export type PhysicalCell = readonly [offset: number, value: string | null];
 
 export interface WorkbookGrid {
   get(key: string): string | null;
@@ -43,8 +43,11 @@ const JOURNAL_START = INDEX_START + 4096 + 8192;
 const GUARD_START = JOURNAL_START + LIMIT.versions - 1;
 const ROTATION_START = GUARD_START + LIMIT.versions;
 const TIMELINE_START = ROTATION_START + LIMIT.versions;
-const COLUMNS = 8;
-const ROWS = Math.ceil((TIMELINE_START + BUCKETS) / COLUMNS);
+export const DENSE_COLUMNS = 8;
+const COLUMNS = DENSE_COLUMNS;
+export const DENSE_ROWS = Math.ceil((TIMELINE_START + BUCKETS) / COLUMNS);
+
+const ROWS = DENSE_ROWS;
 
 function number(part: string, min: number, limit: number) {
   const value = Number(part);
@@ -56,6 +59,8 @@ function location(key: string): [offset: number, width: number] {
   if (key === 'access') return [0, 1];
   if (key === 'proof') return [1, 1];
   if (key === 'checkpoint') return [2, 4];
+  if (key === 'setup') return [6, 1];
+  if (key === 'probe') return [7, 1];
   const [kind, part] = key.split('/');
   if (kind === 't') {
     const [, series, node, extra] = key.split('/');
@@ -113,62 +118,66 @@ function runs(offsets: Iterable<number>) {
   return groups;
 }
 
+export function readDenseCell(key: string, get: (offset: number) => string | null) {
+  const [offset, width] = location(key);
+  if (key.startsWith('t/')) return bucket(get(offset), offset).find(([name]) => name === key)?.[1] ?? null;
+  if (width === 1) return get(offset);
+  const parts = Array.from({ length: width }, (_, index) => get(offset + index));
+  if (parts.every(part => part === null)) return null;
+  const firstBlank = parts.indexOf(null);
+  check(firstBlank < 0 || (firstBlank > 0 && parts.slice(firstBlank).every(part => part === null)), 'Pecahan checkpoint fisik tidak lengkap.');
+  return parts.join('');
+}
+
+export function stageDenseWrites(writes: readonly StoredCell[], get: (offset: number) => string | null): PhysicalCell[] {
+  const pending = new Map<number, string | null>();
+  const buckets = new Map<number, Map<string, string>>();
+  for (const [key, value] of writes) {
+    const [offset, width] = location(key);
+    if (key.startsWith('t/')) {
+      const rows = buckets.get(offset) ?? new Map(bucket(get(offset), offset));
+      if (value === null) rows.delete(key);
+      else rows.set(key, value);
+      buckets.set(offset, rows);
+    } else {
+      const parts = value === null ? [] : cellChunks(value, width);
+      for (let i = 0; i < width; i++) pending.set(offset + i, parts[i] ?? null);
+    }
+  }
+  for (const [offset, rows] of buckets) {
+    check(rows.size <= BUCKET_ENTRIES, 'Bucket fisik penuh. Penulisan dihentikan.');
+    const packed = rows.size ? JSON.stringify([...rows].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : null;
+    check(packed === null || packed.length <= CELL_CHARACTERS, 'Isi bucket fisik melampaui batas karakter.');
+    pending.set(offset, packed);
+  }
+  return [...pending].sort(([a], [b]) => a - b);
+}
+
+export function denseOffsets(keys: readonly string[]) {
+  const offsets = new Set<number>();
+  for (const key of keys) {
+    const [start, width] = location(key);
+    for (let i = 0; i < width; i++) offsets.add(start + i);
+  }
+  return [...offsets].sort((a, b) => a - b);
+}
+
 /** One preallocated dense synthetic sheet. Open-address tables or remote lookups are unnecessary. */
 export class DenseSheetsGrid implements WorkbookGrid {
   private readonly grid: (string | null)[] = Array<string | null>(ROWS * COLUMNS).fill(null);
 
   get(key: string) {
-    return this.readCell(key, offset => this.grid[offset]);
-  }
-
-  private readCell(key: string, get: (offset: number) => string | null) {
-    const [offset, width] = location(key);
-    if (key.startsWith('t/')) return bucket(get(offset), offset).find(([name]) => name === key)?.[1] ?? null;
-    if (width === 1) return get(offset);
-    const parts = Array.from({ length: width }, (_, index) => get(offset + index));
-    if (parts.every(part => part === null)) return null;
-    const firstBlank = parts.indexOf(null);
-    check(firstBlank < 0 || (firstBlank > 0 && parts.slice(firstBlank).every(part => part === null)), 'Pecahan checkpoint fisik tidak lengkap.');
-    return parts.join('');
+    return readDenseCell(key, offset => this.grid[offset]);
   }
 
   prepare(writes: readonly StoredCell[]) {
-    const pending = new Map<number, string | null>();
-    const buckets = new Map<number, Map<string, string>>();
-    for (const [key, value] of writes) {
-      const [offset, width] = location(key);
-      if (key.startsWith('t/')) {
-        const rows = buckets.get(offset) ?? new Map(bucket(this.grid[offset], offset));
-        if (value === null) rows.delete(key);
-        else rows.set(key, value);
-        buckets.set(offset, rows);
-      } else {
-        const parts = value === null ? [] : cellChunks(value, width);
-        for (let i = 0; i < width; i++) pending.set(offset + i, parts[i] ?? null);
-      }
-    }
-    for (const [offset, rows] of buckets) {
-      check(rows.size <= BUCKET_ENTRIES, 'Bucket fisik penuh. Penulisan dihentikan.');
-      const packed = rows.size ? JSON.stringify([...rows].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : null;
-      check(packed === null || packed.length <= CELL_CHARACTERS, 'Isi bucket fisik melampaui batas karakter.');
-      pending.set(offset, packed);
-    }
-    const physical = [...pending].sort(([a], [b]) => a - b);
+    const physical = stageDenseWrites(writes, offset => this.grid[offset]);
     return { physical, publish: () => { for (const [offset, value] of physical) this.grid[offset] = value; } };
-  }
-
-  private offsets(keys: readonly string[]) {
-    const offsets = new Set<number>();
-    for (const key of keys) {
-      const [start, width] = location(key);
-      for (let i = 0; i < width; i++) offsets.add(start + i);
-    }
-    return [...offsets].sort((a, b) => a - b);
   }
 
   meterRead(keys: readonly string[], staged?: readonly PhysicalCell[]) {
     const postimage = new Map(staged);
-    const offsets = this.offsets(keys);
+    const offsets = denseOffsets(keys);
     const groups = runs(offsets);
     const valueRanges = groups.map(group => ({
       range: 'Dummy!' + a1(group[0]) + ':' + a1(group.at(-1)!),
@@ -181,7 +190,7 @@ export class DenseSheetsGrid implements WorkbookGrid {
     groups.forEach((group, index) => group.forEach((offset, cell) =>
       received.set(offset, unpacked.valueRanges[index].values[0][cell])));
     return { requestBytes: bytes(JSON.stringify({ ranges: valueRanges.map(row => row.range), valueRenderOption: 'UNFORMATTED_VALUE' })),
-      response, addressed: offsets.length, get: (key: string) => this.readCell(key, offset => {
+      response, addressed: offsets.length, get: (key: string) => readDenseCell(key, offset => {
         const value = received.get(offset);
         check(value !== undefined, 'Pembacaan fisik tidak mencakup alamat yang diperlukan.');
         return value;

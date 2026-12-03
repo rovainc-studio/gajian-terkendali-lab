@@ -190,3 +190,7 @@ PR #54 digabung pada `a53f951`. Grid emulator beralokasi tetap dan penyimpanan c
 ## GT2 Layout 4 · Hosted Daily Preview
 
 PR #56 menyediakan build statis sintetis untuk pemeriksaan HP. Kandidat memakai memori halaman, CSP ketat, formulir latihan dan laporan yang berasal dari engine Layout 4. Jalur rilis tersendiri memakai alias preview harian dan mempertahankan preview sebelumnya. Status upload dan bukti provider dicatat pada Issue #41. [Checklist HP dan jalur rilis](docs/GT2_LAYOUT4_HOSTED_DAILY.md) · [Rencana proof Google Sheets dummy](docs/GT2_LAYOUT4_SHEETS_PROOF_PLAN.md)
+
+## GT2 Layout 4 · Persiapan proof Google Sheets dummy
+
+Pemilik melaporkan QC Hosted Daily 5/5 untuk keterbacaan, entry, koreksi/batal, terang/gelap dan layout iPhone. Kandidat yang diperiksa berasal dari merge PR #60 `2964cfb`. Proof lokal menggunakan OAuth M1 `drive.file`, pemeriksaan pemilik/app, pemetaan fisik dan engine Layout 4 yang tersedia. Mock mencakup balapan satu head, pending, respons hilang, 401/403/429, tamper, arsip dan rekonsiliasi Rp0. Keunikan guard, atomisitas dan bentuk respons Google aktual masih menunggu uji provider yang dibatasi satu file fiktif baru. Persetujuan aktual tetap berasal dari satu komentar pemilik. Rollback persiapan dengan menghentikan loopback atau revert PR menggunakan jalur skip deploy. [QC pemilik dan otorisasi persiapan](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7364958711) · [Runbook proof dan batas](docs/GT2_LAYOUT4_SHEETS_DUMMY_RUNBOOK.md)

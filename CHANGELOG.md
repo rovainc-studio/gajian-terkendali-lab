@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 · Proof Google Sheets dummy Layout 4
+
+Paket localhost menguji transport Sheets dengan fixture provider untuk balapan dua penulis, pending, ownership, batas panggilan dan replay arsip. Runbook menyiapkan uji aktual dalam satu workbook fiktif setelah persetujuan eksplisit. [Runbook dan batas](docs/GT2_LAYOUT4_SHEETS_DUMMY_RUNBOOK.md)
+
 ## GT2 · Layout 4 sintetis
 
 Mock Node menambahkan jurnal bersegmen, checkpoint dan indeks terautentikasi, retry persis serta pemulihan dari arsip dan bukti terpisah. Klien menahan pembacaan saat simpan di tab lain belum terkonfirmasi, dan batch memvalidasi rantai jurnal sebelum publikasi. Benchmark mencatat 10.000 mutasi berurutan dan pemulihan dengan rekonsiliasi Rp0. [Desain dan bukti](docs/GT2_LAYOUT4_REVIEW.md)

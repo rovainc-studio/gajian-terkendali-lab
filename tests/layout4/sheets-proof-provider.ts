@@ -1,0 +1,138 @@
+import { expect } from 'vitest';
+import { DENSE_COLUMNS, DENSE_ROWS, denseOffsets } from '../../engineering/layout4/sheets-grid';
+import { ProofHttpError } from '../../engineering/layout4/sheets-proof/http';
+import { appProperties, gridFields, MIME, TITLE, topologyFields } from '../../engineering/layout4/sheets-proof/protocol';
+import type { Call } from '../../engineering/layout4/sheets-proof/protocol';
+
+export const FILE = 'dummy-google-file-123';
+export const RUN = '12345678-abcd-4abc-8abc-123456789012';
+const owner = 'fictional-owner-permission';
+type Guard = { metadataId: number; metadataKey: string; visibility: string; location: object };
+type Range = { sheetId: number; startRowIndex: number; endRowIndex: number; startColumnIndex: number; endColumnIndex: number };
+type Cell = { userEnteredValue?: { stringValue?: string; formulaValue?: string; numberValue?: number } };
+type Request = { updateSheetProperties?: { properties: object; fields: string };
+  updateCells?: { start: { sheetId: number; rowIndex: number; columnIndex: number }; rows: { values: Cell[] }[]; fields: string };
+  createDeveloperMetadata?: { developerMetadata: Guard } };
+
+export class SheetsProvider {
+  readonly calls: Call[] = [];
+  readonly identity = { id: FILE, mimeType: MIME, ownedByMe: true, trashed: false, isAppAuthorized: true,
+    capabilities: { canEdit: true }, appProperties: appProperties(RUN) };
+  permissions: unknown = { permissions: [{ id: owner, type: 'user', role: 'owner' }] };
+  principal = owner;
+  cells = new Map<number, Cell>();
+  guards = new Map<number, Guard>();
+  changeRead?: (result: { sheets: { data: unknown[] }[] }) => void;
+  failAck = false;
+  refuseBeforeApply = false;
+  violateAtomicity = false;
+  private created = false;
+  private seeded = false;
+
+  tamper(address: string, value: Cell) {
+    this.cells.set(denseOffsets([address])[0], value);
+  }
+
+  readonly send = async (call: Call): Promise<unknown> => {
+    this.calls.push(call);
+    const { pathname, searchParams } = new URL(call.url);
+    const body = call.body === undefined ? undefined : JSON.parse(call.body);
+    if (pathname === '/drive/v3/files') {
+      expect(this.created).toBe(false);
+      expect(searchParams.get('fields')).toBe('id');
+      expect(body).toEqual({ name: TITLE, mimeType: MIME, appProperties: appProperties(RUN) });
+      this.created = true;
+      return { id: FILE };
+    }
+    if (pathname === '/drive/v3/about') {
+      expect(searchParams.get('fields')).toBe('user(permissionId)');
+      return { user: { permissionId: this.principal } };
+    }
+    expect(this.created).toBe(true);
+    if (pathname === '/drive/v3/files/' + FILE) {
+      expect(searchParams.get('fields')).toBe('id,mimeType,ownedByMe,trashed,driveId,isAppAuthorized,appProperties,capabilities(canEdit)');
+      return structuredClone(this.identity);
+    }
+    if (pathname === '/drive/v3/files/' + FILE + '/permissions') {
+      expect(searchParams.get('includePermissionsForView')).toBe('published');
+      expect(searchParams.get('fields')).toBe('nextPageToken,permissions(id,type,role,view,deleted)');
+      return structuredClone(this.permissions);
+    }
+    const prefix = '/v4/spreadsheets/' + FILE;
+    if (pathname === prefix) {
+      expect(searchParams.get('fields')).toBe(topologyFields);
+      return { spreadsheetId: FILE, sheets: [{ properties: { sheetId: 0, sheetType: 'GRID' } }] };
+    }
+    if (pathname === prefix + ':getByDataFilter') {
+      expect(searchParams.get('fields')).toBe(gridFields);
+      expect(this.seeded).toBe(true);
+      const data = (body.dataFilters as { gridRange: Range }[]).map(({ gridRange: range }) => {
+        const { startRowIndex: row, endRowIndex, startColumnIndex: col, endColumnIndex: end, sheetId } = range;
+        expect(sheetId).toBe(0);
+        expect(endRowIndex).toBe(row + 1);
+        expect(row).toBeGreaterThanOrEqual(0);
+        expect(row).toBeLessThan(DENSE_ROWS);
+        expect(col).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(col);
+        expect(end).toBeLessThanOrEqual(DENSE_COLUMNS);
+        const values = Array.from({ length: end - col }, (_, i) => this.cells.get(row * DENSE_COLUMNS + col + i) ?? {});
+        while (values.length && !values.at(-1)?.userEnteredValue) values.pop();
+        return { ...(row ? { startRow: row } : {}), ...(col ? { startColumn: col } : {}),
+          ...(values.length ? { rowData: [{ values }] } : {}) };
+      }).reverse();
+      const result = { spreadsheetId: FILE, developerMetadata: [...this.guards.values()], sheets: [{
+        properties: { sheetId: 0, title: TITLE, sheetType: 'GRID', gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } }, data,
+      }] };
+      this.changeRead?.(result);
+      return structuredClone(result);
+    }
+    expect(pathname).toBe(prefix + ':batchUpdate');
+    if (this.refuseBeforeApply) {
+      this.refuseBeforeApply = false;
+      throw new Error('Mock: batch not applied and response lost.');
+    }
+    const cells = new Map(this.cells), guards = new Map(this.guards);
+    const requests = body.requests as Request[];
+    const seed = !this.seeded;
+    for (const [index, request] of requests.entries()) {
+      if (request.updateSheetProperties) {
+        expect(seed && index === 0).toBe(true);
+        expect(request.updateSheetProperties).toEqual({
+          properties: { sheetId: 0, title: TITLE, gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } },
+          fields: 'title,gridProperties.rowCount,gridProperties.columnCount',
+        });
+      } else if (request.updateCells) {
+        const { start, rows, fields } = request.updateCells;
+        expect(start.sheetId).toBe(0);
+        expect(fields).toBe('userEnteredValue');
+        expect(rows).toHaveLength(1);
+        expect(start.columnIndex + rows[0].values.length).toBeLessThanOrEqual(DENSE_COLUMNS);
+        for (const [column, value] of rows[0].values.entries()) {
+          const offset = start.rowIndex * DENSE_COLUMNS + start.columnIndex + column;
+          if (value.userEnteredValue) {
+            expect(Object.keys(value.userEnteredValue)).toEqual(['stringValue']);
+            cells.set(offset, value);
+          } else cells.delete(offset);
+        }
+      } else {
+        const guard = request.createDeveloperMetadata!.developerMetadata;
+        expect(index).toBe(requests.length - 1);
+        expect(guard).toEqual({ metadataId: expect.any(Number), metadataKey: 'g', visibility: 'PROJECT', location: { spreadsheet: true } });
+        if (guards.has(guard.metadataId)) {
+          if (this.violateAtomicity) this.cells = cells;
+          throw new ProofHttpError(400, 'writes');
+        }
+        expect(guard.metadataId).toBe(guards.size + 1);
+        guards.set(guard.metadataId, { ...guard, location: { spreadsheet: true, locationType: 'SPREADSHEET' } });
+      }
+    }
+    this.cells = cells;
+    this.guards = guards;
+    this.seeded = true;
+    if (this.failAck) {
+      this.failAck = false;
+      throw new Error('Mock: batch applied and response lost.');
+    }
+    return { spreadsheetId: FILE, replies: requests.map(() => ({})) };
+  };
+}
