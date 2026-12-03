@@ -127,7 +127,9 @@ function readSplit(split: RepaymentSplit, debit: string): FinanceResult<Repaymen
 
 export const transactionEventId = (operationId: string) => 'transaction.' + operationId;
 
-function readTransaction(event: PostedTransaction): FinanceResult<PostedTransaction> {
+type AuditPolicy = Readonly<{ allowDistinctTransferReceipt?: boolean }>;
+
+function readTransaction(event: PostedTransaction, policy: AuditPolicy): FinanceResult<PostedTransaction> {
   if (!event || !isOrdinaryTransaction(event) || event.status !== 'posted') return financeFailure('invalid_reference', 'transaction');
   if (!isOpaqueId(event.id) || !isOpaqueId(event.account)) return financeFailure('invalid_id', 'transaction');
   const date = parseBusinessDate(event.date);
@@ -141,14 +143,18 @@ function readTransaction(event: PostedTransaction): FinanceResult<PostedTransact
   const feeField = fee ? { fee: fee.value } : {};
   if (event.kind === 'expense') return { ok: true, value: { ...header, kind: event.kind, amount: amount.value, ...feeField } };
   if (!isOpaqueId(event.destination)) return financeFailure('invalid_id', 'destination');
-  if ((event.received !== undefined && event.received !== amount.value) || event.observedDebit !== undefined) {
-    return financeFailure('invalid_reference', 'transfer');
+  if (event.observedDebit !== undefined) return financeFailure('invalid_reference', 'transfer');
+  if (event.received !== undefined && event.received !== amount.value) {
+    const receipt = parseIdr(event.received, 'positive');
+    if (!policy.allowDistinctTransferReceipt || !receipt.ok || BigInt(receipt.value) > BigInt(amount.value)) {
+      return financeFailure('invalid_reference', 'transfer');
+    }
   }
   return { ok: true, value: { ...header, kind: event.kind, destination: event.destination, sent: amount.value,
-    ...(event.received === undefined ? {} : { received: amount.value }), ...feeField } };
+    ...(event.received === undefined ? {} : { received: event.received }), ...feeField } };
 }
 
-function readPayload(payload: OperationPayload): FinanceResult<OperationPayload> {
+function readPayload(payload: OperationPayload, policy: AuditPolicy): FinanceResult<OperationPayload> {
   switch (payload?.kind) {
     case 'revise_opening':
     case 'reconcile_balance': {
@@ -182,11 +188,11 @@ function readPayload(payload: OperationPayload): FinanceResult<OperationPayload>
     case 'cancel_transaction':
     case 'correct_transaction': {
       if (!isOpaqueId(payload.target?.originalId)) return financeFailure('invalid_reference', 'target');
-      const event = readTransaction(payload.target.event);
+      const event = readTransaction(payload.target.event, policy);
       if (!event.ok) return event;
       const target = { originalId: payload.target.originalId, event: event.value };
       if (payload.kind === 'cancel_transaction') return { ok: true, value: { kind: payload.kind, target } };
-      const next = readTransaction(payload.replacement);
+      const next = readTransaction(payload.replacement, policy);
       if (!next.ok) return next;
       if (next.value.kind !== event.value.kind) return financeFailure('invalid_type', 'replacement.kind');
       return { ok: true, value: { kind: payload.kind, target, replacement: next.value } };
@@ -217,7 +223,7 @@ function readPayload(payload: OperationPayload): FinanceResult<OperationPayload>
   }
 }
 
-export function canonicalOperation(input: FinanceOperation): FinanceResult<CanonicalOperation> {
+export function canonicalOperation(input: FinanceOperation, policy: AuditPolicy = {}): FinanceResult<CanonicalOperation> {
   if (!isOpaqueId(input?.operationId)) return financeFailure('invalid_id', 'operationId');
   const { operationId, expectedVersion } = input;
   if (!validVersion(expectedVersion)) return financeFailure('invalid_audit', 'expectedVersion');
@@ -227,7 +233,7 @@ export function canonicalOperation(input: FinanceOperation): FinanceResult<Canon
   if (!time.ok) return financeFailure(time.error.code, 'recordedAt');
   const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
   if (!reason) return financeFailure('invalid_audit', 'reason');
-  const payload = readPayload(input.payload);
+  const payload = readPayload(input.payload, policy);
   if (!payload.ok) return payload;
   if (payload.value.kind === 'correct_transaction' &&
     payload.value.replacement.id !== transactionEventId(operationId)) return financeFailure('invalid_id', 'replacement.id');
@@ -264,11 +270,11 @@ function isEffective(event: LedgerEvent): boolean {
   return event.status === 'posted' || event.status === 'imported';
 }
 
-export function transactionReference(replay: Replay, recordId: string): FinanceResult<TransactionReference> {
+export function transactionReference(replay: Replay, recordId: string, policy: AuditPolicy = {}): FinanceResult<TransactionReference> {
   const event = replay.events.get(recordId);
   if (!event || !isOrdinaryTransaction(event)) return financeFailure('invalid_reference', 'target');
   if (event.status !== 'posted') return financeFailure('inactive_record', 'target');
-  const canonical = readTransaction({ ...event, status: event.status });
+  const canonical = readTransaction({ ...event, status: event.status }, policy);
   if (!canonical.ok) return canonical;
   return { ok: true, value: { originalId: replay.transactionRoots.get(recordId) ?? recordId, event: canonical.value } };
 }
@@ -322,13 +328,13 @@ function classificationAmounts(split: RepaymentSplit | null, debit: string) {
 }
 
 /** Materialize one validated operation into an ephemeral projection view. Source events stay intact. */
-export function applyAuditPayload(replay: Replay, operation: CanonicalOperation): FinanceResult<OperationOutcome> {
+export function applyAuditPayload(replay: Replay, operation: CanonicalOperation, policy: AuditPolicy = {}): FinanceResult<OperationOutcome> {
   const { operationId, payload } = operation;
   const id = adjustmentEventId(operationId);
   switch (payload.kind) {
     case 'correct_transaction':
     case 'cancel_transaction': {
-      const current = transactionReference(replay, payload.target.event.id);
+      const current = transactionReference(replay, payload.target.event.id, policy);
       if (!current.ok) return current;
       if (!sameFacts(payload.target, current.value)) return financeFailure('stale_preview', 'target');
       const { event, originalId } = current.value;

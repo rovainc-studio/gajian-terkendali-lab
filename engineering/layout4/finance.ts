@@ -222,12 +222,13 @@ export function applyFinance(before: State, intent: Intent, plan: ReturnType<typ
       const payload: TransactionChange = replacement
         ? { kind: 'correct_transaction', target: origin, replacement }
         : { kind: 'cancel_transaction', target: origin };
+      const auditPolicy = { allowDistinctTransferReceipt: pilotProfile };
       const operation = value(canonicalOperation({ operationId: intent.id, actorId: intent.actorId,
-        recordedAt: intent.recordedAt, expectedVersion: intent.expectedVersion, reason: intent.payload.reason, payload }));
+        recordedAt: intent.recordedAt, expectedVersion: intent.expectedVersion, reason: intent.payload.reason, payload }, auditPolicy));
       const result = value(applyAuditPayload({
         events: new Map([[old.event.id, old.event]]), transactionRoots: new Map([[old.event.id, target.originalId]]),
         adjustmentRoots: new Map(), allocationVersions: new Map(),
-      }, operation));
+      }, operation, auditPolicy));
       audit = { ...operation, ...result, effectiveOn: operationDate(payload), resultingVersion: intent.expectedVersion + 1 };
       break;
     }
