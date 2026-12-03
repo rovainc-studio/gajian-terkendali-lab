@@ -63,3 +63,28 @@ it('consumes one approval, binds only the writer and enforces pace, budgets and 
     expect(() => run.usage(a.ticket)).toThrow(/dihentikan/);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+it('enforces one rolling 55-call limit across both device tickets', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gt2-pilot-pace-test-'));
+  let now = 1000;
+  try {
+    const run = new PilotRun(directory, '3', codes, () => now);
+    const a = run.activate({ code: codes.A });
+    const b = run.activate({ code: codes.B });
+    run.permit(a.ticket, { kind: 'create', channel: 'drive' });
+    run.bind(a.ticket, workbook);
+    for (let i = 0; i < 28; i++) {
+      if (i > 0) run.permit(a.ticket, { kind: 'file', channel: 'reads', target: workbook });
+      if (i === 27) {
+        expect(() => run.permit(b.ticket, { kind: 'file', channel: 'reads', target: workbook })).toThrow(/Anggaran/);
+      } else {
+        run.permit(b.ticket, i < 12 ? { kind: 'about', channel: 'drive' } : { kind: 'file', channel: 'reads', target: workbook });
+      }
+      now += pilotRequestGapMs;
+    }
+    expect(run.usage(a.ticket)).toEqual({ role: 'A', drive: 13, reads: 42, writes: 0 });
+    now = 61000;
+    run.permit(b.ticket, { kind: 'file', channel: 'reads', target: workbook });
+    expect(run.usage(a.ticket)).toEqual({ role: 'A', drive: 13, reads: 43, writes: 0 });
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
