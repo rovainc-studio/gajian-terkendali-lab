@@ -33,6 +33,7 @@ const click = (page, name) => page.getByRole('button', { name, exact: true }).cl
 const report = page => page.getByRole('region', { name: 'Laporan terverifikasi' });
 const version = (page, number) => report(page).getByText('Sampai 1 Desember 2026 · versi ' + number, { exact: true }).waitFor();
 const status = (page, text) => page.getByRole('status').filter({ hasText: text }).waitFor();
+const sourceConfirmation = page => page.getByLabel('Saya memeriksa sumber dan versi bukti');
 
 async function prepare(page, durable) {
   page.on('pageerror', error => errors.push(error.message));
@@ -47,6 +48,7 @@ async function prepare(page, durable) {
 async function select(page, target, witness, reopen) {
   await page.getByLabel('Identitas workbook dummy', { exact: true }).fill(target);
   await page.getByLabel('Bukti head tepercaya dari sumber terpisah', { exact: true }).fill(witness);
+  await sourceConfirmation(page).check();
   await click(page, reopen ? 'Buka checkpoint tersimpan' : 'Pasangkan dengan bukti');
 }
 
@@ -173,6 +175,27 @@ try {
 
   const b = await secondary.newPage();
   await prepare(b, true);
+  const bTarget = b.getByLabel('Identitas workbook dummy', { exact: true });
+  const bProof = b.getByLabel('Bukti head tepercaya dari sumber terpisah', { exact: true });
+  const pair = b.getByRole('button', { name: 'Pasangkan dengan bukti', exact: true });
+  const reopen = b.getByRole('button', { name: 'Buka checkpoint tersimpan', exact: true });
+  const beforeConfirmation = requests.length;
+  assert(await sourceConfirmation(b).isDisabled());
+  await bTarget.fill(target);
+  await bProof.fill(head6);
+  assert(await pair.isDisabled());
+  assert(await reopen.isDisabled());
+  await sourceConfirmation(b).check();
+  assert(await pair.isEnabled());
+  await bProof.fill(head5);
+  assert(!await sourceConfirmation(b).isChecked());
+  assert(await pair.isDisabled());
+  await sourceConfirmation(b).check();
+  await bTarget.fill(target + ' ');
+  assert(!await sourceConfirmation(b).isChecked());
+  assert(await reopen.isDisabled());
+  assert.equal(requests.length, beforeConfirmation);
+  await accessible(b);
   await select(b, target, head6, true);
   await status(b, /Checkpoint hilang/);
   await select(b, target, head5, false);
@@ -203,7 +226,7 @@ try {
   assert.deepEqual(JSON.parse(archive.proof), witness);
   assert.deepEqual(outside, []);
   assert.deepEqual(errors, []);
-  console.log('Connected Daily fixture: owner, close/reopen, two pending paths, stale proof, lost checkpoint, tab refresh, two-profile race, archive, Rp0');
+  console.log('Connected Daily fixture: source confirmation, owner, close/reopen, two pending paths, stale proof, lost checkpoint, tab refresh, two-profile race, archive, Rp0');
 } finally {
   await browser.close();
   if (server) await new Promise((done, fail) => server.httpServer.close(error => error ? fail(error) : done()));

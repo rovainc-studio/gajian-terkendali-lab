@@ -116,7 +116,10 @@ async function capture(page, expected) {
 
 async function present(page, target, proof) {
   await page.getByLabel('Identitas workbook dummy', { exact: true }).fill(target);
-  if (proof !== undefined) await page.getByLabel('Bukti head tepercaya dari sumber terpisah', { exact: true }).fill(JSON.stringify(proof));
+  if (proof !== undefined) {
+    await page.getByLabel('Bukti head tepercaya dari sumber terpisah', { exact: true }).fill(JSON.stringify(proof));
+    await page.getByLabel('Saya memeriksa sumber dan versi bukti').check();
+  }
 }
 
 async function totals(page, cash, savings) {
