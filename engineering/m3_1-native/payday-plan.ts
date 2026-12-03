@@ -63,6 +63,17 @@ export function cyclesThrough(date: string, rules: readonly PaydayRule[]) {
   return cycles;
 }
 
+export function comparablePeriods(period: Cycle, baseline: string, today: string) {
+  const tomorrow = addCalendarDays(today, 1);
+  if (!tomorrow.ok || ![period.start, period.end, baseline].every(value => parseBusinessDate(value).ok)) return;
+  const end = period.end < tomorrow.value ? period.end : tomorrow.value;
+  if (period.start < baseline || period.start >= end) return;
+  const days = (Date.parse(end) - Date.parse(period.start)) / 86_400_000;
+  const start = addCalendarDays(period.start, -days);
+  if (!start.ok || start.value < baseline) return;
+  return { current: { start: period.start, end }, previous: { start: start.value, end: period.start }, days };
+}
+
 export type PlanningTransaction = {
   incomeCategory?: string;
   expenseGroup?: 'needs' | 'wants' | 'debt' | '';

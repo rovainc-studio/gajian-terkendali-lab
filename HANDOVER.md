@@ -230,3 +230,7 @@ Identitas workbook pilot dapat diunduh bersama arsip dan witness yang disimpan t
 Kandidat aktual terpisah memakai batas 12 mutasi, persetujuan satu run terikat SHA, pemeriksaan binding/pemilik/izin, dan perangkat B baca-saja. Rehearsal Chromium membuktikan head 12, kas Rp981.250, simpanan Rp80.240 dan selisih Rp0. Gabungan 62 Drive, 41 baca Sheets, 13 tulis termasuk seed. Pending yang direncanakan pulih dengan baca balik dan nol tulis tambahan. Latihan memakai fixture, jam pacing virtual, dan dua konteks browser. Google belum dipanggil.
 
 Paket acceptance menetapkan oracle setiap head, plafon runtime, dua perangkat fisik pada satu origin loopback privat, dan cara menangani ketidakpastian. Run Google baru memerlukan komentar pemilik yang cocok dengan SHA kandidat. Gate kapasitas 512 dan 10k di provider tetap terpisah. Verifikasi Access ditunda sampai preflight deployment yang relevan diotorisasi. [Kandidat](docs/GT2_ACTUAL_PILOT_CANDIDATE.md) · [Paket acceptance](docs/GT2_PILOT_ACCEPTANCE_PLAN.md)
+
+## GT2 · Product Completion lokal
+
+Kandidat fixture dari basis PR #73 menambah arsip rekening berbukti saldo nol, tinjauan transfer dengan penerimaan nol, perbandingan periode, dan cache histori terverifikasi. Ekspor fixture 512 menghindari pengulangan metadata di halaman tengah. Proof lama dan kandidat aktual tetap terpisah. Jalankan satu sesi lewat `npm run test:gt2-product` dengan variabel browser tools. [Runbook lokal dan backlog](docs/GT2_PRODUCT_COMPLETION.md)

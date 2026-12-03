@@ -47,7 +47,7 @@ export function readPlan(proof: Proof, cached: State | undefined, intent?: Inten
     const finance = planFinance(cached, intent, proof.head.version);
     const ids = [intent.id, ...(finance.target ? [finance.target.event.id] : []),
       ...(finance.replacement && finance.replacement.id !== intent.id ? [finance.replacement.id] : [])];
-    return { ...base, cells: [...new Set([...identityAddresses(ids), ...timelineAddresses(finance.deltas)])],
+    return { ...base, cells: [...new Set([...identityAddresses(ids), ...timelineAddresses(finance.archiveProbe ? [...finance.deltas, finance.archiveProbe] : finance.deltas)])],
       row: finance.target?.version };
   }
   return { ...base, cells: reviewId ? identityAddresses([reviewId]) : [] };
@@ -94,8 +94,10 @@ export function prepare(proof: Proof, state: State, active: readonly string[], c
   const version = head.version + 1;
   check(version < LIMIT.versions, 'Batas guard Layout 4 tercapai.');
   const pilot = binding.datasetId.startsWith('dummy-pilot-');
+  const productFixture = pilot && !binding.datasetId.startsWith('dummy-pilot-actual-');
   const received = intent.kind === 'post' ? intent.payload.received : intent.kind === 'correct' ? intent.payload.replacement.received : undefined;
   check(pilot || !isPilotIntent(intent) && received === undefined, 'Operasi hanya tersedia di pilot sintetis.');
+  check(received !== '0' || productFixture, 'Tinjauan penerimaan Rp0 khusus fixture produk.');
   const plan = planFinance(state, intent, head.version);
   check(!identityAt(cells, head.index, intent.id), 'ID operasi sudah dipakai.');
   if (plan.replacement && plan.replacement.id !== intent.id) {
@@ -107,7 +109,7 @@ export function prepare(proof: Proof, state: State, active: readonly string[], c
       plan.target.version === target.version && plan.target.entry === target.entry, 'Tinjauan transaksi usang atau identitas berbeda.');
   }
   const old = target && sourceRecord(binding, row, target.version, target.entry, target.id);
-  const result = applyFinance(state, intent, plan, cells, old, pilot);
+  const result = applyFinance(state, intent, plan, cells, old, pilot, productFixture);
   const checkpoint = encode(result.state);
   check(bytes(checkpoint) <= LIMIT.checkpointBytes, 'Checkpoint kompak melebihi batas.');
   const body: RecordEntry = { version, previous: proof.digest, segment: head.active.segment, intent,

@@ -127,7 +127,7 @@ function readSplit(split: RepaymentSplit, debit: string): FinanceResult<Repaymen
 
 export const transactionEventId = (operationId: string) => 'transaction.' + operationId;
 
-type AuditPolicy = Readonly<{ allowDistinctTransferReceipt?: boolean }>;
+type AuditPolicy = Readonly<{ allowDistinctTransferReceipt?: boolean; allowReviewedZeroReceipt?: boolean }>;
 
 function readTransaction(event: PostedTransaction, policy: AuditPolicy): FinanceResult<PostedTransaction> {
   if (!event || !isOrdinaryTransaction(event) || event.status !== 'posted') return financeFailure('invalid_reference', 'transaction');
@@ -143,6 +143,12 @@ function readTransaction(event: PostedTransaction, policy: AuditPolicy): Finance
   const feeField = fee ? { fee: fee.value } : {};
   if (event.kind === 'expense') return { ok: true, value: { ...header, kind: event.kind, amount: amount.value, ...feeField } };
   if (!isOpaqueId(event.destination)) return financeFailure('invalid_id', 'destination');
+  if (event.received === '0' && policy.allowReviewedZeroReceipt) {
+    const debit = parseIdr(event.observedDebit, 'positive');
+    if (!debit.ok || event.fee !== '0') return financeFailure('invalid_reference', 'transfer');
+    return { ok: true, value: { ...header, kind: event.kind, destination: event.destination, sent: amount.value,
+      received: '0', fee: '0', observedDebit: debit.value } };
+  }
   if (event.observedDebit !== undefined) return financeFailure('invalid_reference', 'transfer');
   if (event.received !== undefined && event.received !== amount.value) {
     const receipt = parseIdr(event.received, 'positive');

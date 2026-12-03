@@ -24,6 +24,7 @@ const sheets = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const fileFields = 'id,mimeType,ownedByMe,trashed,driveId,isAppAuthorized,appProperties,capabilities(canEdit)';
 export const gridFields = 'spreadsheetId,developerMetadata(metadataId,metadataKey,metadataValue,visibility,location),' +
   'sheets(properties(sheetId,title,sheetType,gridProperties(rowCount,columnCount)),data(startRow,startColumn,rowData(values(userEnteredValue))))';
+export const archivePageFields = gridFields.replace('developerMetadata(metadataId,metadataKey,metadataValue,visibility,location),', '');
 export const topologyFields = 'spreadsheetId,developerMetadata(metadataId),sheets(properties(sheetId,sheetType))';
 
 export type Channel = 'drive' | 'reads' | 'writes';
@@ -112,13 +113,13 @@ function rowRuns(offsets: readonly number[]) {
   return runs;
 }
 
-export function readRequest(fileId: string, sheetId: number, addresses: readonly string[]) {
+export function readRequest(fileId: string, sheetId: number, addresses: readonly string[], includeMetadata = true) {
   const ranges: GridRange[] = rowRuns(denseOffsets(addresses)).map(run => ({
     sheetId, startRowIndex: Math.floor(run[0] / DENSE_COLUMNS), endRowIndex: Math.floor(run[0] / DENSE_COLUMNS) + 1,
     startColumnIndex: run[0] % DENSE_COLUMNS, endColumnIndex: run.at(-1)! % DENSE_COLUMNS + 1,
   }));
   check(ranges.length > 0 && ranges.length <= 2048, 'Jumlah rentang dummy melampaui batas.');
-  const call: Call = { channel: 'reads', url: sheets + checkedFileId(fileId) + ':getByDataFilter?fields=' + encodeURIComponent(gridFields),
+  const call: Call = { channel: 'reads', url: sheets + checkedFileId(fileId) + ':getByDataFilter?fields=' + encodeURIComponent(includeMetadata ? gridFields : archivePageFields),
     body: JSON.stringify({ dataFilters: ranges.map(gridRange => ({ gridRange })) }) };
   return { ranges, call };
 }
@@ -127,14 +128,15 @@ type GridBlock = { startRow?: number; startColumn?: number; rowData?: { values?:
 type SheetData = { properties?: { sheetId?: number; title?: string; sheetType?: string; gridProperties?: { rowCount?: number; columnCount?: number } }; data?: GridBlock[] };
 type Book = { spreadsheetId?: string; sheets?: SheetData[]; developerMetadata?: unknown[] };
 
-export function decodeGrid(fileId: string, sheetId: number, ranges: readonly GridRange[], raw: unknown) {
+export function decodeGrid(fileId: string, sheetId: number, ranges: readonly GridRange[], raw: unknown, includeMetadata = true) {
   const book = raw as Book;
   const sheet = book?.sheets?.[0];
   const props = sheet?.properties;
   check(book?.spreadsheetId === fileId && Array.isArray(book.sheets) && book.sheets.length === 1 &&
     props?.sheetId === sheetId && props.title === TITLE && props.sheetType === 'GRID' &&
     props.gridProperties?.rowCount === DENSE_ROWS && props.gridProperties.columnCount === DENSE_COLUMNS &&
-    Array.isArray(sheet?.data) && sheet.data.length === ranges.length && Array.isArray(book.developerMetadata),
+    Array.isArray(sheet?.data) && sheet.data.length === ranges.length &&
+    (includeMetadata ? Array.isArray(book.developerMetadata) : book.developerMetadata === undefined),
   'Identitas, topologi atau metadata hasil Sheets tidak cocok.');
   const pending = new Map(ranges.map(range => [range.startRowIndex * DENSE_COLUMNS + range.startColumnIndex, range]));
   const cells = new Map<number, string | null>();
@@ -158,7 +160,7 @@ export function decodeGrid(fileId: string, sheetId: number, ranges: readonly Gri
     }
   }
   check(pending.size === 0, 'Rentang Sheets hilang.');
-  return { cells, metadata: book.developerMetadata };
+  return { cells, metadata: book.developerMetadata ?? [] };
 }
 
 export function metadataGuard(version: number, profile: WorkbookProfile = 'proof') {

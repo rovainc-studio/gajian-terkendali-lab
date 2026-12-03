@@ -57,7 +57,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     publicDir: false,
     envDir: false,
     envPrefix: [],
-    define: { __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_CONNECTED_ACTUAL__: actual, __GT2_CONNECTED_PILOT__: pilot, __GT2_BOUNDED_PILOT__: boundedPilot },
+    define: { __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_CONNECTED_ACTUAL__: actual, __GT2_CONNECTED_PILOT__: pilot, __GT2_BOUNDED_PILOT__: boundedPilot, __GT2_PRODUCT_COMPLETION__: mode === 'connected-pilot' },
     resolve: { alias: { 'node:crypto': fileURLToPath(new URL('./layout4-review/browser-crypto.ts', import.meta.url)) } },
     plugins: [{
       name: 'layout4-connected-loopback',

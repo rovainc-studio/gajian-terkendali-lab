@@ -18,6 +18,7 @@
     "build:sandbox": "tsc --noEmit && vite build --config vite.sandbox.config.ts --mode sandbox",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:gt2-product": "npm run typecheck && npm test -- --maxWorkers=4 tests/layout4 && vite build --config vite.layout4-connected.config.ts --mode connected-pilot && GT2_CONNECTED_PILOT_TEST=1 node tests/layout4-connected-browser.mjs",
     "dev:v050-connected": "vite --mode connected-alpha --config vite.v050-connected.config.ts",
     "build:v050-connected": "tsc --noEmit && vite build --mode connected-alpha --config vite.v050-connected.config.ts",
     "build:v050-https": "tsc --noEmit && vite build --config vite.v050-https.config.ts --mode connected-alpha",
