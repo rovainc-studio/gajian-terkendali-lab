@@ -25,3 +25,16 @@ GT_BROWSER_TOOLS=/path/to/browser-tools node tests/layout4-daily-browser.mjs
 ```
 
 Tes browser memerlukan Chromium serta direktori lokal yang berisi `playwright-core` dan `@axe-core/playwright`. Build terpisah ada di `dist-layout4-daily`. Tidak ada workflow atau instruksi unggah kandidat ini. Hentikan proses loopback untuk mengakhiri workbook latihan. Revert PR melalui review bila perlu menarik perubahan kode.
+
+## Kandidat REST dummy menuju Private Beta
+
+```sh
+npm exec vite -- build --config vite.layout4-daily-rest.config.ts
+npm exec vite -- preview --config vite.layout4-daily-rest.config.ts
+```
+
+Buka `http://127.0.0.1:4174` dan pilih **Mulai sesi latihan**. Kandidat memakai formulir harian dan engine Layout 4 yang sama. Setup, pembacaan sel literal, batch atomik dan baca balik berjalan melalui transport REST yang dipakai dalam proof Sheets. Fixture lokal menjawab permintaan Drive dan Sheets di memori halaman. Kebijakan browser menutup koneksi jaringan aplikasi. Kandidat ini hanya menerima loopback dan tidak memuat login Google atau IndexedDB.
+
+Anggaran proof tetap berlaku pada fixture, termasuk 120 baca Sheets, 45 tulis Sheets, 15 panggilan Drive, batas versi 64, dan jendela 60 menit pada jam simulasi. Setiap tab memakai fixture sendiri. Muat ulang membuang sesi. **Latihan memulihkan simpan** menahan konfirmasi setelah batch diterima fixture. **Periksa ulang simpan** memverifikasi kandidat melalui baca balik. Unduh arsip dan bukti head sebagai dua file terpisah saat saldo terverifikasi. Ekspor memeriksa ulang pemilik fixture dan memverifikasi replay terhadap checkpoint di memori. Kandidat tidak menyediakan impor arsip atau pemulihan ke workbook baru.
+
+Jalankan pemeriksaan kandidat dengan `GT_BROWSER_TOOLS=/path/to/browser-tools node tests/layout4-daily-browser.mjs --rest` setelah build. Tes browser memblokir akses penyimpanan dan panggilan jaringan aplikasi. Tes Vitest meliputi konflik dua klien kooperatif, batas kepemilikan, kegagalan sebelum simpan, respons hilang, duplikasi, dan verifikasi arsip. Perilaku provider yang telah diamati tetap terbatas pada [uji aktual yang tercatat](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7370279138). Pairing aktual dari aplikasi harian, sumber bukti independen lintas perangkat, pengeditan manual workbook, dan pemulihan provider masih di luar lingkup. Persetujuan uji aktual sebelumnya sudah terpakai.

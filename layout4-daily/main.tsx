@@ -20,6 +20,7 @@ import '../layout4-review/style.css';
 import './style.css';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
+declare const __GT2_DAILY_REST__: boolean;
 
 const clock = () => new Date(time);
 const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
@@ -205,7 +206,7 @@ function App() {
   const [unavailable, setUnavailable] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [refreshEpoch, setRefreshEpoch] = useState(0);
-  const localOrigin = !__GT2_DAILY_HOSTED__ && window.location.hostname === '127.0.0.1';
+  const localOrigin = !__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && window.location.hostname === '127.0.0.1';
   const lock = useRef(false);
   const simulateTimeout = useRef(false);
   const afterPending = useRef<() => void>(undefined);
@@ -253,6 +254,15 @@ function App() {
         accounts: [{ id: 'ops', label: 'Kas operasional', type: 'operational' }, { id: 'save', label: 'Dana simpanan', type: 'savings' }],
         balances: [{ accountId: 'ops', amount: accounts.ops }, { accountId: 'save', amount: accounts.savings }],
       } };
+      if (__GT2_DAILY_REST__) {
+        check(window.location.protocol === 'http:' && window.location.hostname === '127.0.0.1', 'Kandidat REST dummy membutuhkan loopback.');
+        const { createRestDaily } = await import('../layout4-daily-rest/session');
+        const next = await createRestDaily(initial, clock);
+        setClient(next);
+        setConfirmed(snapshot(next));
+        setStatus('Saldo contoh terverifikasi.');
+        return;
+      }
       if (__GT2_DAILY_HOSTED__ || !durable) {
         const next = await Layout4.create(binding, initial, undefined, clock, new DenseSheetsGrid());
         setClient(next);
@@ -342,7 +352,7 @@ function App() {
       check(stamp.expectedVersion === confirmed.version, 'Perbarui sesi sebelum mengubah jurnal.');
       const intent = await make(stamp);
       afterPending.current = accepted && (() => accepted(intent));
-      const fault = __GT2_DAILY_HOSTED__ && simulateTimeout.current ? 'after' : undefined;
+      const fault = (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__) && simulateTimeout.current ? 'after' : undefined;
       simulateTimeout.current = false;
       await client.commit(intent, fault);
       afterPending.current?.();
@@ -359,7 +369,7 @@ function App() {
         await client.retry();
       } catch (error) {
         const current = client.device.read().state;
-        if (__GT2_DAILY_HOSTED__ || !durable || !current || current.pending) throw error;
+        if (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || !durable || !current || current.pending) throw error;
         setPending(false);
         afterPending.current = undefined;
         await show(client, true);
@@ -368,7 +378,7 @@ function App() {
       setPending(false);
       const accepted = afterPending.current;
       afterPending.current = undefined;
-      if (!__GT2_DAILY_HOSTED__ && durable) {
+      if (!__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable) {
         // A different tab may have originated the shared pending batch.
         await show(client, true);
         return;
@@ -390,7 +400,9 @@ function App() {
     <h1>Jurnal latihan GT2</h1>
     <p>{__GT2_DAILY_HOSTED__
       ? 'Pratinjau privat untuk latihan. Gunakan angka dan nama fiktif. Sesi direset saat halaman dimuat ulang atau ditutup.'
-      : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p>
+      : __GT2_DAILY_REST__
+        ? 'Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal. Gunakan angka dan nama fiktif. Sesi berakhir saat halaman dimuat ulang.'
+        : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p>
     <p role="status">{status}</p>
     {pending && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
     {!state || !report || !client ? !pending && <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
@@ -401,7 +413,7 @@ function App() {
         <CurrencyInput label="Kas operasional (Rp)" required value={accounts.ops} onValueChange={ops => setAccounts({ ...accounts, ops })} />
         <CurrencyInput label="Dana simpanan (Rp)" required value={accounts.savings} onValueChange={savings => setAccounts({ ...accounts, savings })} />
       </div><Button type="submit" variant="primary">Mulai sesi latihan</Button></form>
-      {!__GT2_DAILY_HOSTED__ && durable && <>
+      {!__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable && <>
         <p>Sesi tersimpan memakai workbook sintetis selama proses lokal berjalan. Simpan arsip dan bukti secara terpisah untuk pemulihan.</p>
         <Button onClick={resume}>Lanjutkan sesi tersimpan</Button>
         <details><summary>Pulihkan dari arsip</summary>
@@ -417,11 +429,11 @@ function App() {
         <h2 id="report">Laporan terverifikasi</h2>
         <p>Sampai 1 Desember 2026 · versi {confirmed.version}</p>
         {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
-        {!__GT2_DAILY_HOSTED__ && durable && <Button onClick={() => run(() => show(client, true))} disabled={busy || pending || unavailable}>
+        {!__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable && <Button onClick={() => run(() => show(client, true))} disabled={busy || pending || unavailable}>
           Perbarui sesi tersimpan
         </Button>}
         <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
-        {__GT2_DAILY_HOSTED__ && <details>
+        {(__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__) && <details>
           <summary>Latihan memulihkan simpan</summary>
           <p>Simulasi menghentikan konfirmasi pada perubahan berikutnya. Periksa ulang simpan untuk memverifikasi hasilnya.</p>
           <Button disabled={busy || pending} onClick={() => {
@@ -433,7 +445,7 @@ function App() {
           <dd>{money(row.amount)}</dd></div>)}</dl>
       </section>
       {control(<>
-        {!__GT2_DAILY_HOSTED__ && durable && <section aria-labelledby="backups">
+        {(__GT2_DAILY_REST__ || !__GT2_DAILY_HOSTED__ && durable) && <section aria-labelledby="backups">
           <h2 id="backups">Cadangan sintetis</h2>
           <div className="controls"><Button onClick={() => backup('arsip')}>Unduh arsip</Button>
             <Button onClick={() => backup('bukti')}>Unduh bukti terpisah</Button></div>

@@ -6,7 +6,7 @@ export default defineConfig({
   root: fileURLToPath(new URL('./layout4-hosted', import.meta.url)),
   envDir: false,
   envPrefix: [],
-  define: { __GT2_DAILY_HOSTED__: true },
+  define: { __GT2_DAILY_HOSTED__: true, __GT2_DAILY_REST__: false },
   resolve: { alias: { 'node:crypto': fileURLToPath(new URL('./layout4-review/browser-crypto.ts', import.meta.url)) } },
   plugins: [{
     name: 'daily-preview-license',
