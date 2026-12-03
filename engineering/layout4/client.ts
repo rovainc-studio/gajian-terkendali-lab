@@ -201,7 +201,7 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
       const raw = await this.workbook.readHistorySegment(proof, range);
       const verified = verifyHistorySegment(proof, range, manifest, raw);
       await this.requireCurrentRevision(revision);
-      yield { newest: proof.head.version, records: verified.entries, hasOlder: verified.previous !== null };
+      yield { proofDigest: proof.digest, records: verified.entries, hasOlder: verified.previous !== null };
       if (!verified.previous) return;
       range = verified.previous.closed;
       manifest = verified.previous.previous;

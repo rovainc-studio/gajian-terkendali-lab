@@ -267,6 +267,21 @@ try {
     await version(winner, 13);
     await reports.getByText(/Alokasi tersimpan/).waitFor();
     await amounts(winner, winner === a ? 'Rp980.151' : 'Rp980.141', 'Rp80.250');
+    const head13 = await download(winner, 'Unduh bukti terpisah');
+    const peer = await winner.context().newPage();
+    await prepare(peer, true);
+    await select(peer, target, head13, true);
+    await version(peer, 13);
+    await post(peer, 'income', '2');
+    await version(peer, 14);
+    await click(winner, 'Verifikasi seluruh histori untuk laporan');
+    await status(winner, /Versi berubah pada tab lain/);
+    await version(winner, 13);
+    assert.equal(await reports.getByText('Pokok terbayar', { exact: true }).count(), 0);
+    await click(winner, 'Perbarui checkpoint');
+    await version(winner, 14);
+    await reports.getByText('Pokok terbayar', { exact: true }).waitFor();
+    await peer.close();
   }
   assert.deepEqual(outside, []);
   assert.deepEqual(errors, []);

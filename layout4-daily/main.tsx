@@ -37,7 +37,7 @@ type Edit = Readonly<{ entry: Entry; review: Review }>;
 function snapshot(client: Client) {
   const { state } = client.device.read();
   if (!state || state.pending) throw new Error('Belum ada checkpoint terverifikasi.');
-  return { state: decode<State>(state.checkpoint), version: state.proof.head.version };
+  return { state: decode<State>(state.checkpoint), version: state.proof.head.version, digest: state.proof.digest };
 }
 
 async function history(client: Client) {
@@ -60,14 +60,16 @@ function activeEntries(records: readonly RecordEntry[]) {
 type PilotHistory = {
   pages: ReturnType<Client['historySegments']>;
   records: RecordEntry[];
+  proofDigest: string;
   hasOlder: boolean;
 };
 
 async function nextHistory(client: Client, previous?: PilotHistory): Promise<PilotHistory> {
   const pages = previous?.pages ?? client.historySegments();
   const page = await pages.next();
-  return page.done ? { pages, records: previous?.records ?? [], hasOlder: false }
-    : { pages, records: [...page.value.records, ...(previous?.records ?? [])], hasOlder: page.value.hasOlder };
+  return page.done ? { pages, records: previous?.records ?? [], proofDigest: previous?.proofDigest ?? client.witness().digest,
+    hasOlder: false } : { pages, records: [...page.value.records, ...(previous?.records ?? [])],
+    proofDigest: page.value.proofDigest, hasOlder: page.value.hasOlder };
 }
 
 function saveFile(name: string, raw: string) {
@@ -288,22 +290,25 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 
   async function show(next: Client, loadHistory: boolean) {
     await next.open();
+    const opened = snapshot(next);
     if (loadHistory) {
-      if (pilot) await loadPilotHistory(next);
+      if (pilot) await loadPilotHistory(next, opened.digest);
       else setEntries(await history(next));
       setEdit(undefined);
       setEntryForm(value => value + 1);
       setRefreshEpoch(value => value + 1);
     }
-    setConfirmed(snapshot(next));
+    setConfirmed(opened);
     setNeedsRefresh(false);
     setStatus('Saldo contoh terverifikasi.');
   }
 
-  async function loadPilotHistory(next: Client, older?: PilotHistory, complete = false) {
+  async function loadPilotHistory(next: Client, expectedDigest: string, older?: PilotHistory, complete = false) {
     try {
       let result = await nextHistory(next, older);
-      while (complete && result.hasOlder) result = await nextHistory(next, result);
+      while (complete && result.hasOlder && result.proofDigest === expectedDigest) result = await nextHistory(next, result);
+      check(result.proofDigest === expectedDigest && snapshot(next).digest === expectedDigest,
+        'Checkpoint berubah selama pembacaan. Perbarui sebelum memuat histori atau laporan.');
       setVerifiedHistory(result);
       setEntries(activeEntries(result.records));
     } catch (error) {
@@ -553,7 +558,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <section aria-labelledby="history">
           <h2 id="history">Transaksi aktif sesi ini</h2>
           {pilot && (!verifiedHistory || verifiedHistory.hasOlder) && <Button onClick={() =>
-            run(() => loadPilotHistory(client, verifiedHistory))}>
+            run(() => loadPilotHistory(client, confirmed.digest, verifiedHistory))}>
             {verifiedHistory ? 'Baca segmen sebelumnya' : 'Periksa histori terbaru'}
           </Button>}
           {pilot && verifiedHistory?.hasOlder && <p>Histori yang ditampilkan mencakup segmen yang sudah diverifikasi.</p>}
@@ -582,7 +587,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         {pilot && <>
           <PilotCash state={state} write={write} records={reportRecords} version={confirmed.version} />
           <PilotReports state={state} write={write} records={reportRecords}
-            load={() => run(() => loadPilotHistory(client, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
+            load={() => run(() => loadPilotHistory(client, confirmed.digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
         </>}
       </>)}
     </>}
