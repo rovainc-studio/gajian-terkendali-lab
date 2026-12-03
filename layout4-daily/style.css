@@ -1,0 +1,13 @@
+fieldset { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
+.fields { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.field { display: grid; gap: .2rem; min-inline-size: 0; }
+.field label { font-weight: 650; }
+input, select { width: 100%; min-height: 2.75rem; padding: .4rem .65rem; border: 1px solid var(--line); border-radius: .5rem; font: inherit; color: var(--ink); background: var(--surface); }
+input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+form button { margin: .65rem .35rem .35rem 0; }
+dl + dl { margin-top: .8rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+details { margin-top: .5rem; border-top: 1px solid var(--line); padding-top: .35rem; }
+summary { cursor: pointer; min-height: 2.75rem; padding: .45rem 0; }
+.limits { margin-top: 1rem; }
+.storage { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.75rem; }
+.storage input { width: 1.2rem; min-height: 1.2rem; }
