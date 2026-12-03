@@ -190,10 +190,15 @@ try {
   // Extra fault control after the planned sequence. Fail the integrity
   // check during an ordinary read, before any new pending state exists.
   await a.route('**/_layout4_connected/fixture', async route => {
-    if (route.request().postDataJSON().channel !== 'reads') return route.fallback();
-    const response = await route.fetch();
+    const request = route.request();
+    if (request.postDataJSON().channel !== 'reads') return route.fallback();
+    assert.equal(new URL(request.url()).origin, origin);
+    const response = await fetch(request.url(), { method: 'POST', body: request.postData(),
+      headers: { 'Content-Type': 'application/json', origin, 'Sec-Fetch-Site': 'same-origin',
+        'X-GT2-Pilot-Ticket': await request.headerValue('x-gt2-pilot-ticket') } });
+    assert.equal(response.status, 200);
     const json = await response.json();
-    await route.fulfill({ response, json: { ...json, developerMetadata: [] } });
+    await route.fulfill({ status: 200, json: { ...json, developerMetadata: [] } });
   }, { times: 1 });
   await click(a, 'Perbarui checkpoint');
   await status(a, /Run dihentikan tanpa kirim ulang/);
