@@ -8,7 +8,8 @@ import { MockWorkbook } from '../engineering/layout4/mock';
 import { DenseSheetsGrid } from '../engineering/layout4/sheets-grid';
 import { LIMIT, check, decode, encode, encodeEqual } from '../engineering/layout4/wire';
 import type { Proof } from '../engineering/layout4/wire';
-import { binding, endpoint, time } from './session';
+import { binding, time } from './fixture';
+import { endpoint } from './session';
 
 async function payload(request: IncomingMessage, max: number): Promise<unknown> {
   const chunks: Buffer[] = [];

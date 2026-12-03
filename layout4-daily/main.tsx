@@ -3,7 +3,6 @@ import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Layout4, verifyArchive } from '../engineering/layout4/client';
 import type { CheckpointDevice, WorkbookTransport } from '../engineering/layout4/client';
-import { openIndexedDevice } from '../engineering/layout4/indexed-device';
 import { bootstrap } from '../engineering/layout4/journal';
 import type { Archive } from '../engineering/layout4/mock';
 import type { Draft, Intent, RecordEntry, Review, Setup, Stamp, State } from '../engineering/layout4/finance';
@@ -11,7 +10,7 @@ import { projection } from '../engineering/layout4/finance';
 import { DenseSheetsGrid } from '../engineering/layout4/sheets-grid';
 import { LIMIT, check, decode, encodeEqual } from '../engineering/layout4/wire';
 import type { Proof } from '../engineering/layout4/wire';
-import { binding, provision, recoverWorkbook, sessionWorkbook, time } from './session';
+import { binding, time } from './fixture';
 import { statusAt } from '../engineering/m3_1-native/account-registry';
 import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
 import { Button, Input, Select } from '../src/m2/ui';
@@ -19,6 +18,8 @@ import { CurrencyInput } from '../src/native-preview/CurrencyInput';
 import { canArchive, defaultCategory } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './style.css';
+
+declare const __GT2_DAILY_HOSTED__: boolean;
 
 const clock = () => new Date(time);
 const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
@@ -56,6 +57,9 @@ function saveFile(name: string, raw: string) {
 }
 
 async function newDurableClient(enabled: boolean) {
+  const [{ sessionWorkbook }, { openIndexedDevice }] = await Promise.all([
+    import('./session'), import('../engineering/layout4/indexed-device'),
+  ]);
   return new Layout4(sessionWorkbook, await openIndexedDevice(binding, enabled), clock);
 }
 
@@ -201,8 +205,9 @@ function App() {
   const [unavailable, setUnavailable] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [refreshEpoch, setRefreshEpoch] = useState(0);
-  const localOrigin = window.location.hostname === '127.0.0.1';
+  const localOrigin = !__GT2_DAILY_HOSTED__ && window.location.hostname === '127.0.0.1';
   const lock = useRef(false);
+  const simulateTimeout = useRef(false);
   const afterPending = useRef<() => void>(undefined);
 
   function run(action: () => Promise<void>) {
@@ -248,7 +253,7 @@ function App() {
         accounts: [{ id: 'ops', label: 'Kas operasional', type: 'operational' }, { id: 'save', label: 'Dana simpanan', type: 'savings' }],
         balances: [{ accountId: 'ops', amount: accounts.ops }, { accountId: 'save', amount: accounts.savings }],
       } };
-      if (!durable) {
+      if (__GT2_DAILY_HOSTED__ || !durable) {
         const next = await Layout4.create(binding, initial, undefined, clock, new DenseSheetsGrid());
         setClient(next);
         setConfirmed(snapshot(next));
@@ -259,6 +264,7 @@ function App() {
       const next = await newDurableClient(durable);
       try {
         check(!next.device.read().state, 'Checkpoint tersedia. Pilih lanjutkan sesi.');
+        const { provision } = await import('./session');
         await provision(initial);
         await next.pair(proof);
         setClient(next);
@@ -303,6 +309,7 @@ function App() {
       try {
         const { state } = next.device.read();
         check(!state || encodeEqual(state.proof, witness), 'Bukti berbeda dari checkpoint yang sudah ada. Pulihkan profil browser terpisah.');
+        const { recoverWorkbook } = await import('./session');
         await recoverWorkbook(archive, witness);
         if (!state) await next.pair(witness);
         if (state?.pending) {
@@ -335,7 +342,9 @@ function App() {
       check(stamp.expectedVersion === confirmed.version, 'Perbarui sesi sebelum mengubah jurnal.');
       const intent = await make(stamp);
       afterPending.current = accepted && (() => accepted(intent));
-      await client.commit(intent);
+      const fault = __GT2_DAILY_HOSTED__ && simulateTimeout.current ? 'after' : undefined;
+      simulateTimeout.current = false;
+      await client.commit(intent, fault);
       afterPending.current?.();
       afterPending.current = undefined;
       setConfirmed(snapshot(client));
@@ -350,7 +359,7 @@ function App() {
         await client.retry();
       } catch (error) {
         const current = client.device.read().state;
-        if (!durable || !current || current.pending) throw error;
+        if (__GT2_DAILY_HOSTED__ || !durable || !current || current.pending) throw error;
         setPending(false);
         afterPending.current = undefined;
         await show(client, true);
@@ -359,7 +368,7 @@ function App() {
       setPending(false);
       const accepted = afterPending.current;
       afterPending.current = undefined;
-      if (durable) {
+      if (!__GT2_DAILY_HOSTED__ && durable) {
         // A different tab may have originated the shared pending batch.
         await show(client, true);
         return;
@@ -379,7 +388,9 @@ function App() {
   const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable || needsRefresh}>{children}</fieldset>;
   return <main>
     <h1>Jurnal latihan GT2</h1>
-    <p>Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.</p>
+    <p>{__GT2_DAILY_HOSTED__
+      ? 'Pratinjau privat untuk latihan. Gunakan angka dan nama fiktif. Sesi direset saat halaman dimuat ulang atau ditutup.'
+      : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p>
     <p role="status">{status}</p>
     {pending && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
     {!state || !report || !client ? !pending && <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
@@ -390,7 +401,7 @@ function App() {
         <CurrencyInput label="Kas operasional (Rp)" required value={accounts.ops} onValueChange={ops => setAccounts({ ...accounts, ops })} />
         <CurrencyInput label="Dana simpanan (Rp)" required value={accounts.savings} onValueChange={savings => setAccounts({ ...accounts, savings })} />
       </div><Button type="submit" variant="primary">Mulai sesi latihan</Button></form>
-      {durable && <>
+      {!__GT2_DAILY_HOSTED__ && durable && <>
         <p>Sesi tersimpan memakai workbook sintetis selama proses lokal berjalan. Simpan arsip dan bukti secara terpisah untuk pemulihan.</p>
         <Button onClick={resume}>Lanjutkan sesi tersimpan</Button>
         <details><summary>Pulihkan dari arsip</summary>
@@ -406,15 +417,23 @@ function App() {
         <h2 id="report">Laporan terverifikasi</h2>
         <p>Sampai 1 Desember 2026 · versi {confirmed.version}</p>
         {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
-        {durable && <Button onClick={() => run(() => show(client, true))} disabled={busy || pending || unavailable}>
+        {!__GT2_DAILY_HOSTED__ && durable && <Button onClick={() => run(() => show(client, true))} disabled={busy || pending || unavailable}>
           Perbarui sesi tersimpan
         </Button>}
         <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
+        {__GT2_DAILY_HOSTED__ && <details>
+          <summary>Latihan memulihkan simpan</summary>
+          <p>Simulasi menghentikan konfirmasi pada perubahan berikutnya. Periksa ulang simpan untuk memverifikasi hasilnya.</p>
+          <Button disabled={busy || pending} onClick={() => {
+            simulateTimeout.current = true;
+            setStatus('Simulasi siap untuk perubahan berikutnya.');
+          }}>Siapkan simulasi simpan tertunda</Button>
+        </details>}
         <dl>{report.accounts.map(row => <div key={row.id}><dt>{state.accounts.find(item => item.id === row.id)?.label}</dt>
           <dd>{money(row.amount)}</dd></div>)}</dl>
       </section>
       {control(<>
-        {durable && <section aria-labelledby="backups">
+        {!__GT2_DAILY_HOSTED__ && durable && <section aria-labelledby="backups">
           <h2 id="backups">Cadangan sintetis</h2>
           <div className="controls"><Button onClick={() => backup('arsip')}>Unduh arsip</Button>
             <Button onClick={() => backup('bukti')}>Unduh bukti terpisah</Button></div>
