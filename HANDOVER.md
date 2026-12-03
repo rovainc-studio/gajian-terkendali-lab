@@ -222,3 +222,5 @@ Jalur fixture lokal meminta konfirmasi sumber dan versi bukti sebelum pairing at
 ## GT2 · Pilot sintetis K01–K08
 
 Arah pilot terbatas memakai kit recovery milik pengguna tanpa jaminan anti-rollback absolut. Mode loopback `connected-pilot` memakai marker dummy terpisah, berhenti saat menemukan bukti tidak valid dan memverifikasi histori per segmen. Batas fixture 512 mutasi diuji melalui rotasi dan replay dengan rekonsiliasi Rp0. Profil proof aktual tetap di 64. Alur sintetis mencakup setup rekening dan saldo, transaksi dan biaya, penyesuaian, anggaran gajian, laporan periode, serta cicilan dasar dan pembagian tanpa debit kedua. [Panduan pilot, cakupan dan batas](docs/GT2_PILOT_LOCAL.md)
+
+Identitas workbook pilot dapat diunduh bersama arsip dan witness yang disimpan terpisah. Halaman awal pilot memeriksa kecocokan kit secara offline sebelum pairing. Prosedur untuk acceptance baru dan verifikasi bukti Access terpisah berada dalam [paket gate](docs/GT2_PILOT_ACCEPTANCE_PLAN.md).

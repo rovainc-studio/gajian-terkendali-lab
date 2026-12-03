@@ -8,6 +8,7 @@ import type { EntryMode } from './session';
 import { initialState } from '../engineering/layout4/finance';
 import type { Setup } from '../engineering/layout4/finance';
 import { time } from '../layout4-daily/fixture';
+import { downloadKitIdentity, RecoveryKit } from './recovery-kit';
 import './style.css';
 
 declare const __GT2_CONNECTED_ACTUAL__: boolean;
@@ -130,6 +131,7 @@ export function connectedApp<Entry, PilotHistory>(
         {!__GT2_CONNECTED_ACTUAL__ && <p>Simpan identitas dan bukti head terbaru di luar workbook dan perangkat ini.
           Simpan arsip secara privat dan terpisah dari bukti.</p>}
         <div className="controls">
+          {__GT2_CONNECTED_PILOT__ && <Button onClick={() => downloadKitIdentity(target)}>Unduh identitas workbook</Button>}
           <Button onClick={stop}>Tutup sesi</Button>
           <Button disabled={armed || held} onClick={() => { hold.current = true; setArmed(true); }}>Tahan kirim perubahan berikutnya</Button>
           <Button disabled={!held} onClick={() => {
@@ -154,6 +156,7 @@ export function connectedApp<Entry, PilotHistory>(
       <h1>{__GT2_CONNECTED_PILOT__ ? 'GT2 Private Beta · latihan lokal' : 'Connected Daily Alpha'}</h1>
       <p>{__GT2_CONNECTED_ACTUAL__ ? 'Gunakan satu workbook fiktif privat dan akun uji yang disetujui.' : 'Gunakan fixture Drive dan Sheets lokal dengan angka fiktif.'}</p>
       <p role="status">{status}</p>
+      {__GT2_CONNECTED_PILOT__ && <RecoveryKit />}
       <fieldset disabled={busy}>
         <p><label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
           Saya menggunakan data fiktif dalam lingkup uji</label></p>

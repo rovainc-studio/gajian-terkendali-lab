@@ -41,3 +41,7 @@ Batas pilot meliputi 32 utang, 64 pembayaran tanpa pembagian, dan 24 siklus angg
 ```sh
 npm test -- --maxWorkers=1 tests/layout4/pilot-finance.test.ts
 ```
+
+## Pemeriksaan kit offline
+
+Unduh identitas, witness terpisah, dan arsip dari head terverifikasi yang sama. Dari halaman awal pilot, buka **Periksa kit recovery secara offline**, pilih ketiga berkas, lalu jalankan pemeriksaan. Hasil cocok menunjukkan versi dan rekonsiliasi dari arsip. Identitas file/dataset dicocokkan ke binding witness. Topologi sheet dan status owner-only masih diperiksa saat pairing. Pemeriksaan lokal tidak menghubungi workbook, membuka sesi, atau mengimpor arsip. Mengganti berkas menghapus hasil lama. [Gate verifikasi aktual](GT2_PILOT_ACCEPTANCE_PLAN.md)
