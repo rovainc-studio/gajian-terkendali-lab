@@ -79,14 +79,14 @@ def hash_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def manifest(directory, withdrawal=False):
+def manifest(directory, withdrawal=False, *, license_name="licenses/NOBLE-HASHES.txt"):
     require(directory.is_dir() and not directory.is_symlink(), "Direktori artefak tidak sah.")
     paths = list(directory.rglob("*"))
     require(all(not path.is_symlink() for path in paths), "Artefak memuat symlink.")
     files = {path.relative_to(directory).as_posix(): path for path in paths if path.is_file()}
     fixed = {"_headers", "404.html", "index.html"}
     if not withdrawal:
-        fixed.add("licenses/NOBLE-HASHES.txt")
+        fixed.add(license_name)
     require(fixed <= files.keys() and all(name in fixed or matches(ASSET, name) for name in files),
             "Artefak memuat berkas di luar daftar izin.")
     assets = list(files.keys() - fixed)
@@ -251,8 +251,8 @@ def load_gate(bootstrap=False, *, from_bootstrap=False):
     return gate
 
 
-def prepare(candidate, destination):
-    approved = manifest(candidate)
+def prepare(candidate, destination, *, license_name="licenses/NOBLE-HASHES.txt"):
+    approved = manifest(candidate, license_name=license_name)
     print(f"Kandidat SHA-256 {manifest_digest(approved)}")
     destination.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(candidate / "_headers", destination / "_headers")

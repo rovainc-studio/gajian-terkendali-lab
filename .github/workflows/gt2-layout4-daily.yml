@@ -1,0 +1,115 @@
+name: GT2 Hosted Daily Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify artifacts, inspect existing private infrastructure, or publish
+        type: choice
+        options: [verify, preflight, publish]
+        default: verify
+      reviewed_sha:
+        description: Exact current main merge SHA
+        required: true
+        type: string
+      release_evidence:
+        description: Owner comment ID on Issue 41 for a write run
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# Serialize with the older Layout 4 workflow on the same Pages project.
+concurrency:
+  group: gt2-layout4-private
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test -- --maxWorkers=2
+      - run: npm exec vite -- build --config vite.layout4-hosted.config.ts
+      - run: python3 -B ops/layout4-delivery/test_daily_release.py
+      - name: Prepare reviewed candidate and withdrawal
+        run: |
+          mkdir "$RUNNER_TEMP/gt2-daily"
+          cp -R dist-layout4-hosted "$RUNNER_TEMP/gt2-daily/candidate"
+          python3 -B ops/layout4-delivery/daily_release.py prepare "$RUNNER_TEMP/gt2-daily/candidate" "$RUNNER_TEMP/gt2-daily/withdrawal"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gt2-layout4-daily-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2-daily
+          retention-days: 1
+          if-no-files-found: error
+
+  preflight:
+    name: Read-only Daily preflight
+    if: inputs.mode == 'preflight'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gt2-layout4-daily-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2-daily
+      - name: Check previously verified deployments and the new alias
+        env:
+          GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: python3 -B ops/layout4-delivery/daily_release.py preflight "$RUNNER_TEMP/gt2-daily/candidate" "$RUNNER_TEMP/gt2-daily/withdrawal"
+
+  publish:
+    name: Publish Daily Preview
+    if: inputs.mode == 'publish'
+    needs: verify
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --prefix ops/layout4-delivery --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gt2-layout4-daily-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2-daily
+      - name: Enforce release gate and verify private deployment
+        env:
+          GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          GT2_RELEASE_EVIDENCE: ${{ inputs.release_evidence }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: python3 -B ops/layout4-delivery/daily_release.py publish "$RUNNER_TEMP/gt2-daily/candidate" "$RUNNER_TEMP/gt2-daily/withdrawal"

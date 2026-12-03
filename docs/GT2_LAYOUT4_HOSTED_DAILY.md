@@ -22,3 +22,22 @@ GT_BROWSER_TOOLS=/path/ke/browser-tools node tests/layout4-daily-browser.mjs --h
 ```
 
 Artefak reproducible berada di `dist-layout4-hosted`. Tes Chromium memeriksa asset langsung, header, riwayat, pending, reset sesi, aliran transaksi dan axe. `GT_BROWSER_TOOLS` mengarah ke instalasi lokal Playwright dan axe. [Tes browser](../tests/layout4-daily-browser.mjs)
+
+## Publikasi privat dan penarikan
+
+Workflow **GT2 Hosted Daily Preview** hanya berjalan dari dispatch eksplisit pada SHA `main` yang sudah direview. Mode `verify` membangun kandidat dan halaman penarikan tanpa kredensial, lalu mencatat hash manifest. Mode `preflight` memakai GET untuk memeriksa token Pages, Service Auth, status dan Access produksi, hash preview sebelumnya dan rute alias harian. Artefak Actions memakai retensi satu hari dan anggaran organisasi tetap $0 dengan Usage blocked. [Workflow](../.github/workflows/gt2-layout4-daily.yml) · [Bukti batas biaya GitHub](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7348850665)
+
+Target publikasi satu-satunya adalah cabang preview `layout4-daily-private` pada proyek Direct Upload `gt2-native-alpha`. Alias lama `layout4-private` dan produksi v0.5.0 tetap terpisah. Bukti awal yang sudah dipakai untuk bootstrap tidak berlaku di sini. Mode `publish` hanya menerima satu percobaan pada SHA yang sama. Ia mengikat kedua parent merge, review independen, autentikasi, byte artefak, status alias, dan bukti owner berumur maksimal 24 jam. Jika verifikasi kandidat gagal setelah alias berpindah, workflow menyediakan satu upload halaman penarikan. Setelah hash halaman penarikan lulus, workflow dapat menghapus hanya ID preview kandidat gagal apabila alias sudah berpindah. Jika hasil upload tidak dapat dipastikan, jangan ulangi upload dari log gagal. Periksa status provider dan pemegang alias dahulu. [Status preview lama](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7351566260) · [Perilaku preview Pages](https://developers.cloudflare.com/pages/configuration/preview-deployments/)
+
+Komentar owner pada Issue #41 berjudul `GT2 Hosted Daily release evidence` diikuti blok JSON dengan field berikut.
+
+| Field | Nilai yang diperlukan |
+| --- | --- |
+| `project`, `branch`, `accessTeam` | `gt2-native-alpha`, `layout4-daily-private`, `gt2-native-alpha-pages.cloudflareaccess.com` |
+| `commit`, `reviewedHead`, `reviewedBase`, `reviewPr`, `reviewComment` | SHA merge `main`, kedua parent, PR dan komentar sumber berisi `GT2 independent review: pass` beserta SHA head/base |
+| `candidate`, `withdrawal` | SHA-256 dari output prepare, CI atau build lokal yang identik |
+| `stableDeployment`, `stableAsset`, `protectedPreviewDeployment`, `protectedPreview`, `previousDailyDeployment` | Ketetapan produksi, aset JS stabil, ID dan host immutable preview lama, serta ID pemegang alias harian atau string `none` |
+| `freePlan`, `githubUsageBlocked`, `wildcardPreviewAccess`, `freeRemaining`, `quotaEvidence`, `quotaObservedAt` | Ketiga status benar, angka kapasitas Direct Upload yang benar-benar terverifikasi minimal dua, ID komentar owner dengan bukti provider, waktu pengamatan ISO 8601 |
+| `expiresAt`, `pagesTokenValidUntil`, `accessTokenValidUntil` | Waktu berzona dengan jendela cukup untuk upload dan penarikan, tanpa mengirim nilai secret |
+
+Pemeriksaan otomatis mengikat asal komentar dan waktunya. Angka sisa hanya boleh diisi bila sumber provider benar-benar membuktikannya. Batas build yang diiklankan Cloudflare dan status Free secara umum tidak membuktikan sisa Direct Upload akun. Workflow memakai secret yang sudah diotorisasi. Jika token kedaluwarsa atau bukti kapasitas tidak tersedia, simpan artefak review dan tahan upload. Persiapan proof Google Sheets berikutnya tercatat terpisah. [Rencana proof Sheets](GT2_LAYOUT4_SHEETS_PROOF_PLAN.md)
