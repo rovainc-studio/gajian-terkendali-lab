@@ -1,0 +1,212 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Layout4, MemoryDevice, verifyArchive } from '../../engineering/layout4/client';
+import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
+import { ProofHttp } from '../../engineering/layout4/sheets-proof/http';
+import { CAP, appProperties, batchCall, fileCreate, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
+import { clock, expense, opening } from './fixtures';
+import { FILE, OWNER, RUN, SheetsProvider } from './sheets-proof-provider';
+
+async function paired(provider: SheetsProvider, beforeWrite?: () => Promise<void>) {
+  const initial = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, beforeWrite);
+  const client = new Layout4(initial.workbook, new MemoryDevice(), clock);
+  await client.pair(initial.invitation.witness);
+  return { ...initial, client };
+}
+
+type Client = Layout4<RestProofWorkbook>;
+const draft = (client: Client, id: string, amount = '200') => ({ ...client.stamp(id), kind: 'post' as const, payload: expense(amount) });
+const writes = (provider: SheetsProvider) => provider.calls.filter(call => call.channel === 'writes');
+const amount = (n: number) => String(980000 - n);
+
+describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
+  it('checks exact Drive and Sheets request shapes and reuses the financial projection', async () => {
+    const provider = new SheetsProvider();
+    const { client } = await paired(provider);
+    const result = await client.commit(draft(client, 'dummy-one'));
+    expect(result.projection).toMatchObject({ tracked: amount(223), difference: '0', count: 1 });
+    expect([...provider.guards.keys()]).toEqual([1, 2]);
+    expect(writes(provider)).toHaveLength(2);
+  });
+
+  it('checks the approved account before any workbook is created', async () => {
+    const provider = new SheetsProvider();
+    provider.email = 'other@example.invalid';
+    await expect(RestProofWorkbook.create(RUN, opening, provider.send, OWNER)).rejects.toThrow(/akun uji/);
+    expect(provider.calls.map(call => new URL(call.url).pathname)).toEqual(['/drive/v3/about']);
+  });
+
+  it('rejects a non-owner profile, visible sharing, incomplete permission pages, and forged application provenance', async () => {
+    const provider = new SheetsProvider();
+    await paired(provider);
+    const ownerPermission = provider.permissions;
+    provider.principal = 'other-user';
+    await expect(ownerBinding(provider.send, FILE, RUN, OWNER)).rejects.toThrow(/satu pemilik/);
+    provider.principal = 'fictional-owner-permission';
+    for (const invalid of [
+      { nextPageToken: 'unseen', ...ownerPermission as object },
+      { permissions: [{ id: provider.principal, type: 'user', role: 'owner', view: 'published' }] },
+      { permissions: [{ id: provider.principal, type: 'user', role: 'owner' }, { type: 'anyone', role: 'reader' }] },
+    ]) {
+      provider.permissions = invalid;
+      await expect(ownerBinding(provider.send, FILE, RUN, OWNER)).rejects.toThrow(/satu pemilik/);
+    }
+    provider.permissions = ownerPermission;
+    provider.identity.isAppAuthorized = false;
+    await expect(ownerBinding(provider.send, FILE, RUN, OWNER)).rejects.toThrow(/diotorisasi/);
+    provider.identity.isAppAuthorized = true;
+    provider.identity.appProperties = { ...appProperties(RUN), gt2Harness: 'forged' };
+    await expect(ownerBinding(provider.send, FILE, RUN, OWNER)).rejects.toThrow(/diotorisasi/);
+    expect(writes(provider)).toHaveLength(1);
+  });
+
+  it('rejects tempting calculated values, duplicate range offsets, and missing metadata before a write', async () => {
+    const provider = new SheetsProvider();
+    const { client } = await paired(provider);
+    provider.changeRead = result => { result.sheets[0].data[0] = result.sheets[0].data[1]; };
+    await expect(client.open()).rejects.toThrow(/dua kali/);
+    provider.changeRead = undefined;
+    provider.guards.get(1)!.visibility = 'DOCUMENT';
+    await expect(client.open()).rejects.toThrow(/guard PROJECT/);
+    provider.guards.get(1)!.visibility = 'PROJECT';
+    for (const userEnteredValue of [{ formulaValue: '="dummy"' }, { numberValue: 1 }]) {
+      provider.tamper('proof', { userEnteredValue });
+      await expect(client.commit(draft(client, 'blocked'))).rejects.toThrow();
+    }
+    expect(writes(provider)).toHaveLength(1);
+  });
+
+  it('releases two different candidates from the same head and retains only the accepted one', async () => {
+    const provider = new SheetsProvider();
+    let staged = 0;
+    let release!: () => void;
+    let ready!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const both = new Promise<void>(resolve => { ready = resolve; });
+    const wait = () => {
+      if (++staged === 2) ready();
+      return gate;
+    };
+    const { client: a, invitation } = await paired(provider, wait);
+    const wb = await RestProofWorkbook.join(invitation, provider.send, OWNER, wait);
+    const b = new Layout4(wb, new MemoryDevice(), clock);
+    await b.pair(invitation.witness);
+    const outcomes = Promise.allSettled([a.commit(draft(a, 'candidate-a', '1100')), b.commit(draft(b, 'candidate-b', '1300'))]);
+    await both;
+    expect(writes(provider)).toHaveLength(1);
+    expect(a.device.read().state?.pending).not.toEqual(b.device.read().state?.pending);
+    release();
+    const [first, second] = await outcomes;
+    expect([first.status, second.status].sort()).toEqual(['fulfilled', 'rejected']);
+    const [winner, loser] = first.status === 'fulfilled' ? [a, b] : [b, a];
+    const expected = first.status === 'fulfilled' ? 1123 : 1323;
+    expect(await winner.open()).toMatchObject({ tracked: amount(expected), difference: '0', count: 1 });
+    const accepted = writes(provider).length;
+    await expect(loser.retry()).rejects.toThrow();
+    expect(writes(provider)).toHaveLength(accepted);
+    expect(loser.device.read().state?.pending).toBeTruthy();
+    expect([...provider.guards.keys()]).toEqual([1, 2]);
+  });
+
+  it('resends byte-identical staged JSON on verified old head and recovers a lost provider ACK by readback', async () => {
+    const provider = new SheetsProvider();
+    const { client } = await paired(provider);
+    await expect(client.commit(draft(client, 'before-send'), 'before')).rejects.toThrow(/Simulasi/);
+    expect(writes(provider)).toHaveLength(1);
+    const pending = client.device.read().state?.pending;
+    await expect(client.retry('after')).rejects.toThrow(/Simulasi/);
+    expect(client.device.read().state?.pending).toBe(pending);
+    const transmitted = writes(provider).at(-1)?.body;
+    await client.retry();
+    expect(writes(provider).filter(call => call.body === transmitted)).toHaveLength(1);
+    provider.refuseBeforeApply = true;
+    await expect(client.commit(draft(client, 'no-ack-no-apply'))).rejects.toThrow(/not applied/);
+    const firstAttempt = writes(provider).at(-1)?.body;
+    await client.retry();
+    expect(writes(provider).at(-1)?.body).toBe(firstAttempt);
+    expect(writes(provider).filter(call => call.body === firstAttempt)).toHaveLength(2);
+    provider.failAck = true;
+    await expect(client.commit(draft(client, 'lost-ack'))).rejects.toThrow(/response lost/);
+    expect(client.device.read().state?.proof.head.version).toBe(2);
+    await client.retry();
+    expect(writes(provider)).toHaveLength(5);
+    expect(await client.open()).toMatchObject({ tracked: amount(669), difference: '0', count: 3 });
+    await expect(client.commit(draft(client, 'lost-ack'))).rejects.toThrow(/sudah dipakai/);
+    expect(writes(provider)).toHaveLength(5);
+  });
+
+  it('halts a staged retry if physical current data was changed and detects partial atomic rejection', async () => {
+    const provider = new SheetsProvider();
+    const { client, workbook } = await paired(provider);
+    expect(await workbook.proveAtomicRejection()).toBe(400);
+    provider.violateAtomicity = true;
+    await expect(workbook.proveAtomicRejection()).rejects.toThrow(/sel fixture/);
+    const before = writes(provider).length;
+    await expect(client.commit(draft(client, 'pending-physical'), 'before')).rejects.toThrow(/Simulasi/);
+    provider.tamper('checkpoint', { userEnteredValue: { stringValue: 'altered' } });
+    await expect(client.retry()).rejects.toThrow();
+    expect(writes(provider)).toHaveLength(before);
+  });
+
+  it('downloads bounded archive ranges and verifies replay against a separately held witness', async () => {
+    const provider = new SheetsProvider();
+    const { client, workbook, invitation } = await paired(provider);
+    for (let n = 1; n <= 9; n++) await client.commit(draft(client, 'archive-' + n));
+    const independent = client.witness();
+    const archive = await client.exportArchive();
+    expect(verifyArchive(workbook.binding, archive, independent)).toBeDefined();
+    expect(() => verifyArchive(workbook.binding, archive, invitation.witness)).toThrow(/head/);
+    provider.tamper('record/1', { userEnteredValue: { stringValue: 'tamper' } });
+    await expect(client.exportArchive()).rejects.toThrow();
+  });
+});
+
+describe('Proof HTTP limits using an injected fetch', () => {
+  function environment(statuses: number[], retryAfter?: string, lifetime = 1_000_000) {
+    let now = 0;
+    const sleep = vi.fn(async (ms: number) => { now += ms; });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('{}', { status: statuses.shift() ?? 200,
+      headers: retryAfter ? { 'Retry-After': retryAfter } : {} }));
+    const http = new ProofHttp({ token: 'mock-token', expiresAt: lifetime }, lifetime, new AbortController().signal, fetcher, () => now, sleep);
+    return { http, fetcher, sleep };
+  }
+
+  it.each([401, 403])('stops the profile on HTTP %i with no subsequent network call', async status => {
+    const { http, fetcher } = environment([status, 200]);
+    await expect(http.send(topology(FILE))).rejects.toMatchObject({ status });
+    await expect(http.send(topology(FILE))).rejects.toThrow(/otorisasi/);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses bounded paced retries for read-only POST and never retries an HTTP write or Drive create', async () => {
+    const { http, fetcher, sleep } = environment([429, 429, 200, 429, 429], '1');
+    const filteredRead = readRequest(FILE, 0, ['proof']).call;
+    await expect(http.send(filteredRead)).resolves.toEqual({});
+    expect(sleep.mock.calls).toEqual([[2100], [2100]]);
+    expect(http.counts.reads).toBe(3);
+    await expect(http.send(batchCall(FILE, []))).rejects.toMatchObject({ status: 429 });
+    await expect(http.send(fileCreate(RUN))).rejects.toMatchObject({ status: 429 });
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' });
+  });
+
+  it('does not exceed retry count, aborts long backoff or deadline, and blocks endpoint mismatch', async () => {
+    const fast = environment([429, 429, 429, 200]);
+    await expect(fast.http.send(topology(FILE))).rejects.toMatchObject({ status: 429 });
+    expect(fast.fetcher).toHaveBeenCalledTimes(3);
+    const slow = environment([429, 200], '6');
+    await expect(slow.http.send(topology(FILE))).rejects.toMatchObject({ status: 429 });
+    await expect(slow.http.send({ ...topology(FILE), url: 'https://example.com/sheets' })).rejects.toThrow(/daftar izin/);
+    expect(slow.fetcher).toHaveBeenCalledTimes(1);
+    const short = environment([429, 200], '1', 2000);
+    await expect(short.http.send(topology(FILE))).rejects.toThrow(/berakhir/);
+    expect(short.fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts requests including retries and stops at the per-profile budget', async () => {
+    const { http, fetcher } = environment([]);
+    for (let n = 0; n < CAP.drive; n++) await http.send(fileCreate(RUN));
+    await expect(http.send(fileCreate(RUN))).rejects.toThrow(/Batas permintaan/);
+    expect(fetcher).toHaveBeenCalledTimes(CAP.drive);
+    expect(http.counts).toMatchObject({ drive: CAP.drive, statuses: { 200: CAP.drive } });
+  });
+});

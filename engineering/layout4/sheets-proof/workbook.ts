@@ -1,0 +1,195 @@
+import type { WorkbookTransport } from '../client';
+import type { Setup } from '../finance';
+import { bootstrap, verifyTrusted } from '../journal';
+import type { Batch, ReadPlan, View } from '../journal';
+import type { Archive, Fault } from '../mock';
+import { DENSE_COLUMNS, DENSE_ROWS, readDenseCell, stageDenseWrites } from '../sheets-grid';
+import type { StoredCell } from '../sheets-grid';
+import { LIMIT, bytes, check, decode, encode, encodeEqual } from '../wire';
+import type { Binding, Proof } from '../wire';
+import { CAP, TITLE, batchCall, decodeGrid, fileCreate, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
+  updateCells, verifiedOwner, verifyGuards } from './protocol';
+import type { Call, Send } from './protocol';
+import { ProofHttpError } from './http';
+
+type Identity = Readonly<{ fileId: string; run: string; sheetId: number }>;
+export type Invitation = Identity & Readonly<{ witness: Proof }>;
+type Cells = Map<number, string | null>;
+
+const records = (first: number, count: number) => Array.from({ length: count }, (_, n) => 'record/' + (first + n));
+const series = (key: string, first: number, count: number) => Array.from({ length: count }, (_, n) => key + '/' + (first + n));
+const core = ['access', 'proof', 'checkpoint'] as const;
+
+function at(cells: Cells, offset: number) {
+  const value = cells.get(offset);
+  check(value !== undefined, 'Sel fisik belum diminta dari Sheets.');
+  return value;
+}
+
+function batchWrites(batch: Batch): StoredCell[] {
+  const version = batch.proof.head.version;
+  return [...batch.cells, ['proof', encode(batch.proof)], ['checkpoint', batch.checkpoint], ['guard/' + version, encode(batch.guard)],
+    ['record/' + version, batch.record], ...(batch.closed ? [[`manifest/${batch.closed.closed.segment}`, encode(batch.closed)] as const] : [])];
+}
+
+async function sendBatch(send: Send, call: Call, id: string, count: number) {
+  const result = await send(call) as { spreadsheetId?: string; replies?: unknown[] };
+  check(result?.spreadsheetId === id && Array.isArray(result.replies) && result.replies.length === count,
+    'Respons batch belum pasti. Periksa kandidat pending.');
+}
+
+/** An isolated workbook with no default network port and no persisted credential or pending across profiles. */
+export class RestProofWorkbook implements WorkbookTransport {
+  private last?: { plan: string; cells: Cells; view: View };
+  private staged?: { raw: string; call: Call; count: number; checked: Cells };
+
+  private constructor(readonly binding: Binding, private readonly identity: Identity, private readonly send: Send, private readonly approvedOwner: string,
+    private readonly beforeWrite?: () => Promise<void>) {}
+
+  static async create(run: string, setup: Setup, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>) {
+    await verifiedOwner(send, approvedOwner);
+    const created = await send(fileCreate(run)) as { id?: unknown };
+    const fileId = created?.id;
+    check(typeof fileId === 'string', 'Pembuatan dummy belum pasti. Jangan membuat ulang.');
+    const binding = await ownerBinding(send, fileId, run, approvedOwner);
+    const sheetId = seedSheet(fileId, await send(topology(fileId)));
+    const initial = bootstrap(binding, setup);
+    const cells = stageDenseWrites([...initial.cells, ['access', initial.access], ['proof', encode(initial.proof)],
+      ['guard/0', encode(initial.guard)], ['checkpoint', initial.checkpoint], ['setup', encode(setup)]], () => null);
+    const requests = [{ updateSheetProperties: { properties: { sheetId, title: TITLE, gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } },
+      fields: 'title,gridProperties.rowCount,gridProperties.columnCount' } }, ...updateCells(sheetId, cells), metadataGuard(0)];
+    await sendBatch(send, batchCall(fileId, requests), fileId, requests.length);
+    const identity = { fileId, run, sheetId };
+    return { workbook: new RestProofWorkbook(binding, identity, send, approvedOwner, beforeWrite),
+      invitation: { ...identity, witness: initial.proof } satisfies Invitation };
+  }
+
+  static async join(invitation: Invitation, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>) {
+    const { fileId, run, sheetId, witness } = structuredClone(invitation);
+    check(Number.isSafeInteger(sheetId) && sheetId >= 0, 'ID sheet dummy tidak sah.');
+    const binding = await ownerBinding(send, fileId, run, approvedOwner);
+    verifyTrusted(binding, witness);
+    check(witness.head.version <= CAP.versions, 'Head berada di luar batas proof.');
+    return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, approvedOwner, beforeWrite);
+  }
+
+  async recheckOwner() {
+    const { fileId, run } = this.identity;
+    check(encodeEqual(await ownerBinding(this.send, fileId, run, this.approvedOwner), this.binding), 'Pemilik workbook berbeda.');
+  }
+
+  private async cells(addresses: readonly string[]) {
+    const { fileId, sheetId } = this.identity;
+    const request = readRequest(fileId, sheetId, addresses);
+    return decodeGrid(fileId, sheetId, request.ranges, await this.send(request.call));
+  }
+
+  private head(cells: Cells, metadata: unknown[]) {
+    const proof = decode<Proof>(readDenseCell('proof', offset => at(cells, offset)) ?? '');
+    verifyTrusted(this.binding, proof);
+    verifyGuards(metadata, proof.head.version);
+    return proof;
+  }
+
+  async read(plan: ReadPlan) {
+    const { active, guard, manifest, row } = plan;
+    check([active.first, active.count, guard, manifest].every(Number.isSafeInteger) && active.first >= 1 && active.count >= 0 &&
+      active.first + active.count <= CAP.versions + 1 && guard >= 0 && guard <= CAP.versions &&
+      manifest >= -1 && manifest < CAP.versions && (row === undefined || Number.isSafeInteger(row) && row >= 1 && row <= CAP.versions) &&
+      plan.cells.length <= 1024 && plan.cells.every(key => /^(ib|ih|t)\//.test(key)), 'Rencana baca keluar dari batas proof.');
+    const history = records(active.first, active.count);
+    const keys = [...core, 'guard/' + guard, ...history, ...plan.cells, ...(manifest < 0 ? [] : ['manifest/' + manifest]),
+      ...(row === undefined ? [] : ['record/' + row])];
+    const { cells, metadata } = await this.cells(keys);
+    this.head(cells, metadata);
+    const get = (name: string) => readDenseCell(name, offset => at(cells, offset));
+    const access = get('access'), proof = get('proof'), checkpoint = get('checkpoint');
+    check(access !== null && proof !== null && checkpoint !== null, 'Identitas atau checkpoint workbook dummy hilang.');
+    const view: View = { access, proof, checkpoint, guard: get('guard/' + guard), manifest: manifest < 0 ? null : get('manifest/' + manifest),
+      active: history.map(get), row: row === undefined ? null : get('record/' + row), cells: plan.cells.map(key => [key, get(key)]) };
+    this.last = { plan: encode(plan), cells, view };
+    return JSON.stringify(view);
+  }
+
+  preflight(plan: ReadPlan, raw: string) {
+    const last = this.last;
+    check(last?.plan === encode(plan), 'Tidak ada respons fisik untuk batch dummy ini.');
+    const batch = decode<Batch>(raw);
+    verifyTrusted(this.binding, batch.proof);
+    const previous = decode<Proof>(last.view.proof);
+    check(batch.previous === previous.digest && batch.proof.head.version === previous.head.version + 1, 'Head batch dummy berubah.');
+    const writes = batchWrites(batch);
+    const physical = stageDenseWrites(writes, offset => at(last.cells, offset));
+    const requests = [...updateCells(this.identity.sheetId, physical), metadataGuard(batch.proof.head.version)];
+    const call = batchCall(this.identity.fileId, requests);
+    check(bytes(call.body!) <= LIMIT.batchBytes, 'Batch fisik dummy melampaui batas byte.');
+    this.staged = { raw, call, count: requests.length, checked: last.cells };
+  }
+
+  async atomic(raw: string, fault?: Fault) {
+    const staged = this.staged, last = this.last;
+    check(staged?.raw === raw && last && staged.checked.size === last.cells.size &&
+      [...staged.checked].every(([offset, value]) => last.cells.get(offset) === value),
+    'Kandidat fisik berubah atau tidak lagi tersedia. Hentikan tanpa kirim ulang.');
+    if (this.beforeWrite) await this.beforeWrite();
+    if (fault === 'before') throw new Error('Simulasi putus sebelum pengiriman.');
+    await sendBatch(this.send, staged.call, this.identity.fileId, staged.count);
+    if (fault === 'after') throw new Error('Simulasi respons hilang sesudah provider mengakui batch.');
+  }
+
+  async proveAtomicRejection() {
+    const initial = await this.cells(['proof', 'access', 'probe']);
+    const head = this.head(initial.cells, initial.metadata);
+    check(head.head.version < CAP.versions &&
+      readDenseCell('probe', offset => at(initial.cells, offset)) === null, 'Sel probe harus kosong dan run masih dalam batas.');
+    // Write a reserved sentinel first, then attempt the already occupied version-zero guard.
+    const alternate = stageDenseWrites([['probe', 'dummy-incomplete-atomic-batch']], () => null);
+    const requests = [...updateCells(this.identity.sheetId, alternate), metadataGuard(0)];
+    let rejection: unknown;
+    try { await sendBatch(this.send, batchCall(this.identity.fileId, requests), this.identity.fileId, requests.length); }
+    catch (error) { rejection = error; }
+    const after = await this.cells(['proof', 'access', 'probe']);
+    const access = (snapshot: Cells) => readDenseCell('access', offset => at(snapshot, offset));
+    check(encodeEqual(this.head(after.cells, after.metadata), head) && access(initial.cells) === access(after.cells) &&
+      readDenseCell('probe', offset => at(after.cells, offset)) === null, 'Batch cacat mengubah jurnal atau sel fixture. Hentikan proof.');
+    check(rejection instanceof ProofHttpError && [400, 409].includes(rejection.status),
+      'Penolakan atomik belum terbukti dari respons provider.');
+    return rejection.status;
+  }
+
+  async exportRaw(): Promise<string> {
+    await this.recheckOwner();
+    const initial = await this.cells([...core, 'setup']);
+    const trusted = this.head(initial.cells, initial.metadata);
+    const { version, active } = trusted.head;
+    check(active.segment <= version, 'Jumlah segmen arsip tidak sah.');
+    const read = (key: string) => readDenseCell(key, offset => at(initial.cells, offset));
+    const setup = decode<Setup>(read('setup') ?? '');
+    const checkpoint = read('checkpoint');
+    check(typeof checkpoint === 'string', 'Checkpoint arsip hilang.');
+    const rows: string[] = [], guards: string[] = [], manifests: string[] = [];
+    for (let first = 0; first <= version; first += 8) {
+      const count = Math.min(8, version + 1 - first);
+      const r = first === 0 ? records(1, count - 1) : records(first, count);
+      const g = series('guard', first, count);
+      const m = series('manifest', first, Math.max(0, Math.min(count, active.segment - first)));
+      const response = await this.cells(['proof', ...r, ...g, ...m]);
+      check(encodeEqual(this.head(response.cells, response.metadata), trusted), 'Head bergerak selama ekspor arsip.');
+      function append(target: string[], names: string[]) {
+        for (const key of names) {
+          const literal = readDenseCell(key, offset => at(response.cells, offset));
+          check(typeof literal === 'string', 'Bagian arsip terpotong.');
+          target.push(literal);
+        }
+      }
+      append(rows, r);
+      append(guards, g);
+      append(manifests, m);
+    }
+    const final = await this.cells(core);
+    check(encodeEqual(this.head(final.cells, final.metadata), trusted) &&
+      readDenseCell('checkpoint', offset => at(final.cells, offset)) === checkpoint &&
+      readDenseCell('access', offset => at(final.cells, offset)) === read('access'), 'Head, checkpoint atau binding berubah selama ekspor.');
+    return encode({ layout: 4, binding: this.binding, setup, proof: encode(trusted), checkpoint, records: rows, guards, manifests } satisfies Archive);
+  }
+}

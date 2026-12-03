@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite --strictPort",
     "dev:v050": "vite --mode connected-alpha --config vite.v050.config.ts",
+    "dev:layout4-sheets-proof": "vite --config vite.layout4-sheets-proof.config.ts --mode layout4-sheets-proof",
     "dev:connected": "vite --mode connected-alpha --strictPort",
     "dev:native": "vite --host 127.0.0.1 --strictPort --mode native-preview",
     "typecheck": "tsc --noEmit",

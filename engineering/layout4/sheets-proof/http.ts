@@ -1,0 +1,106 @@
+import type { GoogleSession } from '../../../src/google/oauth';
+import { LIMIT, bytes, check } from '../wire';
+import { CAP } from './protocol';
+import type { Call, Send } from './protocol';
+
+export class ProofHttpError extends Error {
+  constructor(readonly status: number, readonly channel: Call['channel']) {
+    super('Google menolak permintaan dummy (HTTP ' + status + ').');
+  }
+}
+
+const permitted = /^https:\/\/(?:www\.googleapis\.com\/drive\/v3\/(?:about|files(?:\/[A-Za-z0-9_-]+(?:\/permissions)?)?)|sheets\.googleapis\.com\/v4\/spreadsheets\/[A-Za-z0-9_-]+(?::(?:getByDataFilter|batchUpdate))?)(?:\?[^#\s]*)?$/;
+
+async function boundedJson(response: Response, limit: number, count: (length: number) => void) {
+  const reader = response.body?.getReader();
+  check(reader, 'Body respons dummy hilang.');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const parts: string[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      count(part.value.byteLength);
+      check(size <= limit, 'Respons dummy melampaui batas byte.');
+      parts.push(decoder.decode(part.value, { stream: true }));
+    }
+    return JSON.parse(parts.join('') + decoder.decode()) as unknown;
+  } catch {
+    void reader.cancel().catch(() => undefined);
+    throw new Error('Respons dummy hilang, tidak sah, atau terlalu besar. Verifikasi head sebelum melanjutkan.');
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** One local budget per profile. The two allocated budgets total 240/90/30. */
+export class ProofHttp {
+  readonly counts = { drive: 0, reads: 0, writes: 0, sentBytes: 0, receivedBytes: 0, statuses: {} as Record<string, number> };
+  private busy = false;
+  private stopped = false;
+  private nextRequest = 0;
+
+  constructor(private readonly session: GoogleSession, private readonly deadline: number,
+    private readonly signal: AbortSignal, private readonly fetcher: typeof fetch,
+    private readonly clock = Date.now, private readonly sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms))) {}
+
+  private checkWindow(extraMs = 0) {
+    check(!this.stopped && this.session.token && !this.signal.aborted &&
+      this.clock() + extraMs < Math.min(this.deadline, this.session.expiresAt), 'Jendela pengujian atau otorisasi dummy berakhir.');
+  }
+
+  readonly send: Send = async call => {
+    this.checkWindow();
+    check(permitted.test(call.url), 'Endpoint dummy berada di luar daftar izin.');
+    const path = new URL(call.url).pathname;
+    const drive = path.startsWith('/drive/');
+    const onDriveCreate = path === '/drive/v3/files';
+    const writes = path.endsWith(':batchUpdate'), rangeRead = path.endsWith(':getByDataFilter');
+    check(call.channel === (drive ? 'drive' : writes ? 'writes' : 'reads') &&
+      (call.body !== undefined) === (onDriveCreate || writes || rangeRead), 'Metode atau anggaran endpoint dummy tidak cocok.');
+    check(!this.busy, 'Satu permintaan aktif per profil dummy.');
+    check(!call.body || bytes(call.body) <= LIMIT.batchBytes, 'Permintaan dummy melampaui batas byte.');
+    this.busy = true;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        const delay = Math.max(0, this.nextRequest - this.clock());
+        this.checkWindow(delay);
+        if (delay) await this.sleep(delay);
+        this.checkWindow();
+        check(this.counts[call.channel] < CAP[call.channel], 'Batas permintaan profil dummy tercapai.');
+        this.counts[call.channel]++;
+        this.counts.sentBytes += bytes(call.body ?? '');
+        // Each of the two profiles has strictly fewer than 30 requests per rolling minute.
+        this.nextRequest = this.clock() + 2100;
+        let response: Response;
+        try {
+          response = await this.fetcher(call.url, {
+            method: call.body === undefined ? 'GET' : 'POST', body: call.body,
+            headers: { Authorization: 'Bearer ' + this.session.token, ...(call.body ? { 'Content-Type': 'application/json' } : {}) },
+            cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+            signal: AbortSignal.any([this.signal, AbortSignal.timeout(Math.min(20_000, this.deadline - this.clock(), this.session.expiresAt - this.clock()))]),
+          });
+        } catch {
+          throw new Error('Respons Google belum pasti. Jangan ulangi penulisan sebelum memeriksa pending.');
+        }
+        const code = String(response.status);
+        this.counts.statuses[code] = (this.counts.statuses[code] ?? 0) + 1;
+        if (response.ok) return await boundedJson(response, LIMIT.routineBytes, length => { this.counts.receivedBytes += length; });
+        void response.body?.cancel().catch(() => undefined);
+        if (response.status === 401 || response.status === 403) this.stopped = true;
+        // Drive creates and Sheets writes are always checked from pending, never retried by HTTP.
+        const safe = call.channel === 'reads' || call.channel === 'drive' && call.body === undefined;
+        const header = response.headers.get('Retry-After');
+        const jitter = 100 + Math.floor(Math.random() * 150);
+        const retryAt = header === null ? 500 * (2 ** attempt) + jitter : /^\d+$/.test(header) ?
+          Number(header) * 1000 : Math.max(0, Date.parse(header) - this.clock());
+        if (response.status !== 429 || !safe || attempt >= 2 || !Number.isFinite(retryAt) || retryAt > 5000) {
+          throw new ProofHttpError(response.status, call.channel);
+        }
+        this.nextRequest = Math.max(this.nextRequest, this.clock() + retryAt);
+      }
+    } finally { this.busy = false; }
+  };
+}
