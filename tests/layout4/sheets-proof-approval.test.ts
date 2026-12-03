@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { checkedApproval, claimRole } from '../../engineering/layout4/sheets-proof/local-approval';
+import { bindInvitation, checkedApproval, claimRole } from '../../engineering/layout4/sheets-proof/local-approval';
 
 const id = '7364958712';
 const url = 'https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-' + id;
@@ -18,7 +18,8 @@ describe('Actual-run approval and one-time local roles', () => {
     expect(() => checkedApproval(url.replace(id, '7364958711'), lookup)).toThrow(/setelah checkpoint/);
     expect(lookup).not.toHaveBeenCalled();
     for (const invalid of [{ ...comment, user: { id: 1 } }, { ...comment, issue_url: comment.issue_url.replace('41', '61') },
-      { ...comment, body: 'Keep preparing the proof.' }, { ...comment, id: 61 }]) {
+      { ...comment, body: 'Keep preparing the proof.' }, { ...comment, body: 'Denied.\n' + comment.body },
+      { ...comment, body: '```\n' + comment.body + '\n```' }, { ...comment, id: 61 }]) {
       expect(() => checkedApproval(url, () => invalid)).toThrow(/belum memuat persetujuan/);
     }
   });
@@ -29,11 +30,17 @@ describe('Actual-run approval and one-time local roles', () => {
       const now = 10_000;
       expect(() => claimRole(directory, id, 'B', 0, now, 60)).toThrow();
       expect(() => claimRole(directory, id, 'A', now + 1, now, 60)).toThrow(/tidak sah/);
-      const deadline = claimRole(directory, id, 'A', now - 500, now, 60);
+      const { deadline, key } = claimRole(directory, id, 'A', now - 500, now, 60);
+      const invitation = 'a'.repeat(64);
       expect(() => claimRole(directory, id, 'A', now, now, 60)).toThrow();
       expect(() => claimRole(directory, id, 'B', 0, deadline, 60)).toThrow(/tidak sah/);
-      expect(claimRole(directory, id, 'B', now + 3, now + 1, 60)).toBe(deadline);
-      expect(() => claimRole(directory, id, 'B', now + 4, now + 4, 60)).toThrow();
+      expect(() => claimRole(directory, id, 'B', 0, now, 60, invitation)).toThrow();
+      expect(() => bindInvitation(directory, id, 'b'.repeat(64), invitation, now)).toThrow();
+      bindInvitation(directory, id, key, invitation, now);
+      expect(() => bindInvitation(directory, id, key, 'b'.repeat(64), now)).toThrow();
+      expect(() => claimRole(directory, id, 'B', 0, now, 60, 'b'.repeat(64))).toThrow(/Undangan/);
+      expect(claimRole(directory, id, 'B', now + 3, now + 1, 60, invitation)).toEqual({ deadline });
+      expect(() => claimRole(directory, id, 'B', now + 4, now + 4, 60, invitation)).toThrow();
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

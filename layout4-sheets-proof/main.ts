@@ -4,7 +4,7 @@ import { RestProofWorkbook } from '../engineering/layout4/sheets-proof/workbook'
 import type { Invitation } from '../engineering/layout4/sheets-proof/workbook';
 import { CAP } from '../engineering/layout4/sheets-proof/protocol';
 import { ProofHttp, ProofHttpError } from '../engineering/layout4/sheets-proof/http';
-import { check, encodeEqual } from '../engineering/layout4/wire';
+import { check, encode, encodeEqual, hash } from '../engineering/layout4/wire';
 import type { Proof } from '../engineering/layout4/wire';
 import { authorize, loadIdentity } from '../src/google/oauth';
 import { opening, clock, expense } from '../tests/layout4/fixtures';
@@ -76,9 +76,10 @@ async function start(choice: 'A' | 'B') {
   role = choice;
   const session = await authorize(clientId, abort.signal);
   const claim = await fetch('/_layout4_sheets_proof/claim', { method: 'POST', cache: 'no-store', credentials: 'omit',
-    signal: abort.signal, headers: { 'x-gt2-proof-role': choice, 'x-gt2-proof-start': String(started) } });
-  check(claim.ok, 'Peran sudah diklaim atau jendela uji habis. Jangan mulai ulang.');
-  const { deadline } = await claim.json() as { deadline: number };
+    signal: abort.signal, headers: { 'x-gt2-proof-role': choice, 'x-gt2-proof-start': String(started),
+      ...(source ? { 'x-gt2-proof-invitation': hash(encode(source)) } : {}) } });
+  check(claim.ok, 'Peran sudah diklaim atau undangan atau jendela uji tidak sah. Jangan mulai ulang.');
+  const { deadline, key } = await claim.json() as { deadline: number; key?: string };
   check(Number.isSafeInteger(deadline) && deadline > Date.now() && (!source || source.deadline === deadline), 'Jendela uji tidak cocok.');
   http = new ProofHttp(session, deadline, abort.signal, (...args) => fetch(...args));
   if (source) {
@@ -92,6 +93,12 @@ async function start(choice: 'A' | 'B') {
   check(encodeEqual(bootstrap(workbook.binding, opening).proof, ticket.witness), 'Witness awal berbeda dari fixture independen.');
   client = new Layout4(workbook, new MemoryDevice(), clock);
   await client.pair(ticket.witness);
+  if (role === 'A') {
+    check(key, 'Klaim pembuat belum pasti.');
+    const bound = await fetch('/_layout4_sheets_proof/bind', { method: 'POST', cache: 'no-store', credentials: 'omit',
+      signal: abort.signal, headers: { 'x-gt2-proof-role': role, 'x-gt2-proof-key': key, 'x-gt2-proof-invitation': hash(encode(ticket)) } });
+    check(bound.status === 204, 'Undangan tidak terikat pada run. Hentikan dan jangan buat ulang.');
+  }
   exchange.value = role === 'A' ? JSON.stringify(ticket) : '';
   controls.arm.disabled = false;
   record('Head 0 dan Rp980.000 terverifikasi. Profil A membagikan undangan awal ke profil B secara langsung.');

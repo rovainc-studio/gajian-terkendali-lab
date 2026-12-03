@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { CAP } from './engineering/layout4/sheets-proof/protocol';
-import { checkedApproval, claimRole } from './engineering/layout4/sheets-proof/local-approval';
+import { bindInvitation, checkedApproval, claimRole } from './engineering/layout4/sheets-proof/local-approval';
 
 const host = 'localhost';
 const port = 5173;
@@ -61,19 +61,28 @@ export default defineConfig(({ command, mode, isPreview }) => {
             response.end();
             return;
           }
-          if (request.url === '/_layout4_sheets_proof/claim') {
+          const claim = request.url === '/_layout4_sheets_proof/claim';
+          const bind = request.url === '/_layout4_sheets_proof/bind';
+          if (claim || bind) {
             const role = request.headers['x-gt2-proof-role'];
             if (request.method !== 'POST' || request.headers.origin !== 'http://' + host + ':' + port ||
-                request.headers['sec-fetch-site'] !== 'same-origin' || (role !== 'A' && role !== 'B')) {
+                request.headers['sec-fetch-site'] !== 'same-origin' || (role !== 'A' && role !== 'B') || bind && role !== 'A') {
               response.statusCode = 403;
               response.end();
               return;
             }
             try {
-              const deadline = claimRole(claims, commentId, role, Number(request.headers['x-gt2-proof-start']), Date.now(), CAP.minutes);
-              response.setHeader('Content-Type', 'application/json');
-              response.setHeader('Cache-Control', 'no-store');
-              response.end(JSON.stringify({ deadline }));
+              const invitation = request.headers['x-gt2-proof-invitation'];
+              if (bind) {
+                bindInvitation(claims, commentId, request.headers['x-gt2-proof-key'], invitation, Date.now());
+                response.statusCode = 204;
+                response.end();
+              } else {
+                const result = claimRole(claims, commentId, role, Number(request.headers['x-gt2-proof-start']), Date.now(), CAP.minutes, invitation);
+                response.setHeader('Content-Type', 'application/json');
+                response.setHeader('Cache-Control', 'no-store');
+                response.end(JSON.stringify(result));
+              }
             } catch {
               response.statusCode = 409;
               response.end();
