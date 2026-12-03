@@ -187,10 +187,24 @@ try {
   assert.equal(await b.getByRole('button', { name: 'Simpan rencana anggaran' }).count(), 0);
   assert.equal(writes(), 13);
   const combined = count();
+  // Extra fault control after the planned sequence. Fail the integrity
+  // check during an ordinary read, before any new pending state exists.
+  await a.route('**/_layout4_connected/fixture', async route => {
+    if (route.request().postDataJSON().channel !== 'reads') return route.fallback();
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, developerMetadata: [] } });
+  }, { times: 1 });
+  await click(a, 'Perbarui checkpoint');
+  await status(a, /Run dihentikan tanpa kirim ulang/);
+  assert(await a.getByRole('button', { name: 'Simpan transaksi', exact: true }).isDisabled());
+  await click(b, 'Lihat pemakaian run');
+  await b.getByRole('alert').filter({ hasText: /ditolak oleh loopback/ }).waitFor();
+  assert.equal(writes(), 13);
   assert.deepEqual(outside, []);
   assert.deepEqual(pageErrors, []);
   console.log(JSON.stringify({ mode: 'rehearsal-fixture', writer, combined, head: 12, cash: 981250, savings: 80240,
-    delta: 0, retryWrites: 0, readerWrites: 0, outsideRequests: outside.length }));
+    delta: 0, retryWrites: 0, readerWrites: 0, invalidHistoryHalted: true, outsideRequests: outside.length }));
 } finally {
   await browser?.close();
   await new Promise((done, fail) => server.httpServer.close(error => error ? fail(error) : done()));

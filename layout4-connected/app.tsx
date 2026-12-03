@@ -107,6 +107,7 @@ export function connectedApp<Entry, PilotHistory>(
           setSourceConfirmed(false);
           setStatus(local?.pending ? 'Checkpoint pending tersedia.' : 'Workbook dummy terverifikasi.');
         } catch (error) {
+          if (__GT2_BOUNDED_PILOT__) await connection.halt();
           connection.close();
           throw error;
         }

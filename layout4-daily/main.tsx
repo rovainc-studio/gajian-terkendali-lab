@@ -10,6 +10,7 @@ import { projection } from '../engineering/layout4/finance';
 import { DenseSheetsGrid } from '../engineering/layout4/sheets-grid';
 import { LIMIT, check, decode, encodeEqual } from '../engineering/layout4/wire';
 import type { Proof } from '../engineering/layout4/wire';
+import { SimulatedAcknowledgmentLoss } from '../engineering/layout4/sheets-proof/workbook';
 import { binding, time } from './fixture';
 import { statusAt } from '../engineering/m3_1-native/account-registry';
 import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
@@ -281,10 +282,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       } catch {
         setUnavailable(true);
       }
-      if (initial?.halt && blocked && (!(error instanceof Error) || error.message !== 'Simulasi respons hilang sesudah provider mengakui batch.')) {
+      if (initial?.halt && !(blocked && error instanceof SimulatedAcknowledgmentLoss)) {
         setUnavailable(true);
         await initial.halt();
-        setStatus('Hasil batch pilot belum terverifikasi. Run dihentikan tanpa kirim ulang.');
+        setStatus('Verifikasi pilot gagal. Run dihentikan tanpa kirim ulang.');
         return;
       }
       setPending(value => value || blocked);
@@ -323,7 +324,6 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         setNeedsRefresh(true);
       } else {
         setUnavailable(true);
-        await initial?.halt?.();
       }
       throw error;
     }

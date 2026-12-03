@@ -14,6 +14,9 @@ import { ProofHttpError } from './http';
 
 type Identity = Readonly<{ fileId: string; run: string; sheetId: number }>;
 export type Invitation = Identity & Readonly<{ witness: Proof }>;
+export class SimulatedAcknowledgmentLoss extends Error {
+  constructor() { super('Simulasi respons hilang sesudah provider mengakui batch.'); }
+}
 type Cells = Map<number, string | null>;
 
 const records = (first: number, count: number) => Array.from({ length: count }, (_, n) => 'record/' + (first + n));
@@ -148,7 +151,7 @@ export class RestProofWorkbook implements WorkbookTransport {
     if (this.beforeWrite) await this.beforeWrite();
     if (fault === 'before') throw new Error('Simulasi putus sebelum pengiriman.');
     await sendBatch(this.send, staged.call, this.identity.fileId, staged.count);
-    if (fault === 'after') throw new Error('Simulasi respons hilang sesudah provider mengakui batch.');
+    if (fault === 'after') throw new SimulatedAcknowledgmentLoss();
   }
 
   async proveAtomicRejection() {
