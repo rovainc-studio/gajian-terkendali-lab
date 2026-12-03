@@ -2,7 +2,7 @@ import { parseBusinessDate } from '../m3_1-native/business-date';
 import { parseIdr } from '../m3_1-native/money';
 import { Cells, check, decode, encode, hash } from './wire';
 
-export type Delta = Readonly<{ series: string; on: string; amount: bigint }>;
+export type Delta = Readonly<{ series: string; on: string; amount: bigint; activity?: true }>;
 export type Sum = readonly [digest: string, sum: string, minimum: string, maximum: string];
 type Node = readonly [left: Sum | null, right: Sum | null, leaf: string | null];
 export type Timeline = Readonly<Partial<Record<string, Sum>>>;
@@ -58,8 +58,8 @@ function add(cells: Cells, current: Sum | null, series: string, position: number
 export function updateTimeline(cells: Cells, before: Timeline, changes: readonly Delta[]): Timeline {
   const roots = { ...before };
   const touched = new Set<string>();
-  for (const { series, on, amount } of changes) {
-    if (amount === 0n) continue;
+  for (const { series, on, amount, activity } of changes) {
+    if (amount === 0n && !activity) continue;
     roots[series] = add(cells, roots[series] ?? null, series, 1, leaf(on), 22, amount);
     touched.add(series);
   }
@@ -73,8 +73,8 @@ export function updateTimeline(cells: Cells, before: Timeline, changes: readonly
 
 export const balance = (roots: Timeline, series: string) => BigInt(roots[series]?.[1] ?? '0');
 
-/** Inclusive prefix checked against the checkpoint root and the requested path. */
-export function verifiedBalanceThrough(cells: Cells, roots: Timeline, series: string, date: string) {
+/** Prior close and activity on this day, authenticated by the checkpoint root. */
+export function verifiedAccountDay(cells: Cells, roots: Timeline, series: string, date: string) {
   const target = leaf(date);
   let node = roots[series] ?? null;
   let position = 1;
@@ -88,5 +88,5 @@ export function verifiedBalanceThrough(cells: Cells, roots: Timeline, series: st
     node = turnRight ? right : left;
     position = position * 2 + Number(turnRight);
   }
-  return result + BigInt(node?.[1] ?? '0');
+  return { priorBalance: result, hasActivity: node !== null };
 }

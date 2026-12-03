@@ -360,10 +360,8 @@ try {
     const savingsAccount = winner.locator('details').filter({ has: winner.locator('summary').filter({ hasText: /^Dana simpanan ·/ }) });
     await savingsAccount.locator('summary').click();
     await savingsAccount.getByRole('button', { name: 'Arsipkan rekening', exact: true }).click();
-    await version(winner, 19);
-    await savingsAccount.getByText('Dana simpanan · Diarsipkan').waitFor();
-    await savingsAccount.getByRole('button', { name: 'Pulihkan rekening', exact: true }).click();
-    await version(winner, 20);
+    await winner.getByText('Rekening memiliki aktivitas hari ini. Coba arsipkan pada hari berikutnya.', { exact: true }).waitFor();
+    await version(winner, 18);
     await savingsAccount.getByText('Dana simpanan · Aktif').waitFor();
     await amounts(winner, winner === a ? 'Rp980.076' : 'Rp980.066', 'Rp0');
   }

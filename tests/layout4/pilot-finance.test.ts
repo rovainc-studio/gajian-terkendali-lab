@@ -103,10 +103,12 @@ it('requires authenticated zero closing balance to archive a fixture account and
     balances: [opening.opening.balances[0], { accountId: 'park', amount: '0' }, opening.opening.balances[1]],
   } };
   const { workbook, invitation } = await RestProofWorkbook.create(RUN, setup, provider.send, OWNER, undefined, undefined, 'pilot-fixture');
-  const client = new Layout4(workbook, new MemoryDevice(), clock);
+  let now = clock();
+  const client = new Layout4(workbook, new MemoryDevice(), () => now);
   await client.pair(invitation.witness);
-  const move = (id: string, account: string, destination: string) => client.commit({ ...client.stamp(id), kind: 'post',
-    payload: { ...transfer('110', '2026-11-20'), account, destination, fee: '0' } });
+  const move = (id: string, account: string, destination: string, day = '2026-11-20') => client.commit({
+    ...client.stamp(id), kind: 'post', payload: { ...transfer('110', day), account, destination, fee: '0' },
+  });
   await move('to-park', 'ops', 'park');
   await move('from-park', 'park', 'ops');
   const change = (id: string, accountId: string, kind: 'archive' | 'restore'): Intent => {
@@ -122,10 +124,24 @@ it('requires authenticated zero closing balance to archive a fixture account and
   await expect(client.commit(change('archive-tampered', 'park', 'archive'))).rejects.toThrow(/Bukti saldo historis/);
   expect(provider.calls.filter(call => call.channel === 'writes')).toHaveLength(before);
   provider.tamper('t/a:park/1', root);
+  await move('to-park-today', 'ops', 'park', '2026-12-01');
+  await move('from-park-today', 'park', 'ops', '2026-12-01');
+  await expect(client.commit(change('archive-today', 'park', 'archive'))).rejects.toThrow(/aktivitas hari ini/);
+  expect(provider.calls.filter(call => call.channel === 'writes')).toHaveLength(before + 2);
+  now = new Date('2026-12-02T10:00:00.000Z');
+  await client.commit({ ...client.stamp('zero-to-park'), kind: 'post', payload: {
+    ...transfer('110', '2026-12-02'), destination: 'park', fee: '0', received: '0', observedDebit: '15',
+  } });
+  await expect(client.commit(change('archive-zero-receipt', 'park', 'archive'))).rejects.toThrow(/aktivitas hari ini/);
+  expect(provider.calls.filter(call => call.channel === 'writes')).toHaveLength(before + 3);
+  await client.commit({ ...client.stamp('cancel-zero-park'), kind: 'cancel', payload: {
+    target: await client.review('zero-to-park'), reason: 'Uji koreksi sebelum arsip',
+  } });
+  now = new Date('2026-12-03T10:00:00.000Z');
   await client.commit(change('archive-park', 'park', 'archive'));
   const state = () => decode<State>(client.device.read().state!.checkpoint);
   expect(state().accounts.find(row => row.id === 'park')?.statusChanges.at(-1)).toMatchObject({
-    status: 'archived', evidence: { amount: '0', asOf: '2026-11-30', status: 'confirmed' },
+    status: 'archived', evidence: { amount: '0', asOf: '2026-12-02', status: 'confirmed' },
   });
   await client.commit(change('restore-park', 'park', 'restore'));
   await expect(client.commit({

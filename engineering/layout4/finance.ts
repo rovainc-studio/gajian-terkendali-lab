@@ -15,7 +15,7 @@ import type { Category, CategoryCommand } from '../../src/native-preview/categor
 import type { AccountCommand, TransactionDetails } from '../../src/native-preview/controller';
 import type { Intent as NativeIntent } from '../../src/native-preview/alpha/incremental/model';
 import { replay } from '../../src/native-preview/alpha/incremental/replay';
-import { balance, updateTimeline, verifiedBalanceThrough } from './timeline';
+import { balance, updateTimeline, verifiedAccountDay } from './timeline';
 import type { Delta, Timeline } from './timeline';
 import { isPilotIntent, planPilot } from './pilot-finance';
 import type { Payment, PilotIntent, PilotState } from './pilot-finance';
@@ -150,8 +150,14 @@ export function planFinance(state: State, intent: Intent, version: number) {
   include(target?.event, -1n);
   include(replacement, 1n);
   include(pilot?.movement, 1n);
+  if (replacement?.kind === 'transfer' && replacement.received === '0') {
+    // Keep the destination's dated reference without recording a credit.
+    const series = accountSeries(replacement.destination);
+    const key = series + '/' + replacement.date;
+    deltas.set(key, { series, on: replacement.date, amount: deltas.get(key)?.amount ?? 0n, activity: true });
+  }
   const archiveProbe = intent.kind === 'account' && intent.payload.kind === 'archive'
-    ? { series: accountSeries(intent.payload.accountId), on: value(addCalendarDays(today, -1)), amount: 0n } : undefined;
+    ? { series: accountSeries(intent.payload.accountId), on: today, amount: 0n } : undefined;
   if (deltas.size) {
     for (const account of state.accounts) {
       if (!account.statusChanges.some(status => status.status === 'archived')) continue;
@@ -164,7 +170,7 @@ export function planFinance(state: State, intent: Intent, version: number) {
       }
     }
   }
-  return { today, target, replacement, pilot, archiveProbe, deltas: [...deltas.values()].filter(row => row.amount !== 0n) };
+  return { today, target, replacement, pilot, archiveProbe, deltas: [...deltas.values()].filter(row => row.amount !== 0n || row.activity) };
 }
 
 function snapshotTransaction(state: State, draft: Draft, event: PostedTransaction, old?: Transaction): Transaction {
@@ -201,9 +207,10 @@ export function applyFinance(before: State, intent: Intent, plan: ReturnType<typ
         if (p.kind === 'archive') {
           const probe = plan.archiveProbe!;
           check(balance(state.roots, probe.series) === 0n, 'Saldo rekening saat ini harus Rp0 sebelum diarsipkan.');
-          const amount = String(verifiedBalanceThrough(cells, state.roots, probe.series, probe.on));
+          const day = verifiedAccountDay(cells, state.roots, probe.series, probe.on);
+          check(!day.hasActivity, 'Rekening memiliki aktivitas hari ini. Coba arsipkan pada hari berikutnya.');
           state = { ...state, accounts: value(archiveAccount(state.accounts, { ...input, evidence: {
-            accountId: p.id, asOf: probe.on, status: 'confirmed', amount,
+            accountId: p.id, asOf: value(addCalendarDays(today, -1)), status: 'confirmed', amount: String(day.priorBalance),
           } })) };
         } else {
           state = { ...state, accounts: value(restoreAccount(state.accounts, input)) };
