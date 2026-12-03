@@ -119,7 +119,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
                 return;
               }
               if (action === 'usage') {
-                response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(pilotRun.usage(secret)));
+                const usage = pilotRun.usage(secret);
+                response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(usage));
                 return;
               }
               if (action === 'permit' || action === 'bind' || action === 'halt') {
