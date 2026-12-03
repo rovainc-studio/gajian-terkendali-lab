@@ -99,7 +99,10 @@ export async function connectDaily(config: Activation, mode: EntryMode, durable:
         await verifyPrivateOwner(http.send, pinned.fileId, id => 'dummy-owner-' + hash(id) === pinned.bindingId);
       } catch {
         halted = true;
-        if (__GT2_CONNECTED_ACTUAL__) await local('halt', signal).catch(() => undefined);
+        if (__GT2_CONNECTED_ACTUAL__) {
+          const stopSignal = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
+          await local('halt', stopSignal).catch(() => undefined);
+        }
         throw new ConnectedOwnershipError();
       }
     }

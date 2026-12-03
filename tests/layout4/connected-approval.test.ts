@@ -38,6 +38,10 @@ it('bounds one run and target across profiles, refuses restart and meters shared
     expect(run.counts).toEqual({ reads: 55, writes: 0, drive: 1 });
     now = start.deadline!;
     expect(() => run.permit({ channel: 'reads', kind: 'file', target })).toThrow(/berakhir/);
+    now -= 60000;
+    run.halt();
+    expect(() => run.start()).toThrow(/dihentikan/);
+    expect(() => run.permit({ channel: 'reads', kind: 'file', target })).toThrow(/dihentikan/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
