@@ -243,6 +243,7 @@ try {
     await payment.getByLabel('Debit cicilan aktual (Rp)').fill('100');
     await payment.getByRole('button', { name: 'Catat pembayaran', exact: true }).click();
     await version(winner, 10);
+    assert.equal(await payment.getByLabel('Debit cicilan aktual (Rp)').inputValue(), '');
     const allocation = winner.locator('form').filter({ has: winner.getByRole('button', { name: 'Konfirmasi pokok dan biaya', exact: true }) });
     await allocation.getByLabel('Pokok (Rp)').fill('80');
     await allocation.getByLabel('Bunga (Rp)').fill('15');

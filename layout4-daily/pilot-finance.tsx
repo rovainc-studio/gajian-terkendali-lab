@@ -41,14 +41,16 @@ function split(data: FormData) {
     admin: field(data, 'admin'), penalty: field(data, 'penalty') };
 }
 
-export function PilotCash({ state, write, records }: { state: State; write: Write; records?: readonly RecordEntry[] }) {
+export function PilotCash({ state, write, records, version }: {
+  state: State; write: Write; records?: readonly RecordEntry[]; version: number;
+}) {
   const pilot = state.pilot ?? emptyPilot;
   const payments = records && reportEvents(records).events.filter((event): event is Payment => event.kind === 'observed_repayment');
   return <>
     <details>
       <summary>Penyesuaian saldo</summary>
       <p>Catat transaksi yang belum tercatat bila diketahui. Penyesuaian saldo memerlukan alasan dan tampil terpisah pada laporan.</p>
-      <form onSubmit={event => {
+      <form key={version} onSubmit={event => {
         const data = form(event);
         write(stamp => ({ ...stamp, kind: 'adjustment', payload: { account: field(data, 'account'),
           date: field(data, 'date'), delta: field(data, 'delta'), reason: field(data, 'reason') } }));
@@ -66,7 +68,7 @@ export function PilotCash({ state, write, records }: { state: State; write: Writ
     <section aria-labelledby="pilot-installments">
       <h2 id="pilot-installments">Cicilan dasar</h2>
       <p>Pendaftaran utang tidak menambah saldo kas. Catat pencairan sekali jika dana benar-benar diterima.</p>
-      <form onSubmit={event => {
+      <form key={version} onSubmit={event => {
         const data = form(event);
         write(stamp => ({ ...stamp, kind: 'debt-open', payload: {
           label: field(data, 'label'), obligation: field(data, 'obligation'), dueOn: field(data, 'due') } }));
@@ -95,7 +97,7 @@ export function PilotCash({ state, write, records }: { state: State; write: Writ
             </div>
             <Button type="submit">Catat pencairan</Button>
           </form>}
-        <form onSubmit={event => {
+        <form key={version} onSubmit={event => {
           const data = form(event);
           write(stamp => ({ ...stamp, kind: 'debt-pay', payload: { debtId: debt.id,
             account: field(data, 'account'), date: field(data, 'date'), observedDebit: field(data, 'debit') } }));

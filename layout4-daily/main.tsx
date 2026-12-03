@@ -580,7 +580,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <Categories state={state} write={write} />
         <Payday key={refreshEpoch} state={state} write={write} />
         {pilot && <>
-          <PilotCash state={state} write={write} records={reportRecords} />
+          <PilotCash state={state} write={write} records={reportRecords} version={confirmed.version} />
           <PilotReports state={state} write={write} records={reportRecords}
             load={() => run(() => loadPilotHistory(client, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
         </>}
