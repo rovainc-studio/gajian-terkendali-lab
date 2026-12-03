@@ -191,7 +191,7 @@ try {
           assert.equal(witness.head.version, 14);
           assert.equal(archive.records.length, 14);
           assert.match(archive.binding.fileId, /^dummy-file-[a-f0-9]{64}$/);
-          await report.locator('div').filter({ has: report.getByText('Selisih', { exact: true }) })
+          await report.getByText('Selisih', { exact: true }).locator('..')
             .getByText('Rp0', { exact: true }).waitFor();
         }
       }
