@@ -103,6 +103,19 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     return projection(snapshot);
   }
 
+  async syncFromTrustedCheckpoint() {
+    if (this.device.refresh) await this.device.refresh();
+    const { revision, state } = this.local();
+    check(!state.pending, 'Selesaikan pending sebelum memperbarui checkpoint.');
+    const archive = readArchive(await this.workbook.exportRaw());
+    const candidate = decode<Proof>(archive.proof);
+    // The Sheets head is a candidate. Only a replay through the local witness can advance it.
+    const { proof, checkpoint, projection: report } = replayArchive(this.workbook.binding, archive, candidate, undefined, state.proof);
+    if (proof.digest === state.proof.digest) await this.requireCurrentRevision(revision);
+    else await this.device.compareAndSet(revision, { proof, checkpoint });
+    return report;
+  }
+
   async review(id: string): Promise<Review> {
     if (this.device.refresh) await this.device.refresh();
     check(validId(id), 'ID transaksi tidak sah.');
@@ -211,17 +224,35 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
 }
 
 export function verifyArchive(binding: Binding, raw: string, independentlyTrusted: Proof, grid?: WorkbookGrid) {
-  const trusted = structuredClone(independentlyTrusted);
-  verifyTrusted(binding, trusted);
+  return replayArchive(binding, readArchive(raw), structuredClone(independentlyTrusted), grid);
+}
+
+function readArchive(raw: string): Archive {
   check(bytes(raw) <= LIMIT.archiveBytes, 'Cadangan Layout 4 terlalu besar.');
   const archive = decode<Archive>(raw);
-  check(keys(archive, ['layout', 'binding', 'setup', 'proof', 'checkpoint', 'records', 'guards', 'manifests']) && archive.layout === 4 &&
-    encodeEqual(archive.binding, binding) && archive.proof === encode(trusted) &&
+  check(keys(archive, ['layout', 'binding', 'setup', 'proof', 'checkpoint', 'records', 'guards', 'manifests']) && archive.layout === 4,
+    'Format cadangan Layout 4 tidak sah.');
+  return archive;
+}
+
+function replayArchive(binding: Binding, archive: Archive, target: Proof, grid?: WorkbookGrid, ancestor?: Proof) {
+  verifyTrusted(binding, target);
+  if (ancestor) {
+    verifyTrusted(binding, ancestor);
+    check(target.head.version >= ancestor.head.version, 'Head Sheets lebih lama daripada checkpoint tepercaya.');
+  }
+  check(encodeEqual(archive.binding, binding) && archive.proof === encode(target) &&
     Array.isArray(archive.records) && Array.isArray(archive.guards) && Array.isArray(archive.manifests) &&
-    archive.records.length === trusted.head.version && archive.guards.length === trusted.head.version + 1 &&
-    archive.manifests.length === trusted.head.active.segment, 'Arsip tidak sesuai head dari sumber tepercaya.');
+    archive.records.length === target.head.version && archive.guards.length === target.head.version + 1 &&
+    archive.manifests.length === target.head.active.segment, 'Arsip tidak sesuai head dari sumber tepercaya.');
   const initial = bootstrap(binding, archive.setup);
   let { proof, checkpoint } = initial;
+  function verifyAncestor() {
+    if (ancestor?.head.version === proof.head.version) {
+      check(encodeEqual(proof, ancestor), 'Riwayat Sheets berbeda dari checkpoint tepercaya.');
+    }
+  }
+  verifyAncestor();
   check(archive.guards[0] === encode(initial.guard), 'Guard pembukaan arsip berubah.');
   const workbook = new MockWorkbook(binding, archive.setup, undefined, grid);
   for (const [index, record] of archive.records.entries()) {
@@ -235,8 +266,9 @@ export function verifyArchive(binding: Binding, raw: string, independentlyTruste
     'Arsip tidak cocok dengan replay transaksi, receipt, guard atau manifest.');
     workbook.atomic(encode(batch), undefined, false);
     ({ proof, checkpoint } = batch);
+    verifyAncestor();
   }
-  check(encodeEqual(proof, trusted) && archive.checkpoint === checkpoint, 'Replay arsip berbeda dari head tepercaya.');
+  check(encodeEqual(proof, target) && archive.checkpoint === checkpoint, 'Replay arsip berbeda dari head tepercaya.');
   return { workbook, proof, checkpoint, projection: projection(decode<State>(checkpoint)) };
 }
 
