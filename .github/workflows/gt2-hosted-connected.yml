@@ -51,7 +51,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Rebuild and check the reviewed artifact
         env:
-          GT_ALPHA_ORIGIN: https://connected-private.gt2-native-alpha.pages.dev
+          GT_ALPHA_ORIGIN: https://gt2-connected-alpha.pages.dev
           CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
         run: |
           export GT_ALPHA_GOOGLE_CLIENT_ID="$(awk '/^[0-9]+-.*\.apps\.googleusercontent\.com$/ { print; exit }' docs/INFRASTRUCTURE.md)"

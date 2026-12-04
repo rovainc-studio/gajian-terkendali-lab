@@ -169,8 +169,8 @@ def verify_host(host, team, access, entries):
     require(status == 404 and hash_bytes(data) == entries["404.html"], "File _headers dapat diakses langsung.")
 
 
-def cloudflare(account, token, path="", method="GET", allow_missing=False):
-    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects/{PROJECT}{path}"
+def cloudflare(account, token, path="", method="GET", allow_missing=False, *, project=PROJECT):
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects/{project}{path}"
     status, _, body = request(url, {"Authorization": f"Bearer {token}"}, method)
     if allow_missing and status == 404:
         return None

@@ -1,6 +1,6 @@
 # GT2 Hosted Connected Alpha
 
-Kandidat sengaja memakai satu origin HTTPS, `https://connected-private.gt2-native-alpha.pages.dev/`, pada proyek Direct Upload yang ada. Branch tetap di bawah wildcard Cloudflare Access. OAuth memakai klien Web M1 dan scope `drive.file`. Perangkat baru mencari file yang dibuat aplikasi setelah masuk ke akun Google yang sama.
+Kandidat memakai `https://gt2-connected-alpha.pages.dev/` dari proyek Direct Upload Free terpisah. Rilis pertama menggunakan branch produksi `main` **hanya pada proyek Alpha baru**. Cloudflare Access melindungi hostname utama dan wildcard untuk seluruh path. OAuth memakai klien Web M1 dan scope `drive.file`. Perangkat baru mencari file yang dibuat aplikasi setelah masuk ke akun Google yang sama.
 
 ## Batas Alpha
 
@@ -13,8 +13,8 @@ Provisioning mencari satu file melalui appProperties. Browser mengunci pembuatan
 ## Satu persetujuan dan satu sesi HTTPS
 
 1. Cocokkan SHA merge dan manifest artefak dari dua build. Review di PR memakai judul `GT2 Hosted Connected independent review pass` dan JSON `reviewedHead`, `reviewedBase`, `candidateManifest`.
-2. Periksa apakah origin `https://connected-private.gt2-native-alpha.pages.dev` sudah terdaftar pada M1. Jika belum, persetujuan mencakup penambahan satu origin ini. Gunakan akun uji yang sudah ada. Pertahankan wildcard Access, scope, billing, produksi, Hosted Daily dan Product QC.
-3. Catat persetujuan di Issue #41 dan jalankan workflow manual `GT2 Hosted Connected Alpha`. Mode `preflight` memeriksa target Direct Upload, scope Access, versi yang dilindungi dan Rp0. Mode `publish` diikat ke satu percobaan dan satu branch baru. Setelah unggah, gate memeriksa alias, host immutable, hash, header, dan perlindungan Access. Jika gagal, hentikan dan periksa hasil. Pemulihan atau retry deployment membutuhkan otorisasi baru.
+2. Pastikan akun Cloudflare yang sama memiliki proyek Direct Upload kosong dengan hostname persis tersebut, branch `main`, serta Access Free pada hostname utama dan wildcard. Gunakan kebijakan penguji dan Service Auth yang sudah tersedia. Pastikan klien Web M1 menyimpan origin persis tersebut sebelum build. Pertahankan OAuth Testing, scope `drive.file`, dan konfigurasi deployment lama.
+3. Catat persetujuan di Issue #41 dan jalankan workflow manual `GT2 Hosted Connected Alpha`. Mode `preflight` memeriksa kepemilikan proyek kosong, Access pada hostname utama dan wildcard, Service Auth, deployment lama dan Rp0. Mode `publish` diikat ke satu percobaan di proyek baru. Setelah unggah, gate memeriksa deployment aktif, host immutable, hash, header, dan perlindungan Access. Jika gagal, hentikan dan periksa hasil. Pemulihan atau retry deployment membutuhkan otorisasi baru.
 4. Setelah postflight lulus, buka URL privat dari Safari HP. Masuk dengan akun uji M1, buat satu workbook fiktif, isi contoh saldo Rp980.000, catat pengeluaran Rp1.000, dan cocokkan saldo Rp979.000 dengan rekonsiliasi Rp0. Tutup, buka kembali URL, dan masuk dengan akun yang sama di browser baru. Pastikan transaksi yang sama tampil sekali dan tidak ada workbook kedua. Browser kedua boleh laptop melalui URL HTTPS normal. Gunakan satu sesi pengujian fiktif, tanpa perubahan izin file.
 
 Format gate persetujuan pada Issue #41. Ganti SHA dan manifest dengan hasil review.
@@ -24,9 +24,9 @@ GT2 Hosted Connected Alpha authorization
 
 ```json
 {
-  "project": "gt2-native-alpha",
-  "branch": "connected-private",
-  "origin": "https://connected-private.gt2-native-alpha.pages.dev",
+  "project": "gt2-connected-alpha",
+  "branch": "main",
+  "origin": "https://gt2-connected-alpha.pages.dev",
   "candidate": "<SHA merge>",
   "manifestSha256": "<SHA-256 manifest>",
   "candidatePosts": 1,

@@ -283,6 +283,7 @@ def deployment_host(item):
 
 
 class Target:
+    project = common.PROJECT
     branch = BRANCH
     alias = ALIAS
 
@@ -403,7 +404,7 @@ class Target:
     def upload(self, directory, baseline, commit, message):
         wrangler.verify_cli(wrangler.CLI)
         arguments = [str(common.ROOT / "node_modules/.bin/wrangler"), "pages", "deploy", str(directory),
-                     "--project-name", common.PROJECT, "--branch", self.branch, "--commit-hash", commit,
+                     "--project-name", self.project, "--branch", self.branch, "--commit-hash", commit,
                      "--commit-message", message, "--force"]
         try:
             with TemporaryDirectory() as isolated:

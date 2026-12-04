@@ -1,7 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import hosted_connected_release as gate
 
@@ -36,14 +36,13 @@ class HostedConnectedReleaseTests(unittest.TestCase):
             provider.assert_not_called()
 
     def test_postflight_uses_canonical_root_for_authenticated_html(self):
-        from unittest.mock import Mock
-
         identity = "11111111-1111-1111-1111-111111111111"
-        immutable = "11111111." + gate.common.HOST
+        immutable = "11111111." + gate.HOST
         deployment = {"id": identity, "url": "https://" + immutable, "aliases": ["https://" + gate.HOST],
-                      "latest_stage": {"status": "success"}}
+                      "environment": "production", "latest_stage": {"status": "success"}}
         service = Mock(auth={"example": "fixture"})
-        service.previews.return_value = [deployment]
+        service.production.return_value = deployment
+        service.deployments.return_value = [deployment]
         content = {"index.html": b"root", "404.html": b"404"}
         headers = dict(line.strip().split(": ", 1) for line in gate.HEADERS_PATH.read_text().splitlines()[1:])
 
@@ -56,16 +55,36 @@ class HostedConnectedReleaseTests(unittest.TestCase):
             return 404, headers, content["404.html"]
 
         entries = {name: gate.common.hash_bytes(body) for name, body in content.items()}
-        with patch.object(gate, "verify_private") as private, patch.object(gate.common, "request", side_effect=fetch) as request:
+        with (patch.object(gate, "verify_private") as private, patch.object(gate, "check_legacy"),
+              patch.object(gate.common, "request", side_effect=fetch) as request):
             gate.verify_live(service, deployment, entries)
         self.assertFalse(any(call.args[0].endswith("/index.html") for call in request.call_args_list))
         for host in (gate.HOST, immutable):
             private.assert_any_call(host, "/index.html")
 
-    def test_existing_connected_alias_or_branch_blocks_first_release(self):
-        for item in [
-            {"aliases": [f"https://{gate.HOST}"]},
-            {"deployment_trigger": {"metadata": {"branch": gate.BRANCH}}},
-        ]:
-            with self.assertRaisesRegex(gate.GateError, "pernah digunakan"):
-                gate.unused([item])
+    def test_first_release_requires_an_empty_project(self):
+        target = gate.Target("fixture-account", "fixture-token", {})
+        for production, deployments in [({"id": "existing"}, []), (None, [{"id": "preview"}])]:
+            with (patch.object(target, "production", return_value=production),
+                  patch.object(target, "deployments", return_value=deployments)):
+                with self.assertRaisesRegex(gate.GateError, "sudah memiliki deployment"):
+                    target.unused()
+
+    def test_project_read_is_pinned_to_the_new_account_target(self):
+        target = gate.Target("fixture-account", "fixture-token", {})
+        with patch.object(gate.common, "cloudflare", return_value={
+            "name": gate.PROJECT, "subdomain": gate.HOST, "domains": [gate.HOST],
+            "source": None, "production_branch": gate.BRANCH,
+        }) as cloudflare:
+            self.assertIsNone(target.production())
+            cloudflare.assert_called_once_with("fixture-account", "fixture-token", "", project=gate.PROJECT)
+            cloudflare.return_value["subdomain"] = gate.common.HOST
+            with self.assertRaisesRegex(gate.GateError, "bukan target"):
+                target.production()
+
+    def test_postflight_cannot_send_service_auth_to_an_unrelated_host(self):
+        for host in (gate.common.HOST, f"11111111.preview.{gate.HOST}", f"11111111.{gate.HOST}.example"):
+            with patch.object(gate.common, "request") as request:
+                with self.assertRaisesRegex(gate.GateError, "di luar proyek"):
+                    gate.verify_private(host, "/")
+                request.assert_not_called()
