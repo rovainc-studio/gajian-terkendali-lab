@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { Layout4, MemoryDevice, verifyArchive } from '../../engineering/layout4/client';
 import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
 import { ProofHttp } from '../../engineering/layout4/sheets-proof/http';
-import { CAP, appProperties, batchCall, fileCreate, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
+import { CAP, appProperties, batchCall, fileCreate, findHostedWorkbook, maxVersion, metadataGuard, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
 import { clock, expense, opening } from './fixtures';
 import { FILE, OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
+import type { LocalState } from '../../engineering/layout4/client';
 import { denseOffsets } from '../../engineering/layout4/sheets-grid';
 import { LIMIT, bytes } from '../../engineering/layout4/wire';
 
@@ -55,6 +56,55 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     expect(verifyArchive(workbook.binding, archive, witness).projection).toMatchObject({
       tracked: amount(64 * 24), difference: '0', count: 64,
     });
+  });
+
+  it('adopts a private Hosted workbook on a fresh browser and preserves atomic conflict and ACK behavior', async () => {
+    class HostedDevice extends MemoryDevice {
+      async adoptOwnedHead(revision: number, next: LocalState) { return this.compareAndSet(revision, next); }
+    }
+    const provider = new SheetsProvider('hosted-alpha');
+    const build = (book: RestProofWorkbook) => new Layout4(book, new HostedDevice(), clock);
+    expect(await findHostedWorkbook(provider.send, RUN)).toBeUndefined();
+    const { workbook } = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, undefined, undefined, 'hosted-alpha');
+    const a = build(workbook);
+    await a.adoptOwnedWorkbook();
+    const beforeReopen = provider.calls.length;
+    expect(await a.adoptOwnedWorkbook()).toBe('current');
+    expect(provider.calls.slice(beforeReopen).filter(call => call.channel === 'reads')).toHaveLength(1);
+    expect(await findHostedWorkbook(provider.send, RUN)).toBe(FILE);
+    const b = build(await RestProofWorkbook.openHosted(FILE, RUN, provider.send, OWNER));
+    await b.adoptOwnedWorkbook();
+    expect(await b.open()).toMatchObject({ tracked: '980000', difference: '0' });
+
+    provider.refuseBeforeApply = true;
+    await expect(b.commit(draft(b, 'competing-debit'))).rejects.toThrow(/not applied/);
+    await a.commit(draft(a, 'winning-debit'));
+    expect(await b.adoptOwnedWorkbook()).toBe('conflict');
+    expect(b.device.read().state?.pending).toBeUndefined();
+    expect(b.witness()).toEqual(a.witness());
+
+    provider.failAck = true;
+    await expect(a.commit(draft(a, 'lost-ack'))).rejects.toThrow(/applied and response lost/);
+    const writeCount = writes(provider).length;
+    expect(await a.adoptOwnedWorkbook()).toBe('confirmed');
+    expect(writes(provider)).toHaveLength(writeCount);
+    expect(await a.open()).toMatchObject({ tracked: '979554', difference: '0' });
+    for (let version = 3; version <= 65; version++) await a.commit(draft(a, 'daily-' + version, '1'));
+    expect(await b.adoptOwnedWorkbook()).toBe('current');
+    expect(b.witness().head.version).toBe(65);
+    expect(maxVersion('hosted-alpha')).toBe(512);
+    expect(() => metadataGuard(512, 'hosted-alpha')).not.toThrow();
+    expect(() => metadataGuard(513, 'hosted-alpha')).toThrow(/512/);
+
+    provider.permissions = { permissions: [{ id: provider.principal, type: 'user', role: 'owner' },
+      { id: 'someone-else', type: 'user', role: 'writer' }] };
+    await expect(b.adoptOwnedWorkbook()).rejects.toThrow(/privat/);
+    await expect(RestProofWorkbook.openHosted(FILE, RUN, provider.send, OWNER)).rejects.toThrow(/privat/);
+  });
+
+  it('fails closed when Hosted Drive listing is incomplete or finds duplicate files', async () => {
+    await expect(findHostedWorkbook(async () => ({ incompleteSearch: true, files: [] }), RUN)).rejects.toThrow(/belum lengkap/);
+    await expect(findHostedWorkbook(async () => ({ files: [{ id: FILE }, { id: FILE }] }), RUN)).rejects.toThrow(/lebih dari satu/);
   });
 
   it('bounds the pilot history at 512 versions and verifies each segment from the independently supplied head', async () => {

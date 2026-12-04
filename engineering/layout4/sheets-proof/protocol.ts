@@ -9,13 +9,14 @@ import { MARKER, check, encodeEqual, hash, keys } from '../wire';
 export const CAP = { versions: 64, minutes: 60, reads: 120, writes: 45, drive: 15 } as const;
 export const PILOT_VERSIONS = 512;
 export const PILOT_ACTUAL_VERSIONS = 12;
-export type WorkbookProfile = 'proof' | 'pilot-fixture' | 'pilot-actual';
+export type WorkbookProfile = 'proof' | 'pilot-fixture' | 'pilot-actual' | 'hosted-alpha';
 export const maxVersion = (profile: WorkbookProfile) =>
   profile === 'proof' ? CAP.versions : profile === 'pilot-actual' ? PILOT_ACTUAL_VERSIONS : PILOT_VERSIONS;
 const profileMarkers = {
   proof: ['GT2_LAYOUT4_SHEETS_PROOF_V1', 'dummy-sheets-'],
   'pilot-fixture': ['GT2_LAYOUT4_PILOT_FIXTURE_V1', 'dummy-pilot-'],
   'pilot-actual': ['GT2_LAYOUT4_PILOT_ACTUAL_V1', 'dummy-pilot-actual-'],
+  'hosted-alpha': ['GT2_LAYOUT4_HOSTED_ALPHA_V1', 'dummy-pilot-actual-hosted-'],
 } as const;
 export const TITLE = 'GT2 Layout 4 dummy';
 export const MIME = 'application/vnd.google-apps.spreadsheet';
@@ -44,7 +45,7 @@ export const appProperties = (run: string, profile: WorkbookProfile = 'proof'): 
 export const fileCreate = (run: string, profile: WorkbookProfile = 'proof'): Call => {
   check(validRun(run), 'ID run dummy tidak sah.');
   return { channel: 'drive', url: drive + 'files?fields=id',
-    body: JSON.stringify({ name: TITLE, mimeType: MIME, appProperties: appProperties(run, profile) }) };
+    body: JSON.stringify({ name: profile === 'hosted-alpha' ? 'Gajian Terkendali Alpha' : TITLE, mimeType: MIME, appProperties: appProperties(run, profile) }) };
 };
 
 export function checkedFileId(value: unknown): string {
@@ -52,13 +53,35 @@ export function checkedFileId(value: unknown): string {
   return value;
 }
 
-export async function verifiedOwner(send: Send, approvedOwner: string) {
+export async function googleOwner(send: Send) {
   const own = await send({ channel: 'drive', url: drive + 'about?fields=user(permissionId,emailAddress)' }) as
     { user?: { permissionId?: unknown; emailAddress?: unknown } };
   const ownerId = own?.user?.permissionId, email = own?.user?.emailAddress;
   check(typeof ownerId === 'string' && ownerId.length > 0 && ownerId.length <= 256 &&
-    typeof email === 'string' && hash(email.trim().toLowerCase()) === approvedOwner, 'Akun Google berbeda dari akun uji yang disetujui.');
+    typeof email === 'string' && email.trim().length > 0, 'Identitas akun Google tidak dapat diverifikasi.');
+  return { ownerId, account: hash(email.trim().toLowerCase()) };
+}
+
+export async function verifiedOwner(send: Send, approvedOwner: string) {
+  const { ownerId, account } = await googleOwner(send);
+  check(account === approvedOwner, 'Akun Google berbeda dari akun yang disetujui.');
   return ownerId;
+}
+
+export async function findHostedWorkbook(send: Send, run: string) {
+  check(validRun(run), 'ID workbook tidak sah.');
+  const properties = appProperties(run, 'hosted-alpha');
+  const query = new URLSearchParams({
+    q: "trashed = false and 'me' in owners and mimeType = '" + MIME + "' and " +
+      Object.entries(properties).map(([key, value]) => "appProperties has { key='" + key + "' and value='" + value + "' }").join(' and '),
+    fields: 'nextPageToken,incompleteSearch,files(id)', pageSize: '2', corpora: 'user', spaces: 'drive',
+  });
+  const result = await send({ channel: 'drive', url: drive + 'files?' + query }) as
+    { files?: { id?: string }[]; nextPageToken?: string; incompleteSearch?: boolean };
+  check(result?.incompleteSearch !== true && !result?.nextPageToken && Array.isArray(result?.files),
+    'Pencarian workbook belum lengkap. Coba buka ulang sebelum membuat workbook.');
+  check(result.files.length <= 1, 'Ditemukan lebih dari satu workbook GT2. Penulisan ditahan.');
+  return result.files.length === 1 ? checkedFileId(result.files[0]?.id) : undefined;
 }
 
 export async function ownerBinding(send: Send, fileId: string, run: string, approvedOwner: string, profile: WorkbookProfile = 'proof') {

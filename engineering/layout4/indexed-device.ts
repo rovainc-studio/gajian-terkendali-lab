@@ -8,6 +8,7 @@ import type { Binding } from './wire';
 export const CHECKPOINT_DATABASE = {
   synthetic: 'gt2-layout4-synthetic-checkpoints-v1',
   connected: 'gt2-layout4-connected-dummy-v1',
+  hosted: 'gt2-layout4-hosted-alpha-v1',
 } as const;
 const store = 'checkpoints';
 const storageFailure = 'Checkpoint sintetis tidak dapat diverifikasi atau disimpan. Gunakan bukti independen untuk pemulihan.';
@@ -56,9 +57,15 @@ class IndexedDevice implements CheckpointDevice {
   private snapshot = empty;
   private closed = false;
   private readonly key: string;
+  readonly adoptOwnedHead?: (revision: number, next: LocalState) => Promise<number>;
 
-  constructor(private readonly connection: IDBDatabase, private readonly binding: Binding) {
+  constructor(private readonly connection: IDBDatabase, private readonly binding: Binding, hosted: boolean) {
     this.key = digest(binding);
+    if (hosted) this.adoptOwnedHead = (revision, next) => {
+      check(next.pending === undefined, storageFailure);
+      return this.replace(revision, next, (previous, candidate) =>
+        !previous || candidate.proof.head.version > previous.proof.head.version);
+    };
     connection.onversionchange = () => this.close();
     connection.onclose = () => this.close();
   }
@@ -124,6 +131,10 @@ class IndexedDevice implements CheckpointDevice {
   }
 
   async compareAndSet(revision: number, next: LocalState) {
+    return this.replace(revision, next, transition);
+  }
+
+  private async replace(revision: number, next: LocalState, permitted: typeof transition) {
     const expected = this.read();
     check(revision === expected.revision, conflict);
     const candidate = { revision: revision + 1, state: structuredClone(next) };
@@ -131,7 +142,7 @@ class IndexedDevice implements CheckpointDevice {
     const result = await this.transaction('readwrite', current => {
       if (!encodeEqual(current, expected)) return undefined;
       validate(this.binding, sealed);
-      check(transition(current.state, candidate.state), storageFailure);
+      check(permitted(current.state, candidate.state), storageFailure);
       return sealed;
     });
     check(result, conflict);
@@ -163,7 +174,7 @@ export async function openIndexedDevice(binding: Binding, enabled: boolean, name
       else resolve(request.result);
     };
   });
-  const device = new IndexedDevice(connection, identity);
+  const device = new IndexedDevice(connection, identity, namespace === 'hosted');
   try {
     await device.refresh();
     return device;

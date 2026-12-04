@@ -1,0 +1,110 @@
+name: GT2 Hosted Connected Alpha
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Build only, inspect private infrastructure, or publish the approved candidate
+        type: choice
+        options: [verify, preflight, publish]
+        default: verify
+      reviewed_sha:
+        description: Exact reviewed merge SHA on main
+        required: true
+        type: string
+      candidate_manifest:
+        description: Reviewed artifact manifest SHA-256
+        required: true
+        type: string
+      review_pr:
+        description: Merged PR with the exact candidate
+        type: string
+      review_note:
+        description: ID of the independent review record on the PR
+        type: string
+      authorization:
+        description: Owner authorization comment ID on Issue 41
+        type: string
+      access_window:
+        description: Owner evidence for the existing Service Auth window
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gt2-layout4-private
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Rebuild and check the reviewed artifact
+        env:
+          GT_ALPHA_ORIGIN: https://connected-private.gt2-native-alpha.pages.dev
+          CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
+        run: |
+          export GT_ALPHA_GOOGLE_CLIENT_ID="$(awk '/^[0-9]+-.*\.apps\.googleusercontent\.com$/ { print; exit }' docs/INFRASTRUCTURE.md)"
+          npm run typecheck
+          for build in 1 2; do
+            npm run build:gt2-hosted-connected
+            actual="$(python3 -B ops/layout4-delivery/hosted_connected_release.py manifest dist-layout4-hosted-connected)"
+            test "$actual" = "$CANDIDATE_MANIFEST"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gt2-hosted-connected-${{ github.sha }}
+          path: dist-layout4-hosted-connected
+          retention-days: 1
+          if-no-files-found: error
+
+  live:
+    name: ${{ inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
+    if: inputs.mode == 'publish' || inputs.mode == 'preflight'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: inputs.mode == 'publish'
+        with:
+          node-version: 24.22.3
+      - if: inputs.mode == 'publish'
+        run: npm ci --prefix ops/layout4-delivery --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gt2-hosted-connected-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2-hosted-connected
+      - name: Apply the Hosted Connected release gate
+        env:
+          GT2_HOSTED_MODE: ${{ inputs.mode }}
+          GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          GT2_HOSTED_MANIFEST: ${{ inputs.candidate_manifest }}
+          GT2_HOSTED_AUTHORIZATION: ${{ inputs.authorization }}
+          GT2_HOSTED_ACCESS_WINDOW: ${{ inputs.access_window }}
+          GT2_HOSTED_REVIEW_PR: ${{ inputs.review_pr }}
+          GT2_HOSTED_REVIEW: ${{ inputs.review_note }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: python3 -B ops/layout4-delivery/hosted_connected_release.py "$GT2_HOSTED_MODE" "$RUNNER_TEMP/gt2-hosted-connected" "$GT2_HOSTED_MANIFEST"

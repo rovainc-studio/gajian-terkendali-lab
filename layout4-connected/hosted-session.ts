@@ -1,0 +1,76 @@
+import { Layout4 } from '../engineering/layout4/client';
+import type { Setup } from '../engineering/layout4/finance';
+import { openIndexedDevice } from '../engineering/layout4/indexed-device';
+import { ProofHttp } from '../engineering/layout4/sheets-proof/http';
+import { findHostedWorkbook, googleOwner, maxVersion } from '../engineering/layout4/sheets-proof/protocol';
+import type { Send } from '../engineering/layout4/sheets-proof/protocol';
+import { RestProofWorkbook } from '../engineering/layout4/sheets-proof/workbook';
+import { check, hash } from '../engineering/layout4/wire';
+import type { GoogleSession } from '../src/google/oauth';
+
+const profile = 'hosted-alpha';
+export const hostedVersionCap = maxVersion(profile);
+
+export class HostedOwnershipError extends Error {
+  constructor() { super('Workbook GT2 harus tetap privat, dimiliki akun ini, dan terdaftar satu kali. Penulisan ditahan.'); }
+}
+
+export async function hostedConnection(token: GoogleSession, signal: AbortSignal) {
+  const http = new ProofHttp(token, token.expiresAt, signal, (input, init) => fetch(input, init), Date.now, undefined,
+    { drive: 360, reads: 600, writes: 180 }, 1100, true);
+  const { ownerId, account } = await googleOwner(http.send);
+  const identity = hash('gt2-hosted-alpha:' + ownerId);
+  const run = [identity.slice(0, 8), identity.slice(8, 12), identity.slice(12, 16),
+    identity.slice(16, 20), identity.slice(20, 32)].join('-');
+  const marker = 'gt2-hosted-create-' + identity;
+  let fileId = await findHostedWorkbook(http.send, run);
+  let pinned: RestProofWorkbook | undefined;
+  const send: Send = async call => {
+    if (call.channel === 'drive' && call.body && new URL(call.url).pathname === '/drive/v3/files') {
+      localStorage.setItem(marker, 'attempted');
+    }
+    if (call.channel === 'writes' && fileId && pinned) {
+      try {
+        check(await findHostedWorkbook(http.send, run) === fileId, 'Workbook GT2 berubah.');
+        await pinned.recheckOwner();
+      } catch {
+        throw new HostedOwnershipError();
+      }
+    }
+    return http.send(call);
+  };
+
+  async function open(setup?: Setup) {
+    if (setup) {
+      check(navigator.locks, 'Browser ini belum mendukung penguncian pembuatan workbook.');
+      pinned = await navigator.locks.request(marker, async () => {
+        signal.throwIfAborted();
+        fileId = await findHostedWorkbook(http.send, run);
+        if (fileId) return RestProofWorkbook.openHosted(fileId, run, send, account);
+        check(!localStorage.getItem(marker), 'Pembuatan sebelumnya belum terkonfirmasi. Hubungkan ulang untuk mencari workbook.');
+        const created = await RestProofWorkbook.create(run, setup, send, account, undefined, async id => {
+          fileId = id;
+        }, profile);
+        check(await findHostedWorkbook(http.send, run) === created.invitation.fileId,
+          'Workbook baru belum dapat ditemukan secara pasti. Hubungkan ulang sebelum mencatat.');
+        localStorage.removeItem(marker);
+        return created.workbook;
+      });
+    } else {
+      check(fileId, 'Workbook GT2 tidak ditemukan.');
+      pinned = await RestProofWorkbook.openHosted(fileId, run, send, account);
+    }
+    const device = await openIndexedDevice(pinned.binding, true, 'hosted');
+    try {
+      const client = new Layout4(pinned, device);
+      const outcome = await client.adoptOwnedWorkbook();
+      signal.throwIfAborted();
+      return { client, outcome, close: () => device.close() };
+    } catch (error) {
+      device.close();
+      throw error;
+    }
+  }
+
+  return { found: fileId !== undefined, open };
+}

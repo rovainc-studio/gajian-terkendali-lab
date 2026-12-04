@@ -1,5 +1,5 @@
 type GuideProps = {
-  mode: 'practice' | 'connected';
+  mode: 'practice' | 'connected' | 'hosted';
   stage?: 'setup' | 'daily';
   readOnly?: boolean;
 };
@@ -29,6 +29,7 @@ export function MvpGuide({ mode, stage = 'daily', readOnly = false }: GuideProps
           <li>Gunakan <strong>Rencana</strong> untuk mengatur gajian dan alokasi. Periksa saldo serta selisih di <strong>Laporan</strong> setelah perubahan terverifikasi.</li>
         </ol>}
       {!readOnly && <p>Saat simpan tertunda, angka yang ditampilkan berasal dari verifikasi terakhir. Pilih <strong>Periksa ulang simpan</strong> bila tersedia. Tunggu hasil sebelum mencatat tindakan yang sama lagi.</p>}
+      {mode === 'hosted' && <p>Untuk membuka jurnal dari browser lain, masuk dengan akun Google yang sama. Gunakan <strong>Perbarui jurnal</strong> setelah mencatat dari perangkat lain.</p>}
       {connected && !readOnly && <p>Unduh arsip dan bukti terbaru setelah memeriksa saldo.</p>}
       {connected && <p>Jika identitas workbook, kepemilikan, atau versi bukti tidak cocok, hentikan sesi dan periksa dari sumber yang tepercaya.</p>}
     </>}

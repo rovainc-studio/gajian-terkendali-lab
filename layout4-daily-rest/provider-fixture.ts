@@ -49,12 +49,19 @@ export class SheetsProvider {
     const { origin, pathname, searchParams } = new URL(call.url);
     const channel = pathname.startsWith('/drive/') ? 'drive' : pathname.endsWith(':batchUpdate') ? 'writes' : 'reads';
     assert(call.channel === channel && origin === (channel === 'drive' ? 'https://www.googleapis.com' : 'https://sheets.googleapis.com'));
+    const listing = this.profile === 'hosted-alpha' && pathname === '/drive/v3/files' && call.body === undefined;
+    if (listing) {
+      assert(searchParams.get('fields') === 'nextPageToken,incompleteSearch,files(id)' && searchParams.get('pageSize') === '2' &&
+        searchParams.get('q')?.includes(appProperties(this.run, this.profile).gt2Dataset));
+      return { files: this.created ? [{ id: FILE }] : [] };
+    }
     assert((call.body !== undefined) === (pathname === '/drive/v3/files' || channel === 'writes' || pathname.endsWith(':getByDataFilter')));
     const body = call.body === undefined ? undefined : JSON.parse(call.body);
     if (pathname === '/drive/v3/files') {
       assert(!this.created);
       assert(searchParams.get('fields') === 'id');
-      assert(encodeEqual(body, { name: TITLE, mimeType: MIME, appProperties: appProperties(this.run, this.profile) }));
+      const name = this.profile === 'hosted-alpha' ? 'Gajian Terkendali Alpha' : TITLE;
+      assert(encodeEqual(body, { name, mimeType: MIME, appProperties: appProperties(this.run, this.profile) }));
       this.created = true;
       return { id: FILE };
     }

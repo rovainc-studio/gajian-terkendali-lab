@@ -62,7 +62,7 @@ export class RestProofWorkbook implements WorkbookTransport {
       ['guard/0', encode(initial.guard)], ['checkpoint', initial.checkpoint], ['setup', encode(setup)]], () => null);
     const requests = [{ updateSheetProperties: { properties: { sheetId, title: TITLE, gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } },
       fields: 'title,gridProperties.rowCount,gridProperties.columnCount' } }, ...updateCells(sheetId, cells), metadataGuard(0, profile)];
-    if (profile === 'pilot-actual') {
+    if (profile === 'pilot-actual' || profile === 'hosted-alpha') {
       check(encodeEqual(await ownerBinding(send, fileId, run, approvedOwner, profile), binding),
         'Kepemilikan privat berubah sebelum provisioning pilot.');
     }
@@ -70,6 +70,19 @@ export class RestProofWorkbook implements WorkbookTransport {
     const identity = { fileId, run, sheetId };
     return { workbook: new RestProofWorkbook(binding, identity, send, approvedOwner, beforeWrite, profile),
       invitation: { ...identity, witness: initial.proof } satisfies Invitation };
+  }
+
+  static async openHosted(fileId: string, run: string, send: Send, account: string) {
+    const profile = 'hosted-alpha';
+    const binding = await ownerBinding(send, fileId, run, account, profile);
+    const response = await send(topology(fileId)) as {
+      spreadsheetId?: string; sheets?: { properties?: { sheetId?: number; sheetType?: string } }[];
+    };
+    const properties = response?.sheets?.[0]?.properties;
+    check(response?.spreadsheetId === fileId && Array.isArray(response.sheets) && response.sheets.length === 1 &&
+      properties?.sheetType === 'GRID' && Number.isSafeInteger(properties.sheetId) && properties.sheetId! >= 0,
+    'Topologi workbook Hosted Connected berbeda.');
+    return new RestProofWorkbook(binding, { fileId, run, sheetId: properties.sheetId! }, send, account, undefined, profile);
   }
 
   static async join(invitation: Invitation, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>,
