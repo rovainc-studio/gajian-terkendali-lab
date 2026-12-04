@@ -103,17 +103,18 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     return projection(snapshot);
   }
 
-  async syncFromTrustedCheckpoint() {
+  async inspectSuccessorFromTrustedCheckpoint() {
     if (this.device.refresh) await this.device.refresh();
     const { revision, state } = this.local();
     check(!state.pending, 'Selesaikan pending sebelum memperbarui checkpoint.');
     const archive = readArchive(await this.workbook.exportRaw());
     const candidate = decode<Proof>(archive.proof);
-    // The Sheets head is a candidate. Only a replay through the local witness can advance it.
-    const { proof, checkpoint, projection: report } = replayArchive(this.workbook.binding, archive, candidate, undefined, state.proof);
-    if (proof.digest === state.proof.digest) await this.requireCurrentRevision(revision);
-    else await this.device.compareAndSet(revision, { proof, checkpoint });
-    return report;
+    // Continuity can be verified here. Promoting the candidate still requires a trusted source.
+    const { proof, projection: report } = replayArchive(this.workbook.binding, archive, candidate, undefined, state.proof);
+    const plan = readPlan(proof, undefined);
+    verifyView(this.workbook.binding, proof, plan, await this.workbook.read(plan));
+    await this.requireCurrentRevision(revision);
+    return { candidate: proof, projection: report };
   }
 
   async review(id: string): Promise<Review> {

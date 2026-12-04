@@ -35,7 +35,7 @@ describe('Layout 4 operasional sintetis', () => {
     expect(await restored.open()).toEqual(await past.open());
   });
 
-  it('syncs a trusted checkpoint by replaying a verified extension without writing to Sheets', async () => {
+  it('checks a successor against a trusted checkpoint without writing or adopting the remote head', async () => {
     const writer = await start();
     await writer.commit(post(writer, 'common', income('1000')));
     const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);
@@ -43,36 +43,55 @@ describe('Layout 4 operasional sintetis', () => {
     await writer.commit(post(writer, 'next', expense('100')));
     const head = writer.witness();
     const writes = writer.workbook.meter.totals.writes;
-    await expect(reader.syncFromTrustedCheckpoint()).resolves.toMatchObject({ tracked: '980877', difference: '0' });
-    expect(reader.witness()).toEqual(head);
+    const original = reader.device.read();
+    await expect(reader.inspectSuccessorFromTrustedCheckpoint()).resolves.toEqual({
+      candidate: head, projection: await writer.open(),
+    });
+    expect(reader.device.read()).toEqual(original);
     expect(writer.workbook.meter.totals.writes).toBe(writes);
-    expect(await writer.open()).toEqual(await reader.open());
-    const unchanged = reader.device.read();
-    await reader.syncFromTrustedCheckpoint();
-    expect(reader.device.read()).toEqual(unchanged);
+    await expect(writer.inspectSuccessorFromTrustedCheckpoint()).resolves.toMatchObject({ candidate: head });
+  });
+
+  it('keeps the trusted checkpoint when workbook access changes after replay input is read', async () => {
+    const writer = await start();
+    const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);
+    await reader.pair(writer.witness());
+    await writer.commit(post(writer, 'saved', income('100')));
+    const trusted = reader.device.read();
+    const raw = await writer.exportArchive();
+    writer.workbook.tamper('access', '', 'changed');
+    const transport = {
+      binding: writer.workbook.binding,
+      read: (plan: ReadPlan) => writer.workbook.read(plan),
+      atomic: () => { throw new Error('Sinkronisasi tidak boleh menulis ke workbook.'); },
+      exportRaw: () => raw,
+    };
+    await expect(new Layout4(transport, reader.device, clock).inspectSuccessorFromTrustedCheckpoint())
+      .rejects.toThrow(/Akses workbook atau pemilik berbeda/);
+    expect(reader.device.read()).toEqual(trusted);
   });
 
   it('rejects unanchored, forked, rolled back and pending checkpoints before adopting any history', async () => {
     const writer = await start();
     const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);
-    await expect(reader.syncFromTrustedCheckpoint()).rejects.toThrow(/Bukti perangkat/);
+    await expect(reader.inspectSuccessorFromTrustedCheckpoint()).rejects.toThrow(/Bukti perangkat/);
     await writer.commit(post(writer, 'trusted', income('100')));
     await reader.pair(writer.witness());
     const trusted = reader.device.read();
 
     const rollback = await start();
-    await expect(new Layout4(rollback.workbook, reader.device, clock).syncFromTrustedCheckpoint()).rejects.toThrow(/lebih lama/);
+    await expect(new Layout4(rollback.workbook, reader.device, clock).inspectSuccessorFromTrustedCheckpoint()).rejects.toThrow(/lebih lama/);
 
     const fork = await start();
     await fork.commit(post(fork, 'other', income('200')));
     await fork.commit(post(fork, 'later', income('300')));
-    await expect(new Layout4(fork.workbook, reader.device, clock).syncFromTrustedCheckpoint())
+    await expect(new Layout4(fork.workbook, reader.device, clock).inspectSuccessorFromTrustedCheckpoint())
       .rejects.toThrow(/berbeda dari checkpoint tepercaya/);
     expect(reader.device.read()).toEqual(trusted);
 
     await expect(reader.commit(post(reader, 'uncertain', expense('1')), 'after')).rejects.toThrow();
     const pending = reader.device.read();
-    await expect(reader.syncFromTrustedCheckpoint()).rejects.toThrow(/Selesaikan pending/);
+    await expect(reader.inspectSuccessorFromTrustedCheckpoint()).rejects.toThrow(/Selesaikan pending/);
     expect(reader.device.read()).toEqual(pending);
   });
 
