@@ -50,7 +50,7 @@ type Client = Layout4<WorkbookTransport, CheckpointDevice>;
 type Entry = Readonly<{ id: string; draft: Draft; category?: Category }>;
 type Edit = Readonly<{ entry: Entry; review: Review }>;
 const productViews = {
-  summary: 'Ringkasan', entry: 'Catat', history: 'Riwayat', plan: 'Rencana', manage: 'Kelola', reports: 'Laporan', settings: 'Pengaturan',
+  summary: 'Ringkasan', history: 'Riwayat', entry: 'Catat', plan: 'Rencana', debt: 'Utang', manage: 'Kelola', reports: 'Laporan', settings: 'Pengaturan',
 } as const;
 type ProductView = keyof typeof productViews;
 
@@ -59,6 +59,7 @@ const navigationPaths: Record<ProductView, string> = {
   entry: 'M12 5v14M5 12h14',
   history: 'M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2',
   plan: 'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5m-7 7h6m-6 3h3',
+  debt: 'M5 4h14v16H5zM8 9h8m-8 4h8m-8 4h4',
   manage: 'M4 5h14v4M4 5v14h16V9H4m12 4v3h4',
   reports: 'M5 20h14M7 16v-3m5 3V9m5 7V5',
   settings: 'M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-5 1v4',
@@ -369,7 +370,7 @@ function OpeningAndHistory({ state, version, records, write }: {
   const historical = records?.filter(row => row.intent.kind === 'historical');
   return <section aria-labelledby="opening-history">
     <h2 id="opening-history">Saldo awal dan histori lama</h2>
-    <p>Saldo awal berlaku pada {state.baseline.date}. Catatan dari sebelum tanggal ini tersedia sebagai histori terpisah.</p>
+    <p>Saldo awal adalah posisi rekening pada {state.baseline.date}. Gunakan saldo di tanggal itu sebagai titik mulai pembukuan.</p>
     {openings.status === 'confirmed' && <dl>{openings.positions.map(row => <div key={row.accountId}>
       <dt>{state.accounts.find(account => account.id === row.accountId)?.label}</dt><dd>{money(row.amount)}</dd>
     </div>)}</dl>}
@@ -396,7 +397,7 @@ function OpeningAndHistory({ state, version, records, write }: {
     </details>}
     <details onToggle={event => setHistoryOpen(event.currentTarget.open)}>
       <summary>{mvpShell ? 'Catat transaksi sebelum saldo awal' : 'Catat transaksi prabaseline'}</summary>
-      <p>Masukkan fakta dan rujukan yang dapat dibedakan. Catatan ini tidak mengubah saldo, biaya, atau laporan periode berjalan.</p>
+      <p>Catat transaksi lama untuk referensi. Gunakan rujukan seperti nomor struk atau keterangan mutasi. Saldo berjalan sudah dimulai dari saldo awal.</p>
       {historyOpen && <TransactionFields key={version} state={state} historical submit={(draft, source) => write(stamp => ({
         ...stamp, kind: 'historical', payload: { draft, source },
       }))} />}
@@ -447,7 +448,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 
   function focusNominal() {
     requestAnimationFrame(() => {
-      document.querySelector<HTMLInputElement>('#transaction + form input[name="amount"]')?.focus();
+      document.querySelector<HTMLInputElement>('section[aria-labelledby="transaction"] form input[name="amount"]')?.focus();
     });
   }
 
@@ -904,7 +905,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         </section>
       </>)}
       {!readOnly && viewPanel('entry', control(<section aria-labelledby="transaction">
-        <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
+        <div className="product-section-head">
+          <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
+          {!edit && <Button variant="quiet" onClick={() => openView('debt')}>Bayar cicilan</Button>}
+        </div>
         <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
           submit={submitTransaction} />
       </section>))}
@@ -943,9 +947,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <PilotReports section="budget" state={state} write={write} records={reportRecords} readOnly={readOnly} productFixture={productFixture}
           load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
       </>))}
+      {!readOnly && viewPanel('debt', control(
+        <PilotCash mvp section="debt" state={state} write={write} records={reportRecords} version={version} productFixture={productFixture} />
+      ))}
       {!readOnly && viewPanel('manage', control(<>
         <Accounts state={state} write={write} />
-        <PilotCash mvp state={state} write={write} records={reportRecords} version={version} productFixture={productFixture} />
+        <PilotCash mvp section="adjustment" state={state} write={write} version={version} productFixture={productFixture} />
         <Categories state={state} write={write} />
         {productFixture && <OpeningAndHistory state={state} version={version} records={reportRecords} write={write} />}
       </>))}
@@ -979,9 +986,13 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           initial?.readOnly ? 'Workbook latihan · baca saja' : 'Workbook latihan terhubung'}</p>
         </div>
       </div>
+      <div className="product-header-actions">
       <Select label="Tema" value={theme} onChange={event => setTheme(event.target.value as typeof theme)}>
         <option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option>
       </Select>
+        {state && client && <Button className="product-mobile-settings" variant="quiet" aria-label="Pengaturan"
+          aria-current={view === 'settings' ? 'page' : undefined} onClick={() => openView('settings')}><ProductGlyph name="settings" /></Button>}
+      </div>
     </header> : <><h1>{hostedQc ? 'Latihan harian GT2' : __GT2_DAILY_CONNECTED__ ? 'Jurnal Connected Daily Alpha' : 'Jurnal latihan GT2'}</h1>
     <p>{hostedQc ? 'Gunakan data fiktif. Perubahan hanya ada di tab ini dan hilang saat halaman dimuat ulang.' : __GT2_DAILY_HOSTED__
       ? 'Pratinjau privat untuk latihan. Gunakan angka dan nama fiktif. Sesi direset saat halaman dimuat ulang atau ditutup.'
@@ -1099,7 +1110,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     {state && report && client && <div className="product-rail">
       <div className="product-rail-brand"><ProductMark /><strong>Gajian<br />Terkendali</strong></div>
       <nav aria-label="Bagian jurnal harian" className="product-nav">
-        {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage'].includes(name))
+        {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage', 'debt'].includes(name))
           .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}
             data-view={name} onClick={() => openView(name)}><ProductGlyph name={name} /><span>{productViews[name]}</span></Button>)}
       </nav>
