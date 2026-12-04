@@ -1,10 +1,10 @@
 # GT2 · Satu sesi acceptance MVP
 
-Sesi penerimaan terdiri dari pemeriksaan UI di iPhone dan satu percobaan Connected dengan data fiktif. Catat kedua hasil secara terpisah. QC pemilik pada build PR #77 menerima fungsi dasar dan alur utang, sekaligus menemukan masalah tampilan dan input. Acceptance perangkat fisik dan transport Google untuk revisi MVP masih perlu dijalankan. [Perbandingan ponsel](assets/gt2-mvp-mobile.webp) · [Perbandingan desktop](assets/gt2-mvp-desktop.webp) · [Temuan QC pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7402920841)
+Mulai dengan QC visual dan input di iPhone, lalu jalankan satu percobaan Connected dua perangkat dengan data fiktif ketika otorisasi terpisah sudah berlaku. Catat hasil keduanya. Pada PR #80 pemilik mengonfirmasi 8 dari 10 pemeriksaan di iPhone. Pengelompokan nominal dan containment picker tanggal masih perlu dikonfirmasi di perangkat fisik. [QC pemilik dan brief Design Integration](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7406911379) · [Perbandingan visual](GT2_DESIGN_INTEGRATION.md)
 
 ## Persiapan oleh pengawas
 
-1. Isi catatan sesi dengan SHA lengkap kandidat UI, hash manifest statis, SHA kandidat Connected, dan tautan review independen. Gunakan checkout bersih. Untuk bukti layar, bandingkan build PR #77 `830b410677a1ee2d3c48ea70adc4eb7f0f999a42` dengan kandidat UI pada ukuran ponsel dan desktop dalam tema terang serta gelap. Catat WebKit otomatis dan Safari iPhone fisik sebagai dua hasil terpisah. [Preflight build ganda](GT2_HOSTED_PRODUCT_QC.md#preflight-release-candidate)
+1. Isi catatan sesi dengan SHA lengkap kandidat UI, hash manifest statis, SHA kandidat Connected, dan tautan review independen. Gunakan checkout bersih. Bandingkan bukti layar dengan referensi v0.5.0 pada ukuran ponsel dan desktop dalam tema terang serta gelap. Catat WebKit otomatis dan Safari iPhone fisik sebagai dua hasil terpisah. [Preflight build ganda](GT2_HOSTED_PRODUCT_QC.md#preflight-release-candidate)
 2. Uji alur K01–K08 dari build `connected-product` dan latihan dua perangkat dari build `connected-product-rehearsal`. Keduanya memakai fixture Drive dan Sheets. Pada latihan terbatas, pastikan hasil baca kembali, rekonsiliasi, pemulihan ACK, dan pagar perangkat B cocok dengan oracle sebelum meminta waktu pemilik. PR #73 tetap acuan actual-pilot pada `eb950549da6f3639e7a3ed5baa407fec21f85ab8`. Mode `connected-product-actual` menyiapkan kandidat aktual revisi yang terikat SHA dan jenis build, dengan batas pilot yang sama. [Batas actual-pilot](GT2_ACTUAL_PILOT_CANDIDATE.md)
 3. Verifikasi iPhone Safari dan perangkat B dapat mencapai alamat kandidat lewat akses privat yang sudah disetujui. Untuk Google, gunakan origin M1 `http://localhost:5173` dan akun uji yang sama pada kedua perangkat. Bila akses privat dari kedua perangkat belum tersedia, tahan aktivasi A. Jika pemeriksaan UI saja memerlukan publikasi baru, ajukan otorisasi untuk preview QC statis di sesi persetujuan yang sama. [Prosedur akses dan aktivasi](GT2_PILOT_ACCEPTANCE_PLAN.md#otorisasi-dan-persiapan)
 
@@ -21,11 +21,11 @@ Mulai dengan data latihan. Periksa tema terang dan gelap, orientasi potret dan l
 
 | Langkah | Hasil yang dicari |
 | --- | --- |
-| Buka panduan dan mulai latihan | Panduan menjelaskan lingkup data fiktif dan cara mulai. Ringkasan menonjolkan kas dan simpanan. Catat, Riwayat, Rencana, Kelola (rekening dan utang), serta Laporan mudah dijangkau. |
+| Buka panduan dan mulai latihan | Panduan menjelaskan lingkup data fiktif dan cara mulai. Ringkasan menonjolkan kas dan simpanan. Periksa Catat, Riwayat beserta filter jenis, dan Rencana dari navigasi bawah. Buka Kelola dan Laporan lewat Pengaturan. |
 | Revisi saldo awal dengan `1000000`, lalu periksa utang baru dengan `2000000`. Coba tempel `1.000.000`, hapus tepat di separator, dan koreksi nominal terisi. | Nominal tampil `1.000.000` dan `2.000.000` dengan papan ketik numerik, caret tetap mengikuti angka, serta nilai rupiah yang disimpan tepat. Masukan transfer, biaya dan anggaran juga berkelompok. Tanda minus hanya diterima pada saldo/penyesuaian yang memang bertanda. |
-| Buka pemilih tanggal transaksi, jatuh tempo cicilan, dan tanggal mulai utang lama. Gunakan keyboard dan VoiceOver untuk berpindah ke input berikutnya. | Tanggal dapat dipilih, seluruh kontrol tetap di dalam kartu, fokus terlihat, dan tombol simpan bisa dijangkau. |
+| Buka **Kelola → Cicilan dasar → Daftarkan utang baru**. Periksa picker **Jatuh tempo**, buka **Utang dari sebelum saldo awal**, lalu periksa **Tanggal mulai utang lama** saat kosong dan setelah memilih tanggal. Ulangi untuk tanggal transaksi di Catat. Gunakan keyboard dan VoiceOver untuk berpindah ke input berikutnya. | Tanggal dapat dipilih, seluruh kontrol tetap di dalam kartu, fokus terlihat, dan tombol simpan bisa dijangkau. |
 | Catat pengeluaran, buka detail di Riwayat, tinjau kategori lama, lalu koreksi dan batalkan dengan alasan. | Riwayat mudah dipindai. Detail memuat aksi yang relevan dan konfirmasi pembatalan. Jejak tetap tersedia setelah perubahan terverifikasi. |
-| Simulasikan simpan tertunda, berpindah bagian, dan pilih **Periksa ulang simpan** sekali. Periksa laporan dan tab latihan baru. | Status terlihat dan saldo terakhir terverifikasi bertahan selama pending. Setelah verifikasi, debit tercatat satu kali dengan selisih Rp0. Tab latihan baru mulai dari saldo contoh. |
+| Siapkan simulasi di **Pengaturan → Periksa atau pulihkan sesi**, catat transaksi, berpindah bagian, dan pilih **Periksa ulang simpan** sekali. Periksa laporan dan tab latihan baru. | Status terlihat dan saldo terakhir terverifikasi bertahan selama pending. Setelah verifikasi, debit tercatat satu kali dengan selisih Rp0. Tab latihan baru mulai dari saldo contoh. |
 
 Simpan tangkapan layar yang menunjukkan hasil tanpa kode perangkat, akun, identitas workbook, atau data keuangan nyata. [Oracle tambahan untuk latihan statis](GT2_HOSTED_PRODUCT_QC.md#checklist-qc-pemilik)
 
@@ -48,7 +48,7 @@ Catat hasil lulus/gagal, SHA, head, saldo, selisih, durasi, perangkat, dan hitun
 
 ## Rilis privat versi berikutnya dan penarikan
 
-Workflow Hosted Product QC memeriksa transisi dari versi PR #77 yang masih memegang alias ke artefak MVP PR #80. Jalankan preflight baca-saja dan ajukan satu otorisasi untuk unggah kandidat serta pemulihan bila verifikasi gagal. Hanya bundle latihan statis yang masuk scope Pages. Sesi Connected memakai origin M1 dan prosedur pengawasan di atas. [Runbook rilis, manifest, dan format otorisasi](GT2_HOSTED_PRODUCT_QC.md#workflow-github-actions-hosted-product-qc)
+Workflow Hosted Product QC menyiapkan transisi dari PR #80 yang memegang alias ke SHA merge Design Integration dengan manifest hasil review. PR #80 adalah artefak pemulihan. Jalankan preflight baca-saja dan ajukan satu otorisasi untuk unggah kandidat serta pemulihan bila verifikasi gagal. Hanya bundle latihan statis yang masuk scope Pages. Sesi Connected memakai origin M1 dan prosedur pengawasan di atas. [Runbook rilis, manifest, dan format otorisasi](GT2_HOSTED_PRODUCT_QC.md#workflow-github-actions-hosted-product-qc)
 
 ## Syarat keputusan Closed Beta
 

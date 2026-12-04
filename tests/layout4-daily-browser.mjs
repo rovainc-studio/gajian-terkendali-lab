@@ -108,7 +108,12 @@ try {
       await page.waitForFunction(() => document.activeElement?.id === 'report');
       const journal = page.locator('#transaction').locator('..');
       const trial = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
-      const go = name => trial.getByRole('button', { name, exact: true }).click();
+      const go = async name => {
+        if (width < 768 && ['Kelola', 'Laporan'].includes(name)) {
+          await trial.getByRole('button', { name: 'Pengaturan', exact: true }).click();
+          await page.getByRole('region', { name: 'Pengelolaan dan laporan' }).getByRole('button', { name, exact: true }).click();
+        } else await trial.getByRole('button', { name, exact: true }).click();
+      };
       await trial.getByRole('button', { name: 'Catat', exact: true }).focus();
       await page.keyboard.press('Enter');
       assert.equal(await trial.getByRole('button', { name: 'Catat', exact: true }).getAttribute('aria-current'), 'page');
@@ -122,6 +127,10 @@ try {
         await opening.getByText('Revisi saldo awal', { exact: true }).click();
         await opening.getByLabel('Rekening saldo awal').selectOption('ops');
         const openingAmount = opening.getByLabel('Saldo awal yang benar (Rp)', { exact: true });
+        await openingAmount.pressSequentially('1000000');
+        assert.equal(await openingAmount.inputValue(), '1.000.000');
+        assert.equal(await openingAmount.evaluate(input => input.selectionStart), 9);
+        await openingAmount.fill('');
         await openingAmount.pressSequentially('899990');
         assert.equal(await openingAmount.getAttribute('inputmode'), 'numeric');
         assert.equal(await openingAmount.inputValue(), '899.990');
@@ -132,6 +141,12 @@ try {
         await go('Catat');
       }
       const nominal = journal.getByLabel('Nominal (Rp)', { exact: true });
+      await nominal.pressSequentially('1000000');
+      assert.equal(await nominal.getAttribute('inputmode'), 'numeric');
+      assert.equal(await nominal.inputValue(), '1.000.000');
+      await nominal.fill('');
+      await page.keyboard.insertText('1000000');
+      assert.equal(await nominal.inputValue(), '1.000.000');
       await nominal.fill('0');
       assert.equal(await nominal.getAttribute('aria-invalid'), 'true');
       assert(await submit.isDisabled());
@@ -168,7 +183,7 @@ try {
       await cash(width === 390 ? 'Rp979.540' : 'Rp979.550');
       await cash('Rp80.230');
       if (width === 390) {
-        await go('Ringkasan');
+        await go('Pengaturan');
         await page.getByText('Periksa atau pulihkan sesi', { exact: true }).click();
         await activate('Siapkan simulasi simpan tertunda');
         await go('Catat');
@@ -233,6 +248,12 @@ try {
       }
       await go('Riwayat');
       const historyPanel = page.getByRole('region', { name: 'Riwayat transaksi aktif' });
+      const filter = historyPanel.getByLabel('Saring jenis transaksi', { exact: true });
+      await filter.selectOption('income');
+      await historyPanel.getByText('Tidak ada transaksi dengan jenis ini.').waitFor();
+      await filter.selectOption('transfer');
+      assert.equal(await historyPanel.getByRole('button', { name: /Rp400/ }).count(), 0);
+      await historyPanel.getByRole('heading', { name: '1 Desember 2026' }).waitFor();
       await historyPanel.getByRole('button', { name: /Rp250/ }).click();
       const detail = page.getByRole('dialog');
       await detail.getByText('Rp250', { exact: true }).waitFor();
@@ -240,6 +261,7 @@ try {
       await page.keyboard.press('Escape');
       assert.equal(await detail.count(), 0);
       assert(await historyPanel.getByRole('button', { name: /Rp250/ }).evaluate(button => button === document.activeElement));
+      await filter.selectOption('');
       if (width === 390) {
         await historyPanel.getByRole('button', { name: /Rp400/ }).click();
         await detail.getByRole('button', { name: 'Tinjau untuk koreksi' }).click();
@@ -268,11 +290,20 @@ try {
       for (const name of ['Jatuh tempo', 'Tanggal mulai utang lama']) {
         const input = dateLoan.getByLabel(name, { exact: true });
         assert.equal(await input.getAttribute('type'), 'date');
-        assert(await input.evaluate(element => {
+        const date = name === 'Jatuh tempo' ? '2026-12-15' : '2026-10-31';
+        if (name === 'Tanggal mulai utang lama') assert.equal(await input.inputValue(), '');
+        const contained = () => input.evaluate(element => {
           const field = element.closest('.field').getBoundingClientRect();
+          const card = element.closest('section').getBoundingClientRect();
           const control = element.getBoundingClientRect();
-          return control.width > 0 && control.left >= field.left - 1 && control.right <= field.right + 1;
-        }), name + ' melampaui field pada ' + width);
+          return control.height >= 44 && control.width > 0 && control.left >= field.left - 1 &&
+            control.right <= field.right + 1 && control.left >= card.left && control.right <= card.right &&
+            control.left >= 0 && control.right <= document.documentElement.clientWidth;
+        });
+        assert(await contained(), name + ' melampaui field sebelum pemilihan pada ' + width);
+        await input.fill(date);
+        assert.equal(await input.inputValue(), date);
+        assert(await contained(), name + ' melampaui field setelah pemilihan pada ' + width);
       }
       await accessible();
       await go('Ringkasan');

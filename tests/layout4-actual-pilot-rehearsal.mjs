@@ -19,9 +19,17 @@ const status = (page, predicate) => page.getByRole('status').filter({ hasText: p
 const report = page => page.getByRole('region', { name: 'Laporan terverifikasi' });
 const expectedCash = [980000, 981000, 980845, 980825, 980855, 980980, 980960, 980960, 981350, 981250, 981250, 981250, 981250];
 const rupiah = value => 'Rp' + value.toLocaleString('id-ID');
-const show = async (page, view) => { if (product) await click(page, view); };
+const show = async (page, view) => {
+  if (!product) return;
+  const nav = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
+  const item = nav.getByRole('button', { name: view, exact: true });
+  if (['Kelola', 'Laporan'].includes(view) && !await item.isVisible()) {
+    await nav.getByRole('button', { name: 'Pengaturan', exact: true }).click();
+    await page.getByRole('region', { name: 'Pengelolaan dan laporan' }).getByRole('button', { name: view, exact: true }).click();
+  } else await item.click();
+};
 async function sessionTools(page) {
-  await show(page, 'Ringkasan');
+  await show(page, 'Pengaturan');
   const disclosure = page.locator('summary').filter({ hasText: 'Periksa atau pulihkan sesi' });
   if (product && !await disclosure.evaluate(node => node.parentElement.open)) await disclosure.click();
 }
@@ -245,7 +253,7 @@ try {
   await version(b, 12);
   if (product) {
     const navigation = b.getByRole('navigation', { name: 'Bagian jurnal harian' });
-    assert.deepEqual(await navigation.getByRole('button').allTextContents(), ['Ringkasan', 'Riwayat', 'Rencana', 'Laporan']);
+    assert.deepEqual(await navigation.getByRole('button').allTextContents(), ['Ringkasan', 'Riwayat', 'Rencana', 'Pengaturan']);
   }
   assert.equal(await b.getByRole('button', { name: 'Simpan transaksi' }).count(), 0);
   assert.equal(await b.getByRole('button', { name: 'Simpan rencana anggaran' }).count(), 0);

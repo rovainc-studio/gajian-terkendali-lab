@@ -14,6 +14,7 @@ import { SimulatedAcknowledgmentLoss } from '../engineering/layout4/mock';
 import { binding, time } from './fixture';
 import { statusAt } from '../engineering/m3_1-native/account-registry';
 import { addCalendarDays } from '../engineering/m3_1-native/business-date';
+import { cycleAt } from '../engineering/m3_1-native/payday-plan';
 import { projectOpenings } from '../engineering/m3_1-native/baseline';
 import { calculateDebit, parseIdr } from '../engineering/m3_1-native/money';
 import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
@@ -25,6 +26,7 @@ import { budgetGroups, canArchive, categoryColors, categoryIcons, defaultCategor
 import type { Category, CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './style.css';
+import './editorial.css';
 import { PilotCash, PilotReports } from './pilot-finance';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
@@ -48,9 +50,30 @@ type Client = Layout4<WorkbookTransport, CheckpointDevice>;
 type Entry = Readonly<{ id: string; draft: Draft; category?: Category }>;
 type Edit = Readonly<{ entry: Entry; review: Review }>;
 const productViews = {
-  summary: 'Ringkasan', entry: 'Catat', history: 'Riwayat', plan: 'Rencana', manage: 'Kelola', reports: 'Laporan',
+  summary: 'Ringkasan', entry: 'Catat', history: 'Riwayat', plan: 'Rencana', manage: 'Kelola', reports: 'Laporan', settings: 'Pengaturan',
 } as const;
 type ProductView = keyof typeof productViews;
+
+const navigationPaths: Record<ProductView, string> = {
+  summary: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
+  entry: 'M12 5v14M5 12h14',
+  history: 'M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2',
+  plan: 'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5m-7 7h6m-6 3h3',
+  manage: 'M4 5h14v4M4 5v14h16V9H4m12 4v3h4',
+  reports: 'M5 20h14M7 16v-3m5 3V9m5 7V5',
+  settings: 'M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-5 1v4',
+};
+
+function ProductGlyph({ name }: { name: ProductView }) {
+  return <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+    <path d={navigationPaths[name]} />
+  </svg>;
+}
+
+function ProductMark() {
+  return <span className="product-mark" aria-hidden="true">GT</span>;
+}
 
 function snapshot(client: Client) {
   const { state } = client.device.read();
@@ -399,6 +422,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [edit, setEdit] = useState<Edit>();
   const [entryForm, setEntryForm] = useState(0);
   const [view, setView] = useState<ProductView>('summary');
+  const [ledgerKind, setLedgerKind] = useState<Draft['kind'] | ''>('');
   const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
   const [sheetId, setSheetId] = useState<string>();
   const viewHeading = useRef<HTMLHeadingElement>(null);
@@ -779,14 +803,18 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     const entrySign = (entry: Entry) => entry.draft.kind === 'income' ? '+' : entry.draft.kind === 'expense' || entry.draft.observedDebit ? '−' : '';
     const entryDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
     const dateLabel = (date: string) => entryDate.format(new Date(date + 'T00:00:00Z'));
+    const cycle = state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
     const viewPanel = (name: ProductView, children: ReactNode) => <div className="product-view" hidden={view !== name}>
       {children}
     </div>;
-    const ledger = (rows: readonly Entry[]) => <ul className="product-ledger">
+    const ledger = (rows: readonly Entry[], showDate = true) => <ul className="product-ledger">
       {rows.map(entry => <li key={entry.id}>
         <button type="button" className="product-ledger-row" onClick={() => setSheetId(entry.id)}>
+          <span className="product-ledger-icon" data-kind={entry.draft.kind} aria-hidden="true">
+            {entry.draft.kind === 'income' ? '↘' : entry.draft.kind === 'expense' ? '↗' : '⇄'}
+          </span>
           <span><strong>{entryLabel(entry)}</strong>
-            <span className="product-ledger-meta">{dateLabel(entry.draft.date)} · {accountName(entry.draft.account)}
+            <span className="product-ledger-meta">{showDate && dateLabel(entry.draft.date) + ' · '}{accountName(entry.draft.account)}
               {entry.draft.kind === 'transfer' && entry.draft.destination ? ' → ' + accountName(entry.draft.destination) : ''}</span>
           </span>
           <span className="product-ledger-amount" data-direction={entry.draft.kind === 'income' ? 'inflow' : entry.draft.kind === 'expense' ? 'outflow' : undefined}>
@@ -796,44 +824,84 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       </li>)}
     </ul>;
 
+    const groups = new Map<string, Entry[]>();
+    for (const entry of entries) {
+      if (ledgerKind && entry.draft.kind !== ledgerKind) continue;
+      const date = entry.draft.date;
+      const rows = groups.get(date);
+      if (rows) rows.push(entry);
+      else groups.set(date, [entry]);
+    }
+
     return <>
-      <nav aria-label="Bagian jurnal harian" className="product-nav">
-        {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage'].includes(name))
-          .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}
-            onClick={() => openView(name)}>{productViews[name]}</Button>)}
-      </nav>
-      <h2 ref={viewHeading} className="product-view-title" tabIndex={-1}>{productViews[view]}</h2>
+      <div className="product-page-head">
+        <h2 ref={viewHeading} className="product-view-title" tabIndex={-1}>{productViews[view]}</h2>
+        {view === 'summary' && !readOnly && <Button variant="primary" onClick={() => openView('entry')}>
+          <ProductGlyph name="entry" /> Catat transaksi
+        </Button>}
+      </div>
       {viewPanel('summary', <>
-        <section className="product-hero" aria-labelledby="report">
-          <h2 id="report" tabIndex={-1}>Laporan terverifikasi</h2>
-          <p>Sampai {dateLabel(state.today)} · versi {version}</p>
-          {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
-          <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
-          <dl>{report.accounts.map(row => <div key={row.id}><dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd></div>)}</dl>
-          {!readOnly && <Button variant="primary" onClick={() => openView('entry')}>Catat transaksi</Button>}
-        </section>
-        <section aria-labelledby="recent-transactions">
-          <div className="product-section-head"><h2 id="recent-transactions">Transaksi terbaru</h2>
-            {entries.length > 0 && <Button variant="quiet" onClick={() => openView('history')}>Lihat riwayat</Button>}
+        <section className="product-overview" aria-labelledby="report">
+          <div className="product-hero">
+            <h3 id="report" tabIndex={-1}>Laporan terverifikasi</h3>
+            <p>Sampai {dateLabel(state.today)} · versi {version}</p>
+            {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
+            <dl className="product-cash">
+              <div><dt>Saldo tercatat</dt><dd>{money(report.tracked)}</dd></div>
+            </dl>
           </div>
-          {entries.length ? ledger(entries.slice(0, 3)) : <p className="product-empty">Pemasukan, pengeluaran, dan transfer akan muncul di sini.</p>}
+          <div className="product-cycle">
+            <div className="product-cycle-head">
+              <span className="product-ledger-icon"><ProductGlyph name="plan" /></span>
+              <div><h3>Siklus gajian</h3>
+                <p>{cycle ? dateLabel(cycle.start) : 'Belum ada jadwal gajian'}</p>
+              </div>
+            </div>
+            {cycle && <p className="product-cycle-next">Gajian berikutnya {dateLabel(cycle.end)}</p>}
+            <Button variant="quiet" onClick={() => openView('plan')}>Buka Rencana</Button>
+          </div>
+          <dl className="product-flow">
+            <div><dt>Pemasukan</dt><dd>{money(report.income)}</dd></div>
+            <div><dt>Pengeluaran</dt><dd>{money(report.expenses)}</dd></div>
+            <div><dt>Biaya</dt><dd>{money(report.fees)}</dd></div>
+          </dl>
+          <section className="product-recent" aria-labelledby="recent-transactions">
+            <div className="product-section-head"><h3 id="recent-transactions">Transaksi terbaru</h3>
+              {entries.length > 0 && <Button variant="quiet" onClick={() => openView('history')}>Lihat riwayat</Button>}
+            </div>
+            {entries.length ? ledger(entries.slice(0, 3)) : <p className="product-empty">Pemasukan, pengeluaran, dan transfer akan muncul di sini.</p>}
+          </section>
+          <div className="product-accounts">
+            <h3>Saldo rekening</h3>
+            <dl>{report.accounts.map(row => <div key={row.id}><dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd></div>)}</dl>
+            <dl className="product-reconciliation"><div><dt>Selisih</dt><dd>{money(report.difference)}</dd></div></dl>
+          </div>
+        </section>
+      </>)}
+      {viewPanel('settings', <>
+        <section className="product-shortcuts" aria-label="Pengelolaan dan laporan">
+          {!readOnly && <Button onClick={() => openView('manage')}><ProductGlyph name="manage" /> Kelola</Button>}
+          <Button onClick={() => openView('reports')}><ProductGlyph name="reports" /> Laporan</Button>
         </section>
         <MvpGuide mode={hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
-        <details>
-          <summary>Periksa atau pulihkan sesi</summary>
-          {__GT2_DAILY_CONNECTED__ && <div className="controls">
-            <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>Perbarui checkpoint</Button>
-            <Button onClick={() => backup('arsip')} disabled={busy || pending || unavailable || needsRefresh}>Unduh arsip</Button>
-            <Button onClick={() => backup('bukti')} disabled={busy || pending || unavailable || needsRefresh}>Unduh bukti terpisah</Button>
-          </div>}
-          {!readOnly && <div>
-            <p>Uji baca balik saat konfirmasi simpan tertunda.</p>
-            <Button disabled={savingBlocked} onClick={() => {
-              simulateTimeout.current = true;
-              setStatus('Simulasi siap untuk perubahan berikutnya.');
-            }}>Siapkan simulasi simpan tertunda</Button>
-          </div>}
-        </details>
+        <section aria-labelledby="session-settings">
+          <h3 id="session-settings">Sesi dan pemulihan</h3>
+          <details>
+            <summary>Periksa atau pulihkan sesi</summary>
+            {__GT2_DAILY_CONNECTED__ && <div className="controls">
+              <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>Perbarui checkpoint</Button>
+              <Button onClick={() => backup('arsip')} disabled={busy || pending || unavailable || needsRefresh}>Unduh arsip</Button>
+              <Button onClick={() => backup('bukti')} disabled={busy || pending || unavailable || needsRefresh}>Unduh bukti terpisah</Button>
+            </div>}
+            {!readOnly && <div>
+              <p>Uji baca balik saat konfirmasi simpan tertunda.</p>
+              <Button disabled={savingBlocked} onClick={() => {
+                simulateTimeout.current = true;
+                setStatus('Simulasi siap untuk perubahan berikutnya.');
+              }}>Siapkan simulasi simpan tertunda</Button>
+            </div>}
+          </details>
+        </section>
       </>)}
       {!readOnly && viewPanel('entry', control(<section aria-labelledby="transaction">
         <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
@@ -841,13 +909,24 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           submit={submitTransaction} />
       </section>))}
       {viewPanel('history', <section aria-labelledby="history">
-        <h2 id="history">Riwayat transaksi aktif</h2>
+        <div className="product-section-head">
+          <h2 id="history">Riwayat transaksi aktif</h2>
+          <Select label="Saring jenis transaksi" value={ledgerKind} onChange={event => setLedgerKind(event.target.value as typeof ledgerKind)}>
+            <option value="">Semua jenis</option>
+            {Object.entries(kinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+          </Select>
+        </div>
         {(!verifiedHistory || verifiedHistory.hasOlder) && <Button disabled={busy || pending || unavailable} onClick={() =>
           run(() => loadPilotHistory(client, digest, verifiedHistory))}>
           {verifiedHistory ? 'Baca segmen sebelumnya' : 'Periksa histori terbaru'}
         </Button>}
         {verifiedHistory?.hasOlder && <p>Histori mencakup segmen yang sudah diverifikasi.</p>}
-        {entries.length ? ledger(entries) : <p className="product-empty">Belum ada transaksi terverifikasi.</p>}
+        {groups.size > 0 ? <div className="product-ledger-groups">
+          {[...groups].sort(([left], [right]) => right.localeCompare(left)).map(([date, rows]) => <div key={date}>
+            <h3><time dateTime={date}>{dateLabel(date)}</time></h3>
+            {ledger(rows, false)}
+          </div>)}
+        </div> : <p className="product-empty">{entries.length ? 'Tidak ada transaksi dengan jenis ini.' : 'Belum ada transaksi terverifikasi.'}</p>}
         {!!amendments?.length && <details>
           <summary>Jejak perubahan transaksi</summary>
           <ul>{amendments.map(({ intent }) => {
@@ -890,12 +969,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     </>;
   }
 
-  return <main className={mvpShell ? 'product-shell' : undefined} data-theme={mvpShell ? theme : undefined}>
+  const workspace = <>
     {mvpShell ? <header className="product-header">
       <div className="product-header-copy">
+        <ProductMark />
+        <div>
         <h1>Gajian Terkendali</h1>
         <p>{hostedQc ? 'Latihan dengan data fiktif. Perubahan hanya ada di tab ini.' :
           initial?.readOnly ? 'Workbook latihan · baca saja' : 'Workbook latihan terhubung'}</p>
+        </div>
       </div>
       <Select label="Tema" value={theme} onChange={event => setTheme(event.target.value as typeof theme)}>
         <option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option>
@@ -1010,6 +1092,19 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         (productFixture ? 'Histori prabaseline menggunakan rujukan fiktif dan tidak diposting ulang ke kas. ' :
           'Koreksi cicilan, histori prabaseline, dan transfer dengan penerimaan Rp0 belum tersedia. ')
       : 'Anggaran, utang, penyesuaian saldo, dan transfer dengan nominal kirim dan terima berbeda belum tersedia. '}{__GT2_DAILY_CONNECTED__ ? 'Perubahan dibatasi pada workbook dummy sesi ini.' : 'Seluruh perubahan disimulasikan dalam sesi ini.'}</p>}
+  </>;
+  if (!mvpShell) return <main>{workspace}</main>;
+  const readOnly = initial?.readOnly === true;
+  return <main className="product-shell" data-theme={theme}>
+    {state && report && client && <div className="product-rail">
+      <div className="product-rail-brand"><ProductMark /><strong>Gajian<br />Terkendali</strong></div>
+      <nav aria-label="Bagian jurnal harian" className="product-nav">
+        {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage'].includes(name))
+          .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}
+            data-view={name} onClick={() => openView(name)}><ProductGlyph name={name} /><span>{productViews[name]}</span></Button>)}
+      </nav>
+    </div>}
+    <div className="product-workspace">{workspace}</div>
   </main>;
 }
 
