@@ -1,5 +1,6 @@
 """Artifacts and gates for the first private Hosted Connected deployment."""
 
+from datetime import timedelta
 import os
 from pathlib import Path
 import secrets
@@ -66,8 +67,10 @@ def authorize(token, commit, digest):
             len(parents) == 2 and parents[1] == pr["head"]["sha"] and merge["tree"]["sha"] == head["tree"]["sha"] and
             review == {"reviewedHead": parents[1], "reviewedBase": parents[0], "candidateManifest": digest},
             "SHA, manifest atau review Hosted Connected tidak cocok.")
-    require(daily.timestamp(note["created_at"]) <= daily.timestamp(owner["created_at"]) <= daily.now(),
+    reviewed = daily.timestamp(note["created_at"])
+    require(reviewed <= daily.timestamp(owner["created_at"]) <= daily.now(),
             "Otorisasi harus tercatat setelah review.")
+    return reviewed + timedelta(hours=24)
 
 
 def verify_private(host, path):
@@ -150,13 +153,15 @@ def main(mode, directory, expected=None):
     token = os.environ.get("GITHUB_TOKEN")
     require(token, "Token GitHub Actions diperlukan.")
     if mode == "publish":
-        authorize(token, commit, digest)
+        review_deadline = authorize(token, commit, digest)
+        require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")
         run = os.environ.get("GITHUB_RUN_ID")
         require(common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
                 "Publish memerlukan dispatch baru.")
         daily.once(token, commit, run, workflow=WORKFLOW, job=JOB, all_commits=True)
     service, previous = live(token, commit, entries)
     if mode == "publish":
+        require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")
         require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == commit, "Main berubah selama preflight.")
         service.production()
         current = service.previews()

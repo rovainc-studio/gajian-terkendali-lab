@@ -88,7 +88,9 @@ jobs:
         with:
           node-version: 24.22.3
       - if: inputs.mode == 'publish'
-        run: npm ci --prefix ops/layout4-delivery --ignore-scripts --no-audit --no-fund
+        run: |
+          npm ci --prefix ops/layout4-delivery --ignore-scripts --no-audit --no-fund
+          python3 -B ops/layout4-delivery/daily_wrangler.py
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: gt2-hosted-connected-${{ github.sha }}
