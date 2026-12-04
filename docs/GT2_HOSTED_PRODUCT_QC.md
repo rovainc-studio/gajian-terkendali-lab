@@ -11,15 +11,23 @@ GT_BROWSER_TOOLS=/path/to/browser-tools npm run test:gt2-hosted-qc
 
 Pakai Node yang tertera di `package.json`, dependensi dari lockfile, Chromium, serta `playwright-core` dan `@axe-core/playwright` di direktori browser tools. Uji Chromium membaca langsung artefak dengan header distribusi. Jalankan build ulang dengan `npm run build:gt2-hosted-qc` bila hanya perlu menghasilkan artefak. Direktori hasil `dist-layout4-hosted-product-qc/` terpisah dari build Hosted Daily stabil. Daftar file yang diperbolehkan adalah `index.html`, `404.html`, `_headers`, aset JS/CSS lokal, dan lisensi. Catat SHA Git bersih dan SHA-256 tiap file. Checkpoint Issue #41 mencatat kandidat yang sudah direview.
 
+## Preflight Release Candidate
+
+```sh
+npm --silent run prepare:gt2-hosted-rc -- <SHA-lengkap-kandidat>
+```
+
+Preflight memerlukan Python 3 dan checkout bersih pada SHA yang dicatat untuk review. Perintah membangun dua keluaran baru di direktori sementara. Validator Hosted Daily memeriksa daftar file, symlink, ukuran, rujukan aset di HTML, header dan indikator transport pada bundle. Laporan JSON mengikat SHA Git, hash manifest dan hash tiap file jika kedua build cocok. Direktori sementara dibersihkan. Untuk QC lokal, hasilkan artefak lewat perintah build biasa dan cocokkan checksum dengan laporan. Pemeriksaan ini berjalan tanpa kredensial, endpoint hosted, atau upload.
+
 ## Checklist QC pemilik
 
 QC fisik ditunda. Gunakan urutan ini saat sesi QC kemudian dijadwalkan.
 
 | Pemeriksaan | Hasil yang diharapkan |
 | --- | --- |
-| Mulai latihan, pakai navigasi Catat dengan papan ketik, lalu periksa layar kecil. | Fokus terlihat dan tak tertutup status, tanpa gulir horizontal. Saldo Rp980.000 dan rekening operasional otomatis terpilih. |
+| Mulai latihan, pakai navigasi Catat dengan papan ketik, lalu periksa layar kecil. | Fokus terlihat dan tak tertutup status, tanpa gulir horizontal. Saldo Rp980.000 dan rekening operasional otomatis terpilih. Setelah simpan terverifikasi, fokus kembali ke nominal. |
 | Revisi kas awal ke Rp899.990 sebelum transaksi pertama. Catat pengeluaran Rp400 dengan biaya Rp20. | Saldo Rp979.570, jejak revisi tersedia, dan saldo awal terkunci. |
-| Kirim Rp250 dari kas ke simpanan. Masukkan penerimaan Rp251, kemudian ubah ke Rp230 dan biaya tambahan Rp10. | Nilai Rp251 ditolak di formulir. Nilai sah menampilkan debit Rp260, kredit Rp230, dan biaya Rp30. Saldo Rp979.540 dan simpanan Rp80.230. |
+| Kirim Rp250 dari kas ke simpanan. Masukkan penerimaan Rp251, kemudian ubah ke Rp230 dan biaya tambahan Rp10. | Nilai Rp251 ditolak di formulir. Nilai sah menampilkan debit Rp260, kredit Rp230, dan biaya Rp30. Saldo Rp979.540 dan simpanan Rp80.230. Nominal nol dan jumlah debit di luar batas rupiah ditolak sebelum simpan. |
 | Aktifkan simulasi simpan tertunda dan catat pengeluaran Rp100. Periksa ulang sekali. | Angka terakhir tetap tampil saat pending. Setelah verifikasi saldo Rp979.440, hanya berkurang sekali. |
 | Atur gajian tanggal 1 dan perkiraan Rp800. Simpan anggaran. Daftarkan utang Rp400, catat debit Rp100, lalu bagi Rp80 pokok dan Rp20 bunga. | Saldo Rp979.340 sebelum dan sesudah pembagian. Sisa pokok Rp320, perbandingan laporan menunjukkan pokok sebelumnya Rp0 dan sekarang Rp80, rekonsiliasi Rp0. |
 | Buka tab baru lalu muat ulang tab latihan. | Tab baru memiliki saldo awal sendiri. Reload kembali ke tombol mulai. Tidak ada data dari tab sebelumnya. |

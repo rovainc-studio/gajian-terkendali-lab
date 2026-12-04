@@ -242,3 +242,5 @@ Kandidat fixture menambahkan revisi saldo awal berjejak sebelum lock, transaksi 
 ## GT2 · QC hosted fixture terisolasi
 
 Mode `hosted-product-qc` menghasilkan artefak statis terpisah dengan jurnal hanya di memori tab. Formulir harian menyiapkan rekening aktif dan memvalidasi nominal transfer di tempat. Status pending terlihat saat pengguna berada di bagian lain. Checklist lokal dan rencana gate privat tersedia untuk SHA kandidat di Issue #41. Publikasi serta QC pemilik ditunda. [Runbook](docs/GT2_HOSTED_PRODUCT_QC.md)
+
+Preflight `npm --silent run prepare:gt2-hosted-rc -- <SHA>` membangun fixture dua kali dari checkout bersih dan mencatat manifest yang cocok. Perintah berjalan lokal. Kandidat juga memeriksa batas nominal pada formulir, melepas pilihan rekening yang menjadi tidak berlaku saat tanggal berubah, dan mengembalikan fokus setelah simpan terverifikasi. [Prosedur RC](docs/GT2_HOSTED_PRODUCT_QC.md#preflight-release-candidate)

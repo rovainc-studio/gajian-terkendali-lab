@@ -121,10 +121,15 @@ try {
         await version(++current);
         await cash('Rp979.990');
       }
-      await journal.getByLabel('Nominal (Rp)', { exact: true }).fill('400');
+      const nominal = journal.getByLabel('Nominal (Rp)', { exact: true });
+      await nominal.fill('0');
+      assert.equal(await nominal.getAttribute('aria-invalid'), 'true');
+      assert(await submit.isDisabled());
+      await nominal.fill('400');
       await journal.getByLabel('Biaya (Rp)', { exact: true }).fill('20');
       await submit.click();
       await version(++current);
+      await page.waitForFunction(() => document.activeElement?.matches('#transaction + form input[name="amount"]'));
       await journal.getByLabel('Jenis transaksi', { exact: true }).selectOption('transfer');
       await journal.getByLabel('Rekening tujuan').selectOption('save');
       await journal.getByLabel('Nominal (Rp)', { exact: true }).fill('250');
@@ -137,6 +142,16 @@ try {
       await received.fill('230');
       await journal.getByText('Debit Rp250 · Kredit Rp230 · Biaya Rp20').waitFor();
       await journal.getByLabel('Biaya (Rp)', { exact: true }).fill('10');
+      if (width === 390) {
+        await nominal.fill('9007199254740991');
+        await journal.getByText('Jumlah nominal dan biaya melampaui batas rupiah.').waitFor();
+        assert(await submit.isDisabled());
+        await nominal.fill('250');
+        await received.fill('0');
+        await journal.getByText(/Biaya yang dimasukkan sebelumnya tidak ikut dicatat/).waitFor();
+        assert(await submit.isDisabled());
+        await received.fill('230');
+      }
       await journal.getByText('Debit Rp260 · Kredit Rp230 · Biaya Rp30').waitFor();
       await submit.click();
       await version(++current);
@@ -151,6 +166,7 @@ try {
         await cash('Rp979.540');
         await activate('Periksa ulang simpan');
         await version(++current);
+        await page.waitForFunction(() => document.activeElement?.matches('#transaction + form input[name="amount"]'));
         await cash('Rp979.440');
         await opening.getByText(/Saldo awal terkunci/).waitFor();
         await page.getByLabel('Hari gajian', { exact: true }).fill('1');
@@ -180,6 +196,15 @@ try {
         const period = page.getByRole('region', { name: 'Laporan dan anggaran gajian' });
         await period.getByText('Bandingkan dengan 1 hari sebelumnya').click();
         assert.deepEqual(await period.getByRole('row').filter({ hasText: 'Pokok terbayar' }).getByRole('cell').allTextContents(), ['Rp0', 'Rp80']);
+        await page.getByLabel('Nama rekening baru').fill('Kas baru hari ini');
+        await activate('Buka rekening');
+        await version(++current);
+        const source = journal.getByLabel('Rekening asal');
+        await source.selectOption({ label: 'Kas baru hari ini' });
+        await journal.getByLabel('Tanggal transaksi').fill('2026-11-30');
+        assert.equal(await source.inputValue(), '');
+        await journal.getByLabel('Tanggal transaksi').fill('2026-12-01');
+        assert.equal(await source.inputValue(), '');
       }
       await report.getByText('Selisih', { exact: true }).locator('..').getByText('Rp0', { exact: true }).waitFor();
       await accessible();
