@@ -2,6 +2,16 @@
 
 **Status 3 Desember 2026, belum layak diaktifkan.** Connected Daily Alpha lulus satu acceptance aktual pada versi `fece42c85719d1a7f4e0510968c700fad150f8c6`. Jalur dummy membuktikan penyimpanan biasa, pemulihan respons yang hilang dengan checkpoint lokal, pairing dari bukti terpisah, dan satu balapan penulis kooperatif. Keputusan tentang pemulihan setelah kehilangan perangkat dan cakupan finansial beta masih terbuka. Evaluasi ini mengikuti feature freeze, Rp0 biaya tambahan, dan batas validasi lokal dengan data fiktif. [Arah pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7374157183) · [Acceptance aktual](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7373424972)
 
+## Hosted Connected
+
+Arahan terbaru memindahkan acceptance ke URL HTTPS pada Cloudflare Pages yang sudah ada. Prosedur localhost dua perangkat di bagian bawah adalah catatan historis. Otorisasi PR #61 dan #64 telah dipakai. Dua otorisasi pilot PR #83 berlaku pada skenario lama yang dihentikan. Status konsumsi di perangkat pemilik belum diketahui. Gunakan hasil aktual yang sudah tercatat untuk guard atomik, konflik, baca balik, dan pemulihan ACK. [PR #61](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7370279138) · [PR #64](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7373424972)
+
+`inspectSuccessorFromTrustedCheckpoint` memeriksa calon head Sheets dengan memutar ulang riwayat dari checkpoint yang sudah tepercaya. Guard, receipt, saldo dan rantai bukti harus cocok, termasuk pada versi checkpoint lokal. Head yang mundur, cabang riwayat berbeda, batch pending, dan akses workbook yang berubah ditolak. Hasil pemeriksaan tetap berupa kandidat. Checkpoint lokal dan Sheets tidak berubah.
+
+Preview HTTPS privat dapat memakai proyek Pages, wildcard Access, skrip Google Identity Services, dan scope M1 `drive.file` yang sudah tersedia. Gunakan alias Connected terpisah dari QC statis dan produksi. Pastikan origin persisnya terdaftar pada M1 sebelum acceptance. Gate artefak Hosted Product QC menjaga bundle statis tanpa panggilan jaringan, sehingga release Connected memerlukan gate yang memeriksa CSP dan izin asal yang khusus untuk OAuth dan API Google.
+
+Untuk browser baru, workbook privat dan replay genesis dapat membuktikan konsistensi pembukuan, sementara keduanya bersumber dari Google dan tidak membuktikan apakah tersedia versi yang lebih baru. Replay juga tidak mengautentikasi penulis yang bisa menyusun kelanjutan riwayat yang konsisten. Memercayai workbook privat Google untuk pembukaan pertama dan pembaruan lintas browser memerlukan keputusan eksplisit pemilik tentang batas ini. Jika syarat freshness independen tetap berlaku, diperlukan sumber checkpoint terpisah yang tetap mutakhir. Setelah sumber kepercayaan diputuskan, satu acceptance HTTPS fiktif dapat membuktikan login, pembuatan/pencarian file privat, setup, satu transaksi terverifikasi, dan buka ulang dari browser lain. Review artefak, otorisasi deployment, dan izin panggilan Google aktual tetap berlaku. Biaya tambahan Rp0 dengan infrastruktur saat ini.
+
 ## Bukti yang berlaku dan batasnya
 
 | Tahap | Terbukti | Gate yang tersisa |
@@ -44,7 +54,7 @@ Prinsip K01–K09 yang telah disetujui adalah kriteria produk. Tabel menilai jal
 
 Sebelum aktivasi, pemilik perlu menyetujui cakupan finansial pilot, batas risiko pemulihan, dan kriteria penerimaan teknis untuk hasil yang belum dibuktikan. Pertahankan gate Access apex/alias, aset langsung dan header/hash, Analytics, Safari fisik, isolasi akun kedua, serta pairing dan konflik pada perangkat fisik. Publikasi, perluasan peserta, penggunaan data finansial riil dan keputusan retensi perlu otorisasi rilis terpisah. [Gate hosted awal](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/40) · [Paket kesiapan sebelumnya](GT2_PRIVATE_BETA_READINESS.md)
 
-## Paket verifikasi aktual yang menunggu otorisasi
+## Prosedur pilot lama (historis)
 
 1. Tinjau revisi dan prosedur yang sudah lulus fixture. Minta satu persetujuan yang menyebut workbook fiktif baru, akun uji, perangkat yang benar-benar berbeda, batas waktu dan panggilan, metode pemindahan bukti secara privat, biaya Rp0, aturan berhenti, serta operasi apa yang boleh menulis untuk membuat skenario. Bekukan edit manual. Scope tetap `drive.file` jika opsi itu disetujui. Persetujuan satu-run sebelumnya sudah dipakai. [Bukti persetujuan yang telah dipakai](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7372682698)
 2. Dengan A, rekam head dan saldo oracle dari mutasi fiktif yang disetujui. Simpan bukti secara independen. Hentikan sesi A, pindah ke B dengan profil kosong, lalu cocokkan file, pemilik, versi, digest dan saldo lewat jalur baca-saja. Uji bukti lama, hilang, berbeda file, atau kehilangan kredensial dengan kasus terkendali. Catat hasil dan jumlah baca/tulis tanpa memuat identitas workbook atau materi autentikasi.

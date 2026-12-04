@@ -35,6 +35,92 @@ describe('Layout 4 operasional sintetis', () => {
     expect(await restored.open()).toEqual(await past.open());
   });
 
+  it('checks a successor against a trusted checkpoint without writing or adopting the remote head', async () => {
+    const writer = await start();
+    await writer.commit(post(writer, 'common', income('1000')));
+    const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);
+    await reader.pair(writer.witness());
+    await writer.commit(post(writer, 'next', expense('100')));
+    const head = writer.witness();
+    const writes = writer.workbook.meter.totals.writes;
+    const original = reader.device.read();
+    await expect(reader.inspectSuccessorFromTrustedCheckpoint()).resolves.toEqual({
+      candidate: head, projection: await writer.open(),
+    });
+    expect(reader.device.read()).toEqual(original);
+    expect(writer.workbook.meter.totals.writes).toBe(writes);
+    await expect(writer.inspectSuccessorFromTrustedCheckpoint()).resolves.toMatchObject({ candidate: head });
+  });
+
+  it('keeps the trusted checkpoint when workbook access changes after replay input is read', async () => {
+    const writer = await start();
+    const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);
+    await reader.pair(writer.witness());
+    await writer.commit(post(writer, 'saved', income('100')));
+    const trusted = reader.device.read();
+    const raw = await writer.exportArchive();
+    writer.workbook.tamper('access', '', 'changed');
+    const transport = {
+      binding: writer.workbook.binding,
+      read: (plan: ReadPlan) => writer.workbook.read(plan),
+      atomic: () => { throw new Error('Sinkronisasi tidak boleh menulis ke workbook.'); },
+      exportRaw: () => raw,
+    };
+    await expect(new Layout4(transport, reader.device, clock).inspectSuccessorFromTrustedCheckpoint())
+      .rejects.toThrow(/Akses workbook atau pemilik berbeda/);
+    expect(reader.device.read()).toEqual(trusted);
+  });
+
+  it('checks transport ownership again after reading the candidate head', async () => {
+    const writer = await start();
+    const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);
+    await reader.pair(writer.witness());
+    await writer.commit(post(writer, 'saved', income('100')));
+    const trusted = reader.device.read();
+    const calls: string[] = [];
+    const transport = {
+      binding: writer.workbook.binding,
+      read: (plan: ReadPlan) => {
+        calls.push('read');
+        return writer.workbook.read(plan);
+      },
+      atomic: () => { throw new Error('Pemeriksaan tidak boleh menulis ke workbook.'); },
+      exportRaw: () => writer.workbook.exportRaw(),
+      recheckOwner: async () => {
+        calls.push('owner');
+        throw new Error('Workbook tidak lagi privat.');
+      },
+    };
+    await expect(new Layout4(transport, reader.device, clock).inspectSuccessorFromTrustedCheckpoint())
+      .rejects.toThrow(/tidak lagi privat/);
+    expect(calls).toEqual(['read', 'owner']);
+    expect(reader.device.read()).toEqual(trusted);
+  });
+
+  it('rejects unanchored, forked, rolled back and pending checkpoints before adopting any history', async () => {
+    const writer = await start();
+    const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);
+    await expect(reader.inspectSuccessorFromTrustedCheckpoint()).rejects.toThrow(/Bukti perangkat/);
+    await writer.commit(post(writer, 'trusted', income('100')));
+    await reader.pair(writer.witness());
+    const trusted = reader.device.read();
+
+    const rollback = await start();
+    await expect(new Layout4(rollback.workbook, reader.device, clock).inspectSuccessorFromTrustedCheckpoint()).rejects.toThrow(/lebih lama/);
+
+    const fork = await start();
+    await fork.commit(post(fork, 'other', income('200')));
+    await fork.commit(post(fork, 'later', income('300')));
+    await expect(new Layout4(fork.workbook, reader.device, clock).inspectSuccessorFromTrustedCheckpoint())
+      .rejects.toThrow(/berbeda dari checkpoint tepercaya/);
+    expect(reader.device.read()).toEqual(trusted);
+
+    await expect(reader.commit(post(reader, 'uncertain', expense('1')), 'after')).rejects.toThrow();
+    const pending = reader.device.read();
+    await expect(reader.inspectSuccessorFromTrustedCheckpoint()).rejects.toThrow(/Selesaikan pending/);
+    expect(reader.device.read()).toEqual(pending);
+  });
+
   it('maintains cash and historical names/category snapshots across changes, correction and cancellation', async () => {
     const client = await start();
     await client.commit({ ...client.stamp('cat-create'), kind: 'category', payload: {
