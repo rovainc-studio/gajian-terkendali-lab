@@ -56,13 +56,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: Rebuild the pinned PR #80 candidate twice
+      - name: "Rebuild the pinned PR #80 candidate twice"
         working-directory: reviewed-candidate
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm --silent run prepare:gt2-hosted-rc -- 8261bd56b333dc1945585968a9ec5e1c291804ec
           npm run build:gt2-hosted-qc -- --outDir "$RUNNER_TEMP/gt2-product-qc/candidate"
-      - name: Rebuild the pinned PR #77 rollback twice
+      - name: "Rebuild the pinned PR #77 rollback twice"
         working-directory: reviewed-rollback
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
@@ -111,7 +111,7 @@ jobs:
         run: python3 -B ops/layout4-delivery/product_qc_release.py preflight "$RUNNER_TEMP/gt2-product-qc/candidate" "$RUNNER_TEMP/gt2-product-qc/rollback"
 
   publish:
-    name: Publish Product QC Preview (PR #80)
+    name: "Publish Product QC Preview (PR #80)"
     if: inputs.mode == 'publish'
     needs: verify
     permissions:
