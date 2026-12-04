@@ -64,7 +64,7 @@ export async function googleOwner(send: Send) {
 
 export async function verifiedOwner(send: Send, approvedOwner: string) {
   const { ownerId, account } = await googleOwner(send);
-  check(account === approvedOwner, 'Akun Google berbeda dari akun yang disetujui.');
+  check(account === approvedOwner, 'Akun Google berbeda dari akun uji yang disetujui.');
   return ownerId;
 }
 
