@@ -7,12 +7,13 @@ import { preview } from 'vite';
 const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
 const { chromium } = tools('playwright-core');
 const { AxeBuilder } = tools('@axe-core/playwright');
-const hosted = process.argv.includes('--hosted');
+const hostedQc = process.argv.includes('--hosted-qc');
+const hosted = hostedQc || process.argv.includes('--hosted');
 const rest = process.argv.includes('--rest');
 assert(!(hosted && rest));
 const restServer = rest ? await preview({ configFile: resolve('vite.layout4-daily-rest.config.ts') }) : undefined;
 const origin = restServer ? 'http://127.0.0.1:' + restServer.httpServer.address().port : 'https://layout4-daily.test';
-const directory = resolve(hosted ? 'dist-layout4-hosted' : 'dist-layout4-daily');
+const directory = resolve(hostedQc ? 'dist-layout4-hosted-product-qc' : hosted ? 'dist-layout4-hosted' : 'dist-layout4-daily');
 const headers = hosted ? Object.fromEntries((await readFile(resolve(directory, '_headers'), 'utf8'))
   .trimEnd().split('\n').slice(1).map(line => line.trim().split(/: (.*)/).slice(0, 2))) : undefined;
 const assets = hosted ? await readdir(resolve(directory, 'assets')) : [];
@@ -22,6 +23,13 @@ if (hosted) {
   const js = await readFile(resolve(directory, 'assets', assets.find(file => file.endsWith('.js'))), 'utf8');
   assert.doesNotMatch(js, /indexedDB|localStorage|sessionStorage|_layout4_synthetic|localhost|127[.]0[.]0[.]1|\bfetch\(|accounts[.]google[.]com|googleapis[.]com|sourceMappingURL|Pulihkan dari arsip|Lanjutkan sesi tersimpan/);
   assert.match(headers['Content-Security-Policy'], /(?:^|; )connect-src 'none'(?:;|$)/);
+  if (hostedQc) {
+    assert.deepEqual((await readdir(directory)).sort(), ['404.html', '_headers', 'assets', 'index.html', 'licenses']);
+    assert.match(headers['Content-Security-Policy'], /form-action 'none'; frame-ancestors 'none'/);
+    assert.equal(headers['Cache-Control'], 'no-store');
+    assert.equal(headers['Referrer-Policy'], 'no-referrer');
+    assert.match(headers['X-Robots-Tag'], /noindex/);
+  }
 }
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium' });
 
@@ -34,6 +42,12 @@ try {
         Object.defineProperty(window, name, { get() { throw Error('Storage accessed: ' + name); } });
       }
     });
+    if (hostedQc) await context.addInitScript(() => {
+      for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource']) {
+        window[name] = () => { throw new Error('Network accessed: ' + name); };
+      }
+      navigator.sendBeacon = () => { throw new Error('Network accessed: sendBeacon'); };
+    });
     await context.route('**/*', route => {
       const request = new URL(route.request().url());
       if (request.origin !== origin) {
@@ -41,6 +55,7 @@ try {
         return route.abort();
       }
       paths.push(request.pathname);
+      if (hostedQc) assert.equal(route.request().method(), 'GET');
       if (rest) {
         assert.match(request.pathname, /^\/$|^\/assets\/(?:index|session)-[A-Za-z0-9_-]+\.(?:css|js)$/);
         assert.equal(route.request().method(), 'GET');
@@ -67,7 +82,7 @@ try {
     }
     if (hosted) {
       assert.equal(root.headers()['content-security-policy'], headers['Content-Security-Policy']);
-      await page.getByText(/Sesi direset saat halaman dimuat ulang atau ditutup/).waitFor();
+      await page.getByText(hostedQc ? /Perubahan hanya ada di tab ini/ : /Sesi direset saat halaman dimuat ulang atau ditutup/).waitFor();
       assert.equal(await page.getByRole('checkbox', { name: 'Simpan checkpoint latihan di browser ini' }).count(), 0);
     }
     const accessible = async () => {
@@ -86,6 +101,104 @@ try {
     await activate('Mulai sesi latihan');
     await version(0);
     await cash('Rp980.000');
+    if (hostedQc) {
+      await page.waitForFunction(() => document.activeElement?.id === 'report');
+      const journal = page.getByRole('region', { name: 'Catat transaksi' });
+      const trial = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
+      await trial.getByRole('link', { name: 'Catat', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      assert.equal(new URL(page.url()).hash, '#transaction');
+      assert.equal(await journal.getByLabel('Rekening asal').inputValue(), 'ops');
+      const submit = journal.getByRole('button', { name: 'Simpan transaksi', exact: true });
+      const opening = page.getByRole('region', { name: 'Saldo awal dan histori lama' });
+      let current = 0;
+      if (width === 390) {
+        await opening.getByText('Revisi saldo awal', { exact: true }).click();
+        await opening.getByLabel('Rekening saldo awal').selectOption('ops');
+        await opening.getByLabel('Saldo awal yang benar (Rp)').fill('899990');
+        await opening.getByLabel('Alasan revisi saldo awal').fill('Uji saldo awal');
+        await activate('Simpan revisi saldo awal');
+        await version(++current);
+        await cash('Rp979.990');
+      }
+      await journal.getByLabel('Nominal (Rp)', { exact: true }).fill('400');
+      await journal.getByLabel('Biaya (Rp)', { exact: true }).fill('20');
+      await submit.click();
+      await version(++current);
+      await journal.getByLabel('Jenis transaksi', { exact: true }).selectOption('transfer');
+      await journal.getByLabel('Rekening tujuan').selectOption('save');
+      await journal.getByLabel('Nominal (Rp)', { exact: true }).fill('250');
+      const received = journal.getByLabel('Nominal diterima (Rp)');
+      await received.fill('251');
+      await journal.getByText('Nominal diterima tidak boleh melebihi nominal kirim.').waitFor();
+      assert.equal(await received.getAttribute('aria-invalid'), 'true');
+      assert(await submit.isDisabled());
+      assert.equal(await journal.getByText(/Kredit Rp251/).count(), 0);
+      await received.fill('230');
+      await journal.getByText('Debit Rp250 · Kredit Rp230 · Biaya Rp20').waitFor();
+      await journal.getByLabel('Biaya (Rp)', { exact: true }).fill('10');
+      await journal.getByText('Debit Rp260 · Kredit Rp230 · Biaya Rp30').waitFor();
+      await submit.click();
+      await version(++current);
+      await cash(width === 390 ? 'Rp979.540' : 'Rp979.550');
+      await cash('Rp80.230');
+      if (width === 390) {
+        await report.getByText('Latihan memulihkan simpan').click();
+        await activate('Siapkan simulasi simpan tertunda');
+        await journal.getByLabel('Nominal (Rp)', { exact: true }).fill('100');
+        await submit.click();
+        await page.getByRole('status').getByText(/Simpan tertunda/).waitFor();
+        await cash('Rp979.540');
+        await activate('Periksa ulang simpan');
+        await version(++current);
+        await cash('Rp979.440');
+        await opening.getByText(/Saldo awal terkunci/).waitFor();
+        await page.getByLabel('Hari gajian', { exact: true }).fill('1');
+        await page.getByLabel('Perkiraan gaji (Rp)', { exact: true }).fill('800');
+        await activate('Simpan jadwal gajian');
+        await version(++current);
+        await activate('Simpan rencana anggaran');
+        await version(++current);
+        const loans = page.getByRole('region', { name: 'Cicilan dasar' });
+        await loans.getByLabel('Nama utang').fill('Utang fiktif');
+        await loans.getByLabel('Pokok terdaftar (Rp)').fill('400');
+        await activate('Daftarkan utang');
+        await version(++current);
+        await loans.getByText(/Utang fiktif · Sisa pokok/).click();
+        const payment = loans.locator('form').filter({ has: page.getByRole('button', { name: 'Catat pembayaran', exact: true }) });
+        await payment.getByLabel('Rekening kas').selectOption('ops');
+        await payment.getByLabel('Debit cicilan aktual (Rp)').fill('100');
+        await activate('Catat pembayaran');
+        await version(++current);
+        const allocation = loans.locator('form').filter({ has: page.getByRole('button', { name: 'Konfirmasi pokok dan biaya', exact: true }) });
+        await allocation.getByLabel('Pokok (Rp)').fill('80');
+        await allocation.getByLabel('Bunga (Rp)').fill('20');
+        await allocation.getByLabel('Rujukan pembagian').fill('Bukti fiktif');
+        await activate('Konfirmasi pokok dan biaya');
+        await version(++current);
+        await cash('Rp979.340');
+        const period = page.getByRole('region', { name: 'Laporan dan anggaran gajian' });
+        await period.getByText('Bandingkan dengan 1 hari sebelumnya').click();
+        assert.deepEqual(await period.getByRole('row').filter({ hasText: 'Pokok terbayar' }).getByRole('cell').allTextContents(), ['Rp0', 'Rp80']);
+      }
+      await report.getByText('Selisih', { exact: true }).locator('..').getByText('Rp0', { exact: true }).waitFor();
+      await accessible();
+      assert.equal(await page.getByRole('button', { name: /Unduh arsip|Pulihkan dari arsip|Simpan checkpoint/ }).count(), 0);
+      const other = await context.newPage();
+      await other.goto(origin);
+      await other.getByRole('button', { name: 'Mulai sesi latihan' }).click();
+      await other.getByRole('region', { name: 'Laporan terverifikasi' }).getByText('Rp980.000', { exact: true }).waitFor();
+      await page.reload();
+      await page.getByRole('button', { name: 'Mulai sesi latihan' }).waitFor();
+      assert.equal(await report.count(), 0);
+      assert.deepEqual(await context.cookies(), []);
+      assert.deepEqual(outbound, []);
+      assert.deepEqual(errors, []);
+      assert(paths.every(path => path === '/' || /^\/assets\/index-[A-Za-z0-9_-]+\.(css|js)$/.test(path)));
+      await context.close();
+      console.log(`GT2 hosted Product QC Chromium ${width}px ${colorScheme} lulus`);
+      continue;
+    }
     if (hosted) {
       assert.equal(await page.getByLabel('Nominal (Rp)', { exact: true }).getAttribute('inputmode'), 'numeric');
       assert.equal(await page.getByLabel('Tanggal transaksi', { exact: true }).getAttribute('type'), 'date');

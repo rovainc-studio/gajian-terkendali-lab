@@ -12,3 +12,11 @@ summary { cursor: pointer; min-height: 2.75rem; padding: .45rem 0; }
 .storage { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.75rem; }
 .storage input { width: 1.2rem; min-height: 1.2rem; }
 .daily-navigation a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ink); }
+.hosted-product-qc .qc-status { position: sticky; top: 0; z-index: 1; padding: .45rem .65rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); }
+.hosted-product-qc .qc-status p { margin: 0; }
+.hosted-product-qc .qc-status button { margin-top: .35rem; }
+.hosted-product-qc :is(h2, input, select, button, summary, a) { scroll-margin-top: 5rem; }
+.hosted-product-qc .field-error { font-weight: 650; }
+.hosted-product-qc :is(li, summary, th, td) { overflow-wrap: anywhere; }
+.hosted-product-qc table { width: 100%; table-layout: fixed; text-align: start; }
+.hosted-product-qc :is(th, td) { text-align: start; vertical-align: top; }

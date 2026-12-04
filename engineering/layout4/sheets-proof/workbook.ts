@@ -3,6 +3,7 @@ import type { Setup } from '../finance';
 import { accessFor, bootstrap, verifyTrusted } from '../journal';
 import type { Batch, ReadPlan, View } from '../journal';
 import type { Archive, Fault } from '../mock';
+import { SimulatedAcknowledgmentLoss } from '../mock';
 import { DENSE_COLUMNS, DENSE_ROWS, readDenseCell, stageDenseWrites } from '../sheets-grid';
 import type { StoredCell } from '../sheets-grid';
 import { LIMIT, bytes, check, decode, encode, encodeEqual, guardFor } from '../wire';
@@ -12,11 +13,9 @@ import { TITLE, batchCall, decodeGrid, fileCreate, maxVersion, metadataGuard, ow
 import type { Call, Send, WorkbookProfile } from './protocol';
 import { ProofHttpError } from './http';
 
+export { SimulatedAcknowledgmentLoss } from '../mock';
 type Identity = Readonly<{ fileId: string; run: string; sheetId: number }>;
 export type Invitation = Identity & Readonly<{ witness: Proof }>;
-export class SimulatedAcknowledgmentLoss extends Error {
-  constructor() { super('Simulasi respons hilang sesudah provider mengakui batch.'); }
-}
 type Cells = Map<number, string | null>;
 
 const records = (first: number, count: number) => Array.from({ length: count }, (_, n) => 'record/' + (first + n));

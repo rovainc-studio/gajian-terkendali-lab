@@ -10,7 +10,7 @@ import { projection } from '../engineering/layout4/finance';
 import { DenseSheetsGrid } from '../engineering/layout4/sheets-grid';
 import { LIMIT, check, decode, encodeEqual } from '../engineering/layout4/wire';
 import type { Proof } from '../engineering/layout4/wire';
-import { SimulatedAcknowledgmentLoss } from '../engineering/layout4/sheets-proof/workbook';
+import { SimulatedAcknowledgmentLoss } from '../engineering/layout4/mock';
 import { binding, time } from './fixture';
 import { statusAt } from '../engineering/m3_1-native/account-registry';
 import { addCalendarDays } from '../engineering/m3_1-native/business-date';
@@ -29,8 +29,10 @@ declare const __GT2_DAILY_REST__: boolean;
 declare const __GT2_DAILY_CONNECTED__: boolean;
 declare const __GT2_CONNECTED_PILOT__: boolean;
 declare const __GT2_PRODUCT_COMPLETION__: boolean;
-const productFixture = __GT2_DAILY_CONNECTED__ && __GT2_PRODUCT_COMPLETION__;
-const pilot = __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_PILOT__;
+declare const __GT2_HOSTED_QC__: boolean;
+const hostedQc = __GT2_DAILY_HOSTED__ && __GT2_HOSTED_QC__;
+const productFixture = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_PRODUCT_COMPLETION__;
+const pilot = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_PILOT__;
 
 const clock = () => new Date(time);
 const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
@@ -70,7 +72,7 @@ function activeEntries(records: readonly RecordEntry[]) {
 }
 
 type PilotHistory = {
-  pages: ReturnType<Client['historySegments']>;
+  pages?: ReturnType<Client['historySegments']>;
   records: RecordEntry[];
   proofDigest: string;
   hasOlder: boolean;
@@ -105,7 +107,8 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
   const lastDate = previous?.ok ? previous.value : state.today;
   const [kind, setKind] = useState<Draft['kind']>(edit?.entry.draft.kind ?? 'expense');
   const [date, setDate] = useState(edit?.entry.draft.date ?? lastDate);
-  const [account, setAccount] = useState(edit?.entry.draft.account ?? '');
+  const [account, setAccount] = useState(edit?.entry.draft.account ?? (hostedQc && !historical
+    ? state.accounts.find(row => row.type === 'operational' && statusAt(row, date) === 'active')?.id ?? '' : ''));
   const [destination, setDestination] = useState(edit?.entry.draft.destination ?? '');
   const [category, setCategory] = useState(edit?.entry.draft.categoryId ?? defaultCategory(kind));
   const [amount, setAmount] = useState(edit?.entry.draft.amount ?? '');
@@ -113,14 +116,18 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
   const [observedDebit, setObservedDebit] = useState(edit?.entry.draft.observedDebit ?? '');
   const [reviewed, setReviewed] = useState(false);
   const zeroReceipt = productFixture && kind === 'transfer' && received === '0';
-  const canSave = !zeroReceipt || reviewed && /^[1-9][0-9]*$/.test(observedDebit);
+  const receiptExceedsSent = hostedQc && kind === 'transfer' && /^\d+$/.test(received) && /^\d+$/.test(amount) &&
+    BigInt(received) > BigInt(amount);
+  const canSave = !receiptExceedsSent && (!zeroReceipt || reviewed && /^[1-9][0-9]*$/.test(observedDebit));
   const [fee, setFee] = useState(edit?.entry.draft.fee ?? '0');
   const [note, setNote] = useState(edit?.entry.draft.note ?? '');
   const [reason, setReason] = useState('');
+  const categories = state.categories.filter(row => row.kind === kind && (!row.archived || row.id === edit?.entry.draft.categoryId));
+  const categoryId = hostedQc && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
   function save(event: FormEvent) {
     event.preventDefault();
     if (!canSave) return;
-    const common = { kind, date, account, amount, categoryId: category, note: note.trim() };
+    const common = { kind, date, account, amount, categoryId, note: note.trim() };
     submit(kind === 'income' ? common : kind === 'expense' ? { ...common, fee: fee || '0' }
       : { ...common, fee: zeroReceipt ? '0' : fee || '0', destination, ...(pilot && received ? { received } : {}),
         ...(zeroReceipt ? { observedDebit } : {}) }, reason.trim());
@@ -149,11 +156,12 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
         <option value="">Pilih rekening</option>{options(account)}
       </Select>}
       <CurrencyInput label="Nominal (Rp)" name="amount" required value={amount} onValueChange={value => { setAmount(value); setReviewed(false); }} />
-      {pilot && kind === 'transfer' && <CurrencyInput label="Nominal diterima (Rp)" value={received} onValueChange={value => { setReceived(value); setReviewed(false); }} />}
+      {pilot && kind === 'transfer' && <CurrencyInput label="Nominal diterima (Rp)" value={received}
+        error={receiptExceedsSent ? 'Nominal diterima tidak boleh melebihi nominal kirim.' : undefined}
+        onValueChange={value => { setReceived(value); setReviewed(false); }} />}
       {kind !== 'income' && !zeroReceipt && <CurrencyInput label="Biaya (Rp)" value={fee} onValueChange={setFee} />}
-      <Select label="Kategori transaksi" value={category} disabled={kind === 'transfer'} onChange={event => setCategory(event.target.value)}>
-        {state.categories.filter(row => row.kind === kind && (!row.archived || row.id === edit?.entry.draft.categoryId))
-          .map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      <Select label="Kategori transaksi" value={categoryId} disabled={kind === 'transfer'} onChange={event => setCategory(event.target.value)}>
+        {categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </Select>
       <Input label="Catatan contoh" value={note} maxLength={120} onChange={event => setNote(event.target.value)} />
       {edit && <Input label="Alasan koreksi" value={reason} required maxLength={120} onChange={event => setReason(event.target.value)} />}
@@ -171,7 +179,7 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
       <label className="storage"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} />
         Saya sudah memeriksa debit aktual dan penerimaan Rp0</label>
     </div>}
-    {pilot && !zeroReceipt && kind === 'transfer' && /^\d+$/.test(amount) && /^\d*$/.test(received) && /^\d*$/.test(fee) &&
+    {pilot && !zeroReceipt && !receiptExceedsSent && kind === 'transfer' && /^\d+$/.test(amount) && /^\d*$/.test(received) && /^\d*$/.test(fee) &&
       <p>Debit {money(String(BigInt(amount) + BigInt(fee || '0')))} · Kredit {money(received || amount)} · Biaya {
         money(String(BigInt(amount) - BigInt(received || amount) + BigInt(fee || '0')))}</p>}
     <Button type="submit" variant="primary" disabled={!canSave}>{historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : 'Simpan transaksi'}</Button>
@@ -384,7 +392,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       } catch {
         setUnavailable(true);
       }
-      if (initial?.halt && !(blocked && error instanceof SimulatedAcknowledgmentLoss)) {
+      if (!__GT2_DAILY_HOSTED__ && initial?.halt && !(blocked && error instanceof SimulatedAcknowledgmentLoss)) {
         setUnavailable(true);
         await initial.halt();
         setStatus('Verifikasi pilot gagal. Run dihentikan tanpa kirim ulang.');
@@ -439,6 +447,16 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         accounts: [{ id: 'ops', label: 'Kas operasional', type: 'operational' }, { id: 'save', label: 'Dana simpanan', type: 'savings' }],
         balances: [{ accountId: 'ops', amount: accounts.ops }, { accountId: 'save', amount: accounts.savings }],
       } };
+      if (hostedQc) {
+        const next = await Layout4.create({ ...binding, datasetId: 'dummy-pilot-hosted-qc' }, initial, undefined, clock);
+        const first = snapshot(next);
+        setVerifiedHistory({ records: [], proofDigest: first.digest, hasOlder: false });
+        setClient(next);
+        setConfirmed(first);
+        setStatus('Saldo contoh terverifikasi.');
+        requestAnimationFrame(() => document.getElementById('report')?.focus());
+        return;
+      }
       if (__GT2_DAILY_REST__) {
         check(window.location.protocol === 'http:' && window.location.hostname === '127.0.0.1', 'Kandidat REST dummy membutuhkan loopback.');
         const { createRestDaily } = await import('../layout4-daily-rest/session');
@@ -543,17 +561,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       const next = snapshot(client);
       afterPending.current?.();
       afterPending.current = undefined;
-      if (pilot) {
-        if (productFixture && verifiedHistory && !verifiedHistory.hasOlder &&
-            verifiedHistory.proofDigest === receipt.record.previous && receipt.proof.digest === next.digest) {
-          const records = [...verifiedHistory.records, receipt.record];
-          setVerifiedHistory({ ...verifiedHistory, records, proofDigest: next.digest });
-          setEntries(activeEntries(records));
-        } else {
-          setVerifiedHistory(undefined);
-          if (intent.kind === 'reclassify') {
-            setEntries(rows => [...activeEntries([receipt.record]), ...rows.filter(row => row.id !== intent.payload.target.event.id)]);
-          }
+      if (pilot && !appendVerifiedHistory(receipt.record, receipt.proof.digest, next.digest)) {
+        setVerifiedHistory(undefined);
+        if (hostedQc) {
+          setUnavailable(true);
+          setStatus('Histori contoh tidak cocok. Muat ulang untuk memulai sesi baru.');
+          return;
+        }
+        if (intent.kind === 'reclassify') {
+          setEntries(rows => [...activeEntries([receipt.record]), ...rows.filter(row => row.id !== intent.payload.target.event.id)]);
         }
       }
       setConfirmed(next);
@@ -561,11 +577,21 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     });
   }
 
+  function appendVerifiedHistory(record: RecordEntry, digest: string, checkpoint: string) {
+    if (!productFixture || !verifiedHistory || verifiedHistory.hasOlder ||
+        verifiedHistory.proofDigest !== record.previous || digest !== checkpoint) return false;
+    const records = [...verifiedHistory.records, record];
+    setVerifiedHistory({ ...verifiedHistory, records, proofDigest: checkpoint });
+    setEntries(activeEntries(records));
+    return true;
+  }
+
   function retry() {
     if (!client || initial?.readOnly) return;
     run(async () => {
+      let receipt;
       try {
-        await client.retry(undefined, !initial?.halt);
+        receipt = await client.retry(undefined, !initial?.halt);
       } catch (error) {
         const current = client.device.read().state;
         if (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ ||
@@ -584,7 +610,14 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         return;
       }
       accepted?.();
-      setConfirmed(snapshot(client));
+      const next = snapshot(client);
+      if (hostedQc && !appendVerifiedHistory(receipt.record, receipt.proof.digest, next.digest)) {
+        setVerifiedHistory(undefined);
+        setUnavailable(true);
+        setStatus('Histori contoh tidak cocok. Muat ulang untuk memulai sesi baru.');
+        return;
+      }
+      setConfirmed(next);
       setStatus('Perubahan terverifikasi.');
     });
   }
@@ -608,17 +641,19 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     ['Biaya', report.fees], ['Selisih', report.difference],
   ] : [];
   const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable || needsRefresh}>{children}</fieldset>;
-  return <main>
-    <h1>{__GT2_DAILY_CONNECTED__ ? 'Jurnal Connected Daily Alpha' : 'Jurnal latihan GT2'}</h1>
-    <p>{__GT2_DAILY_HOSTED__
+  return <main className={hostedQc ? 'hosted-product-qc' : undefined}>
+    <h1>{hostedQc ? 'Latihan harian GT2' : __GT2_DAILY_CONNECTED__ ? 'Jurnal Connected Daily Alpha' : 'Jurnal latihan GT2'}</h1>
+    <p>{hostedQc ? 'Gunakan data fiktif. Perubahan hanya ada di tab ini dan hilang saat halaman dimuat ulang.' : __GT2_DAILY_HOSTED__
       ? 'Pratinjau privat untuk latihan. Gunakan angka dan nama fiktif. Sesi direset saat halaman dimuat ulang atau ditutup.'
       : __GT2_DAILY_CONNECTED__
         ? 'Gunakan angka dan nama fiktif pada workbook dummy yang diaktifkan.'
         : __GT2_DAILY_REST__
         ? 'Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal. Gunakan angka dan nama fiktif. Sesi berakhir saat halaman dimuat ulang.'
         : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p>
-    <p role="status">{status}</p>
-    {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
+    <div className={hostedQc && !!state ? 'qc-status' : undefined}>
+      <p role="status">{hostedQc && busy ? 'Sedang memverifikasi…' : status}</p>
+      {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
+    </div>
     {__GT2_DAILY_CONNECTED__ ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
       Perbarui checkpoint
     </Button> : null}
@@ -626,10 +661,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {control(<>
       {localOrigin && <p><label className="storage"><input type="checkbox" checked={durable} onChange={event => setDurable(event.target.checked)} />
         Simpan checkpoint latihan di browser ini</label></p>}
-      <form onSubmit={setup}><div className="fields">
+      <form onSubmit={setup}>{hostedQc ? <p>Mulai dengan saldo contoh Rp980.000. Gunakan menu Saldo awal untuk mencoba revisi.</p> : <div className="fields">
         <CurrencyInput label="Kas operasional (Rp)" required value={accounts.ops} onValueChange={ops => setAccounts({ ...accounts, ops })} />
         <CurrencyInput label="Dana simpanan (Rp)" required value={accounts.savings} onValueChange={savings => setAccounts({ ...accounts, savings })} />
-      </div><Button type="submit" variant="primary">Mulai sesi latihan</Button></form>
+      </div>}<Button type="submit" variant="primary">Mulai sesi latihan</Button></form>
       {!__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable && <>
         <p>Sesi tersimpan memakai workbook sintetis selama proses lokal berjalan. Simpan arsip dan bukti secara terpisah untuk pemulihan.</p>
         <Button onClick={resume}>Lanjutkan sesi tersimpan</Button>
@@ -643,7 +678,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       </>}
       </>)}</section> : <>
       <section aria-labelledby="report">
-        <h2 id="report">Laporan terverifikasi</h2>
+        <h2 id="report" tabIndex={hostedQc ? -1 : undefined}>Laporan terverifikasi</h2>
         <p>Sampai 1 Desember 2026 · versi {confirmed.version}</p>
         {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
         {!__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable && <Button onClick={() => run(() => show(client, true))} disabled={busy || pending || unavailable}>
