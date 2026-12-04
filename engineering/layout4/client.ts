@@ -20,6 +20,7 @@ export interface CheckpointDevice {
   refresh?(): Promise<void>;
   isCurrent(revision: number): boolean | Promise<boolean>;
   compareAndSet(revision: number, next: LocalState): number | Promise<number>;
+  adoptOwnedHead?(revision: number, next: LocalState): Promise<number>;
 }
 
 export interface WorkbookTransport {
@@ -104,19 +105,49 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     return projection(snapshot);
   }
 
+  private async inspectWorkbook(ancestor?: Proof) {
+    const archive = readArchive(await this.workbook.exportRaw());
+    const candidate = decode<Proof>(archive.proof);
+    const replay = replayArchive(this.workbook.binding, archive, candidate, undefined, ancestor);
+    const plan = readPlan(replay.proof, undefined);
+    verifyView(this.workbook.binding, replay.proof, plan, await this.workbook.read(plan));
+    await this.workbook.recheckOwner?.();
+    return { ...replay, records: archive.records };
+  }
+
   async inspectSuccessorFromTrustedCheckpoint() {
     if (this.device.refresh) await this.device.refresh();
     const { revision, state } = this.local();
     check(!state.pending, 'Selesaikan pending sebelum memperbarui checkpoint.');
-    const archive = readArchive(await this.workbook.exportRaw());
-    const candidate = decode<Proof>(archive.proof);
-    // Continuity can be verified here. Promoting the candidate still requires a trusted source.
-    const { proof, projection: report } = replayArchive(this.workbook.binding, archive, candidate, undefined, state.proof);
-    const plan = readPlan(proof, undefined);
-    verifyView(this.workbook.binding, proof, plan, await this.workbook.read(plan));
-    await this.workbook.recheckOwner?.();
+    const { proof, projection: report } = await this.inspectWorkbook(state.proof);
     await this.requireCurrentRevision(revision);
     return { candidate: proof, projection: report };
+  }
+
+  async adoptOwnedWorkbook() {
+    const adopt = this.device.adoptOwnedHead;
+    check(adopt && this.workbook.recheckOwner, 'Adopsi workbook hanya tersedia di Hosted Connected.');
+    if (this.device.refresh) await this.device.refresh();
+    const { revision, state } = this.device.read();
+    if (state) {
+      const plan = readPlan(state.proof, undefined);
+      const raw = await this.workbook.read(plan);
+      if ((JSON.parse(raw) as View).proof === encode(state.proof)) {
+        verifyView(this.workbook.binding, state.proof, plan, raw);
+        await this.workbook.recheckOwner();
+        await this.requireCurrentRevision(revision);
+        return state.pending ? 'pending' : 'current';
+      }
+    }
+    const { proof, checkpoint, records } = await this.inspectWorkbook(state?.proof);
+    if (proof.digest === state?.proof.digest) {
+      await this.requireCurrentRevision(revision);
+      return state.pending ? 'pending' : 'current';
+    }
+    const pending = state?.pending && decode<Batch>(state.pending);
+    await adopt.call(this.device, revision, { proof, checkpoint });
+    if (!pending) return 'current';
+    return records[pending.proof.head.version - 1] === pending.record ? 'confirmed' : 'conflict';
   }
 
   async review(id: string): Promise<Review> {

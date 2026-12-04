@@ -45,7 +45,8 @@ export class ProofHttp {
   constructor(private readonly session: GoogleSession, private readonly deadline: number,
     private readonly signal: AbortSignal, private readonly fetcher: typeof fetch,
     private readonly clock = Date.now, private readonly sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms)),
-    private readonly budget: Readonly<Record<Call['channel'], number>> = CAP, private readonly requestGap = 2100) {}
+    private readonly budget: Readonly<Record<Call['channel'], number>> = CAP, private readonly requestGap = 2100,
+    private readonly allowFileListing = false) {}
 
   private checkWindow(extraMs = 0) {
     check(!this.stopped && this.session.token && !this.signal.aborted &&
@@ -55,9 +56,11 @@ export class ProofHttp {
   readonly send: Send = async call => {
     this.checkWindow();
     check(permitted.test(call.url), 'Endpoint dummy berada di luar daftar izin.');
-    const path = new URL(call.url).pathname;
+    const url = new URL(call.url);
+    const path = url.pathname;
     const drive = path.startsWith('/drive/');
-    const onDriveCreate = path === '/drive/v3/files';
+    const onDriveList = this.allowFileListing && path === '/drive/v3/files' && url.searchParams.has('q') && call.body === undefined;
+    const onDriveCreate = path === '/drive/v3/files' && !onDriveList;
     const writes = path.endsWith(':batchUpdate'), rangeRead = path.endsWith(':getByDataFilter');
     check(call.channel === (drive ? 'drive' : writes ? 'writes' : 'reads') &&
       (call.body !== undefined) === (onDriveCreate || writes || rangeRead), 'Metode atau anggaran endpoint dummy tidak cocok.');

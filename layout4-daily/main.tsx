@@ -13,7 +13,7 @@ import type { Proof } from '../engineering/layout4/wire';
 import { SimulatedAcknowledgmentLoss } from '../engineering/layout4/mock';
 import { binding, time } from './fixture';
 import { statusAt } from '../engineering/m3_1-native/account-registry';
-import { addCalendarDays } from '../engineering/m3_1-native/business-date';
+import { addCalendarDays, resolveBusinessDate } from '../engineering/m3_1-native/business-date';
 import { cycleAt } from '../engineering/m3_1-native/payday-plan';
 import { projectOpenings } from '../engineering/m3_1-native/baseline';
 import { calculateDebit, parseIdr } from '../engineering/m3_1-native/money';
@@ -36,6 +36,7 @@ declare const __GT2_CONNECTED_PILOT__: boolean;
 declare const __GT2_PRODUCT_COMPLETION__: boolean;
 declare const __GT2_HOSTED_QC__: boolean;
 declare const __GT2_CONNECTED_MVP__: boolean;
+declare const __GT2_HOSTED_CONNECTED__: boolean;
 const hostedQc = __GT2_DAILY_HOSTED__ && __GT2_HOSTED_QC__;
 const productFixture = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_PRODUCT_COMPLETION__;
 const mvpShell = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_MVP__;
@@ -410,7 +411,8 @@ function OpeningAndHistory({ state, version, records, write }: {
 }
 
 type ConnectedView = { client: Client; entries: Entry[]; pilotHistory?: PilotHistory;
-  readOnly?: boolean; halt?: () => Promise<void>; ownershipFailure: (error: unknown) => string | undefined };
+  readOnly?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string };
+  ownershipFailure: (error: unknown) => string | undefined };
 
 function App({ connected }: { connected?: ConnectedView } = {}) {
   const initial = __GT2_DAILY_CONNECTED__ ? connected : undefined;
@@ -428,7 +430,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [sheetId, setSheetId] = useState<string>();
   const viewHeading = useRef<HTMLHeadingElement>(null);
   const [status, setStatus] = useState(initial
-    ? initial.client.device.read().state?.pending ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : 'Saldo contoh terverifikasi.'
+    ? initial.client.device.read().state?.pending ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.'
+      : initial.hosted?.notice ?? (initial.hosted ? 'Workbook privat terverifikasi.' : 'Saldo contoh terverifikasi.')
     : 'Siapkan saldo contoh.');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(!!initial?.client.device.read().state?.pending);
@@ -436,7 +439,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [unavailable, setUnavailable] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [refreshEpoch, setRefreshEpoch] = useState(0);
-  const localOrigin = !__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && window.location.hostname === '127.0.0.1';
+  const localOrigin = !__GT2_DAILY_CONNECTED__ && !__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && window.location.hostname === '127.0.0.1';
   const lock = useRef(false);
   const simulateTimeout = useRef(false);
   const afterPending = useRef<() => void>(undefined);
@@ -479,7 +482,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         return;
       }
       setPending(value => value || blocked);
-      if (changed && !blocked) setNeedsRefresh(true);
+      if (!blocked && (changed || initial?.hosted && error instanceof Error && /Head atau guard berbeda/.test(error.message))) {
+        setNeedsRefresh(true);
+      }
       setStatus(blocked ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : changed
         ? 'Versi berubah pada tab lain. Perbarui sesi sebelum mengubah jurnal.'
         : String(error instanceof Error ? error.message : error));
@@ -498,7 +503,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     }
     setConfirmed(opened ?? snapshot(next));
     setNeedsRefresh(false);
-    setStatus('Saldo contoh terverifikasi.');
+    setStatus(initial?.hosted ? 'Saldo terverifikasi.' : 'Saldo contoh terverifikasi.');
   }
 
   async function loadPilotHistory(next: Client, expectedDigest: string, older?: PilotHistory, complete = false) {
@@ -629,13 +634,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   }
 
   function write(make: (stamp: Stamp) => Intent | Promise<Intent>, accepted?: (intent: Intent) => void) {
-    if (!client || !confirmed || pending || needsRefresh || unavailable || initial?.readOnly) return;
+    if (!client || !confirmed || pending || needsRefresh || unavailable || initial?.readOnly ||
+        initial?.hosted && confirmed.version >= initial.hosted.limit) return;
     run(async () => {
-      const stamp = client.stamp('latihan-' + crypto.randomUUID());
+      const stamp = initial?.hosted ? client.stamp('entri-' + crypto.randomUUID(), 'pemilik') : client.stamp('latihan-' + crypto.randomUUID());
       check(stamp.expectedVersion === confirmed.version, 'Perbarui sesi sebelum mengubah jurnal.');
       const intent = await make(stamp);
       afterPending.current = accepted && (() => accepted(intent));
-      const fault = (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || __GT2_DAILY_CONNECTED__) && simulateTimeout.current ? 'after' : undefined;
+      const fault = !initial?.hosted && (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || __GT2_DAILY_CONNECTED__) &&
+        simulateTimeout.current ? 'after' : undefined;
       simulateTimeout.current = false;
       const receipt = await client.commit(intent, fault);
       const next = snapshot(client);
@@ -671,6 +678,16 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     run(async () => {
       let receipt;
       try {
+        if (initial?.hosted) {
+          const result = await client.adoptOwnedWorkbook();
+          if (result !== 'pending') {
+            setPending(false);
+            afterPending.current = undefined;
+            await show(client, true);
+            if (result === 'conflict') setStatus('Perubahan lain tersimpan lebih dulu. Entri yang tertunda tidak tercatat. Periksa riwayat sebelum mencatat lagi.');
+            return;
+          }
+        }
         receipt = await client.retry(undefined, !initial?.halt);
       } catch (error) {
         const current = client.device.read().state;
@@ -711,17 +728,22 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       setStatus('Simpan tertunda. Periksa ulang sebelum melanjutkan.');
       return;
     }
+    if (initial?.hosted) await client.adoptOwnedWorkbook();
     await show(client, true);
   }
 
-  const state = confirmed?.state;
+  const liveDate = initial?.hosted && resolveBusinessDate(new Date().toISOString());
+  const state = confirmed && liveDate && liveDate.ok && liveDate.value > confirmed.state.today
+    ? { ...confirmed.state, today: liveDate.value } : confirmed?.state;
   const reportRecords = verifiedHistory?.hasOlder === false ? verifiedHistory.records : undefined;
   const report = state && projection(state);
   const totals: [string, string][] = report ? [
     ['Saldo tercatat', report.tracked], ['Pemasukan', report.income], ['Pengeluaran', report.expenses],
     ['Biaya', report.fees], ['Selisih', report.difference],
   ] : [];
+  const limitReached = !!(initial?.hosted && confirmed && confirmed.version >= initial.hosted.limit);
   const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable || needsRefresh}>{children}</fieldset>;
+  const editable = (children: ReactNode) => control(limitReached ? <fieldset disabled>{children}</fieldset> : children);
   function submitTransaction(draft: Draft, reason: string) {
     write(stamp => edit
       ? { ...stamp, kind: 'correct', payload: { target: edit.review, replacement: draft, reason } }
@@ -884,17 +906,19 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           {!readOnly && <Button onClick={() => openView('manage')}><ProductGlyph name="manage" /> Kelola</Button>}
           <Button onClick={() => openView('reports')}><ProductGlyph name="reports" /> Laporan</Button>
         </section>
-        <MvpGuide mode={hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
+        <MvpGuide mode={initial?.hosted ? 'hosted' : hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
         <section aria-labelledby="session-settings">
           <h3 id="session-settings">Sesi dan pemulihan</h3>
           <details>
             <summary>Periksa atau pulihkan sesi</summary>
             {__GT2_DAILY_CONNECTED__ && <div className="controls">
-              <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>Perbarui checkpoint</Button>
+              <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
+                {initial?.hosted ? 'Perbarui jurnal' : 'Perbarui checkpoint'}
+              </Button>
               <Button onClick={() => backup('arsip')} disabled={busy || pending || unavailable || needsRefresh}>Unduh arsip</Button>
-              <Button onClick={() => backup('bukti')} disabled={busy || pending || unavailable || needsRefresh}>Unduh bukti terpisah</Button>
+              {!initial?.hosted && <Button onClick={() => backup('bukti')} disabled={busy || pending || unavailable || needsRefresh}>Unduh bukti terpisah</Button>}
             </div>}
-            {!readOnly && <div>
+            {!readOnly && !initial?.hosted && <div>
               <p>Uji baca balik saat konfirmasi simpan tertunda.</p>
               <Button disabled={savingBlocked} onClick={() => {
                 simulateTimeout.current = true;
@@ -904,7 +928,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           </details>
         </section>
       </>)}
-      {!readOnly && viewPanel('entry', control(<section aria-labelledby="transaction">
+      {!readOnly && viewPanel('entry', editable(<section aria-labelledby="transaction">
         <div className="product-section-head">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
           {!edit && <Button variant="quiet" onClick={() => openView('debt')}>Bayar cicilan</Button>}
@@ -942,15 +966,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           })}</ul>
         </details>}
       </section>)}
-      {viewPanel('plan', control(<>
+      {viewPanel('plan', editable(<>
         {!readOnly && <Payday key={refreshEpoch} state={state} write={write} />}
         <PilotReports section="budget" state={state} write={write} records={reportRecords} readOnly={readOnly} productFixture={productFixture}
           load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
       </>))}
-      {!readOnly && viewPanel('debt', control(
+      {!readOnly && viewPanel('debt', editable(
         <PilotCash mvp section="debt" state={state} write={write} records={reportRecords} version={version} productFixture={productFixture} />
       ))}
-      {!readOnly && viewPanel('manage', control(<>
+      {!readOnly && viewPanel('manage', editable(<>
         <Accounts state={state} write={write} />
         <PilotCash mvp section="adjustment" state={state} write={write} version={version} productFixture={productFixture} />
         <Categories state={state} write={write} />
@@ -970,7 +994,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           {!!currentEntry.draft.fee && currentEntry.draft.fee !== '0' && <div><dt>Biaya tambahan</dt><dd>{money(currentEntry.draft.fee)}</dd></div>}
         </dl>
         {currentEntry.draft.note && <p>{currentEntry.draft.note}</p>}
-        {control(entryActions(currentEntry, state, client))}
+        {editable(entryActions(currentEntry, state, client))}
         {pending && <Button onClick={() => { setSheetId(undefined); retry(); }} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
       </Dialog>}
     </>;
@@ -983,6 +1007,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <div>
         <h1>Gajian Terkendali</h1>
         <p>{hostedQc ? 'Latihan dengan data fiktif. Perubahan hanya ada di tab ini.' :
+          initial?.hosted ? 'Workbook Google privat · Alpha' :
           initial?.readOnly ? 'Workbook latihan · baca saja' : 'Workbook latihan terhubung'}</p>
         </div>
       </div>
@@ -1001,6 +1026,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         : __GT2_DAILY_REST__
         ? 'Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal. Gunakan angka dan nama fiktif. Sesi berakhir saat halaman dimuat ulang.'
         : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p></>}
+    {limitReached && <p role="alert">Batas {initial?.hosted?.limit} perubahan Alpha tercapai. Riwayat, laporan dan ekspor tetap tersedia.</p>}
     <div className={mvpShell ? 'product-status' : undefined} data-attention={pending || unavailable || needsRefresh ? 'true' : undefined}>
       <p role="status">{mvpShell && busy ? 'Sedang memverifikasi…' : status}</p>
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
@@ -1008,7 +1034,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     {__GT2_DAILY_CONNECTED__ && (!mvpShell || !state || needsRefresh) ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
       Perbarui checkpoint
     </Button> : null}
-    {!state || !report || !client ? !__GT2_DAILY_CONNECTED__ && !pending && <section aria-labelledby="setup"><h2 id="setup">{mvpShell ? 'Mulai latihan' : 'Saldo awal · 1 November 2026'}</h2>
+    {!confirmed || !state || !report || !client ? !__GT2_DAILY_CONNECTED__ && !pending && <section aria-labelledby="setup"><h2 id="setup">{mvpShell ? 'Mulai latihan' : 'Saldo awal · 1 November 2026'}</h2>
       {control(<>
       {localOrigin && <p><label className="storage"><input type="checkbox" checked={durable} onChange={event => setDurable(event.target.checked)} />
         Simpan checkpoint latihan di browser ini</label></p>}
@@ -1120,12 +1146,16 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 }
 
 if (__GT2_DAILY_CONNECTED__) {
-  void import('../layout4-connected/app').then(({ connectedApp }) => {
-    createRoot(document.getElementById('root')!).render(connectedApp(App, history, async client => {
-      const pilotHistory = await nextHistory(client);
-      return { pilotHistory, entries: activeEntries(pilotHistory.records) };
-    }));
-  });
+  const load = async (client: Client) => {
+    const pilotHistory = await nextHistory(client);
+    return { pilotHistory, entries: activeEntries(pilotHistory.records) };
+  };
+  const root = createRoot(document.getElementById('root')!);
+  if (__GT2_HOSTED_CONNECTED__) {
+    void import('../layout4-connected/hosted-app').then(({ hostedApp }) => root.render(hostedApp(App, load)));
+  } else {
+    void import('../layout4-connected/app').then(({ connectedApp }) => root.render(connectedApp(App, history, load)));
+  }
 } else {
   createRoot(document.getElementById('root')!).render(<App />);
 }
