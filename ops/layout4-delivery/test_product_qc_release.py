@@ -191,6 +191,7 @@ class ProductQCRelease(unittest.TestCase):
     def publish_through_fixture(self, service):
         deadline = qc.daily.now() + timedelta(hours=1)
         with (patch.object(qc, "approval", return_value=deadline),
+              patch.object(qc, "verify_publish_job"),
               patch.object(qc.daily, "once"),
               patch.object(qc.common, "github", return_value={"object": {"sha": "workflow-sha"}}),
               patch.object(qc, "verified_version", side_effect=service.verify),
@@ -273,6 +274,19 @@ class ProductQCRelease(unittest.TestCase):
         with self.assertRaisesRegex(qc.GateError, "tidak aman"):
             qc.remove_failed_candidate(service, NEW_ID, MESSAGE)
         self.assertEqual(service.deletes, [])
+
+    def test_publish_job_name_must_match_the_current_actions_job(self):
+        with patch.object(qc.common, "github", return_value={
+            "total_count": 1, "jobs": [{"name": qc.JOB, "status": "in_progress"}],
+        }):
+            qc.verify_publish_job("token", RUN)
+        for name, status in (("Publish Product QC Preview (PR", "in_progress"), (qc.JOB, "completed")):
+            with (self.subTest(name=name, status=status),
+                  patch.object(qc.common, "github", return_value={
+                      "total_count": 1, "jobs": [{"name": name, "status": status}],
+                  })):
+                with self.assertRaisesRegex(qc.GateError, "Identitas job publish"):
+                    qc.verify_publish_job("token", RUN)
 
     def test_attempt_guard_skips_pr77_but_counts_pr80_across_workflow_commits(self):
         def get(_token, path):

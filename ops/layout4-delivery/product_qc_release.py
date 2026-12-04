@@ -258,11 +258,20 @@ def recover(service, failed, path, fallback, run):
         raise RollbackCleanupPending("Versi PR #77 terverifikasi. Status pembersihan kandidat belum pasti.") from None
 
 
+def verify_publish_job(token, run):
+    response = common.github(token, f"/actions/runs/{run}/attempts/1/jobs?per_page=100")
+    jobs = response["jobs"]
+    require(response["total_count"] == len(jobs) < 100 and
+            sum(job["name"] == JOB and job.get("status") == "in_progress" for job in jobs) == 1,
+            "Identitas job publish PR #80 tidak dapat dikonfirmasi.")
+
+
 def publish(token, workflow_sha, candidate, rollback, entries, fallback):
     cutoff = approval(token, workflow_sha)
     run = os.environ.get("GITHUB_RUN_ID")
     require(common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
             "Publikasi memerlukan dispatch baru.")
+    verify_publish_job(token, run)
     daily.once(token, workflow_sha, run, workflow=WORKFLOW, job=JOB, all_commits=True)
     service, previews, deadline = live_preflight(token, workflow_sha, entries, fallback)
     require(daily.now() + daily.WINDOW <= min(deadline, cutoff), "Jendela review atau kredensial tidak cukup.")
