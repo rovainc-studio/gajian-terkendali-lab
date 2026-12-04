@@ -1,0 +1,78 @@
+name: GT2 Hosted Product QC (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_workflow_sha:
+        description: Exact independently reviewed main commit containing this workflow
+        type: string
+        required: true
+      access_window_evidence:
+        description: Optional existing Issue 41 Access credential-window evidence ID
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gt2-layout4-private
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && github.sha == inputs.reviewed_workflow_sha && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The product artifact is immutable. Never rebuild from the workflow commit.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 830b410677a1ee2d3c48ea70adc4eb7f0f999a42
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Rebuild the exact reviewed product twice
+        run: |
+          npm --silent run prepare:gt2-hosted-rc -- 830b410677a1ee2d3c48ea70adc4eb7f0f999a42 > "$RUNNER_TEMP/product-qc-manifest.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "product-qc-manifest.json").read_text())
+          assert report["mode"] == "hosted-product-qc"
+          assert report["commit"] == "830b410677a1ee2d3c48ea70adc4eb7f0f999a42"
+          assert report["manifestSha256"] == "1f17ef7ee50100b95e8ea4c226c2d4f0ff50bf9790cae82c4dcba66bab41d252"
+          assert len(report["files"]) == 6
+          print("Exact reviewed Product QC manifest verified. No upload.")
+          PY
+
+  preflight:
+    name: Read-only Product QC diagnostics
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && github.sha == inputs.reviewed_workflow_sha && github.run_attempt == 1
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run diagnostic unit tests without credentials
+        run: python3 -B ops/layout4-delivery/test_product_qc_provider.py
+      - name: Diagnose isolated target (GET only, no deployment)
+        env:
+          GT2_REVIEWED_SHA: ${{ inputs.reviewed_workflow_sha }}
+          GT2_PRODUCT_QC_ACCESS_WINDOW: ${{ inputs.access_window_evidence }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: python3 -B ops/layout4-delivery/product_qc_provider.py
