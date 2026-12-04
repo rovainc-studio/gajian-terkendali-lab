@@ -1,17 +1,100 @@
+from datetime import timedelta
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import product_qc_release as qc
 
 
+NEW_ID = "11112222-1111-2222-3333-111122223333"
+ROLLBACK_ID = "44445555-4444-5555-6666-444455556666"
+RUN = "123"
+MESSAGE = f"{qc.RELEASE_NAME} {RUN}"
+CANDIDATE = Path("candidate")
+ROLLBACK = Path("rollback")
+NEW_BYTES = {"index.html": "new"}
+OLD_BYTES = {"index.html": "old"}
+
+
+def deployment(identity, commit, *, alias=True, message="prior", status="success"):
+    return {
+        "id": identity, "environment": "preview", "url": f"https://{identity[:8]}.{qc.common.HOST}",
+        "aliases": [f"https://{qc.ALIAS}"] if alias else [],
+        "latest_stage": {"name": "deploy", "status": status},
+        "deployment_trigger": {"metadata": {"branch": qc.BRANCH, "commit_hash": commit, "commit_message": message}},
+    }
+
+
+class MockPages(qc.Target):
+    def __init__(self, *, bad_candidate=False, bad_rollback=False, lost_post=False, stale_alias=False, denied_delete=False):
+        super().__init__("account", "token", {})
+        self.items = {qc.PREVIOUS: deployment(qc.PREVIOUS, qc.PREVIOUS_COMMIT)}
+        self.posts = []
+        self.deletes = []
+        self.bad_candidate = bad_candidate
+        self.bad_rollback = bad_rollback
+        self.lost_post = lost_post
+        self.stale_alias = stale_alias
+        self.denied_delete = denied_delete
+
+    def previews(self):
+        return list(self.items.values())
+
+    def reference(self, previews):
+        pass  # Separately tested by the existing Daily gate.
+
+    def production(self):
+        pass
+
+    def stable(self, asset):
+        self.production()
+
+    def pages(self, path="", method="GET", allow_missing=False):
+        identity = path.split("/deployments/")[1].split("?")[0]
+        if method == "DELETE":
+            if self.denied_delete:
+                raise qc.GateError("DELETE ditolak")
+            if path.endswith("?force=false") and not self.items[identity]["aliases"]:
+                self.deletes.append(identity)
+                del self.items[identity]
+            return
+        return self.items.get(identity)
+
+    def upload(self, directory, baseline, commit, message):
+        self.posts.append((directory, commit, message))
+        identity = NEW_ID if directory == CANDIDATE else ROLLBACK_ID
+        item = deployment(identity, commit, alias=not self.stale_alias, message=message,
+                          status="failure" if self.stale_alias else "success")
+        if not self.stale_alias:
+            for prior in self.items.values():
+                prior["aliases"] = []
+        self.items[identity] = item
+        if self.lost_post:
+            raise qc.GateError("Hasil upload belum pasti.")
+        return item
+
+    def verify(self, host, _auth, entries):
+        route = next(item for item in self.items.values()
+                     if qc.daily.owns(item, host) or item["url"] == f"https://{host}")
+        identity = route["id"]
+        if (identity == NEW_ID and self.bad_candidate) or (identity == ROLLBACK_ID and self.bad_rollback):
+            raise qc.GateError("Hash tidak cocok.")
+        expected = NEW_BYTES if identity == NEW_ID else OLD_BYTES
+        if entries != expected:
+            raise qc.GateError("Byte yang salah untuk versi aktif.")
+
+
 class ProductQCRelease(unittest.TestCase):
-    def test_gate_rejects_replacement_manifest(self):
-        with patch.object(qc.daily, "candidate_manifest", return_value={"index.html": "different"}):
-            with self.assertRaisesRegex(qc.GateError, "berbeda dari PR #77"):
-                qc.files(Path("candidate"))
+    def test_both_manifests_are_pinned(self):
+        for index, error in enumerate(("PR #80", "PR #77")):
+            hashes = [qc.MANIFEST, qc.PREVIOUS_MANIFEST]
+            hashes[index] = "wrong"
+            with (self.subTest(error=error),
+                  patch.object(qc.daily, "candidate_manifest", side_effect=[NEW_BYTES, OLD_BYTES]),
+                  patch.object(qc.common, "manifest_digest", side_effect=hashes)):
+                with self.assertRaisesRegex(qc.GateError, error):
+                    qc.files(CANDIDATE, ROLLBACK)
 
     def test_direct_upload_uses_only_the_qc_target_and_artifact_commit(self):
         service = qc.Target("account", "token", {})
@@ -19,7 +102,7 @@ class ProductQCRelease(unittest.TestCase):
               patch.object(qc.daily.subprocess, "run") as invoke,
               patch.object(service, "observe", return_value={}) as observe,
               patch.dict(os.environ, {"PATH": "/usr/bin"})):
-            service.upload(Path("/tmp/candidate"), {"known"}, qc.CANDIDATE, "GT2 Hosted Product QC 123")
+            service.upload(CANDIDATE, {"known"}, qc.CANDIDATE, MESSAGE)
         arguments = invoke.call_args.args[0]
         for flag, value in {"--branch": "product-qc-private", "--project-name": "gt2-native-alpha",
                             "--commit-hash": qc.CANDIDATE}.items():
@@ -28,16 +111,30 @@ class ProductQCRelease(unittest.TestCase):
         invoke.assert_called_once()
         observe.assert_called_once()
 
-    def test_existing_branch_or_alias_blocks_first_upload(self):
-        service = qc.Target("account", "token", {})
-        for deployment in (
-            {"aliases": [f"https://{qc.ALIAS}"]},
-            {"deployment_trigger": {"metadata": {"branch": qc.BRANCH}}},
-        ):
-            with self.subTest(deployment=deployment):
-                with self.assertRaisesRegex(qc.GateError, "sudah terpakai"):
-                    service.assert_empty([deployment])
-        service.assert_empty([{"aliases": [qc.daily.ALIAS]}, {"aliases": [qc.common.HOST]}])
+    def test_prior_alias_cannot_be_empty_moved_or_shared(self):
+        service = MockPages()
+        prior = service.items[qc.PREVIOUS]
+        shared = {**prior, "aliases": [qc.ALIAS, qc.daily.ALIAS]}
+        unexpected = deployment(NEW_ID, qc.CANDIDATE)
+        for previews in ([], [shared], [unexpected], [prior, unexpected]):
+            with self.subTest(previews=previews):
+                with self.assertRaisesRegex(qc.GateError, "Pemegang alias"):
+                    service.qc_holder(previews, qc.PREVIOUS)
+        self.assertIs(service.qc_holder([prior], qc.PREVIOUS), prior)
+
+    def test_previous_identity_and_manifest_are_required_in_live_preflight(self):
+        service = MockPages()
+        detail = service.items[qc.PREVIOUS]
+        detail["deployment_trigger"]["metadata"]["commit_hash"] = qc.CANDIDATE
+        with self.assertRaisesRegex(qc.GateError, "Identitas versi"):
+            service.preflight(NEW_BYTES, OLD_BYTES)
+
+        detail["deployment_trigger"]["metadata"]["commit_hash"] = qc.PREVIOUS_COMMIT
+        with patch.object(qc, "verified_version", side_effect=qc.GateError("Hash lama salah")) as verify:
+            with self.assertRaisesRegex(qc.GateError, "Hash lama"):
+                service.preflight(NEW_BYTES, OLD_BYTES)
+        verify.assert_called_once_with(qc.ALIAS, {}, OLD_BYTES)
+        self.assertEqual(service.posts, [])
 
     def test_access_challenge_binds_host_and_covers_files(self):
         entries = {"assets/index-abc.js": "", "assets/index-abc.css": "", "licenses/THIRD-PARTY.txt": ""}
@@ -54,30 +151,141 @@ class ProductQCRelease(unittest.TestCase):
                     with self.assertRaisesRegex(qc.GateError, "Access belum terbukti"):
                         qc.anonymous_preview(qc.ALIAS, entries)
 
-    def test_publish_requires_owner_scope_before_provider_access(self):
-        with (TemporaryDirectory() as directory,
-              patch.object(qc.common, "manifest", return_value={}),
-              patch.object(qc, "approval", side_effect=qc.GateError("Otorisasi belum ada")),
+    def test_publish_requires_fresh_owner_scope_before_provider_access(self):
+        with (patch.dict(os.environ, {"GT2_QC_AUTHORIZATION": "7401866733"}),
+              patch.object(qc.daily, "owner_comment", return_value={
+                  "id": 7401866733, "body": 'GT2 Hosted Product QC authorization\n```json\n{}\n```',
+              }),
               patch.object(qc, "live_preflight") as provider):
-            with self.assertRaisesRegex(qc.GateError, "Otorisasi"):
-                qc.publish("token", "workflow-sha", Path("candidate"), Path(directory), {})
+            with self.assertRaisesRegex(qc.GateError, "format|Lingkup"):
+                qc.publish("token", "workflow-sha", CANDIDATE, ROLLBACK, NEW_BYTES, OLD_BYTES)
         provider.assert_not_called()
 
-    def test_attempt_guard_counts_other_workflow_commits(self):
-        calls = []
+    def test_approval_binds_owner_and_review_to_both_versions(self):
+        authorization = {
+            "project": qc.common.PROJECT, "branch": qc.BRANCH, "sourcePR": qc.SOURCE_PR,
+            "candidate": qc.CANDIDATE, "manifestSha256": qc.MANIFEST, "previousDeployment": qc.PREVIOUS,
+            "rollbackCommit": qc.PREVIOUS_COMMIT, "rollbackManifest": qc.PREVIOUS_MANIFEST,
+            "candidatePosts": 1, "rollbackPosts": 1, "removeFailedCandidate": True,
+        }
+        review = {"reviewedHead": "head", "reviewedBase": "base", "candidateManifest": qc.MANIFEST,
+                  "previousDeployment": qc.PREVIOUS, "rollbackManifest": qc.PREVIOUS_MANIFEST}
+        reviewed_at = qc.daily.now() - timedelta(minutes=1)
+        note = {"author_association": "COLLABORATOR", "created_at": reviewed_at.isoformat()}
+        commit = {"message": "[CF-Pages-Skip] versioned gate", "parents": [{"sha": "base"}, {"sha": "head"}]}
+        pr = {"merged": True, "merge_commit_sha": "workflow-sha", "base": {"ref": "main"},
+              "head": {"sha": "head", "repo": {"full_name": qc.common.REPO}}}
+        inputs = {"GT2_QC_AUTHORIZATION": "7402900001", "GT2_QC_WORKFLOW_REVIEW": "7402900002", "GT2_QC_WORKFLOW_PR": "81"}
+        with (patch.dict(os.environ, inputs),
+              patch.object(qc.daily, "owner_comment", return_value={"id": 7402900001}),
+              patch.object(qc.daily, "issue_comment", return_value=note),
+              patch.object(qc.common, "github", side_effect=[pr, commit]),
+              patch.object(qc.daily, "record", side_effect=[authorization, review])):
+            self.assertEqual(qc.approval("token", "workflow-sha"), reviewed_at + timedelta(hours=24))
+        with (patch.dict(os.environ, inputs),
+              patch.object(qc.daily, "owner_comment", return_value={"id": 7402900001}),
+              patch.object(qc.daily, "record", return_value={**authorization, "previousDeployment": NEW_ID})):
+            with self.assertRaisesRegex(qc.GateError, "Lingkup otorisasi"):
+                qc.approval("token", "workflow-sha")
 
+    def publish_through_fixture(self, service):
+        deadline = qc.daily.now() + timedelta(hours=1)
+        with (patch.object(qc, "approval", return_value=deadline),
+              patch.object(qc.daily, "once"),
+              patch.object(qc.common, "github", return_value={"object": {"sha": "workflow-sha"}}),
+              patch.object(qc, "verified_version", side_effect=service.verify),
+              patch.object(qc, "live_preflight", return_value=(service, service.previews(), deadline)),
+              patch.dict(os.environ, {"GITHUB_RUN_ID": RUN, "GITHUB_RUN_ATTEMPT": "1"})):
+            qc.publish("token", "workflow-sha", CANDIDATE, ROLLBACK, NEW_BYTES, OLD_BYTES)
+
+    def test_success_verifies_candidate_and_keeps_previous_immutable(self):
+        service = MockPages()
+        self.publish_through_fixture(service)
+        self.assertEqual(service.posts, [(CANDIDATE, qc.CANDIDATE, MESSAGE)])
+        self.assertEqual(service.deletes, [])
+        self.assertEqual(service.qc_holder(service.previews(), NEW_ID)["id"], NEW_ID)
+        self.assertIn(qc.PREVIOUS, service.items)
+
+    def test_failure_restores_pr77_and_only_then_deletes_exact_candidate(self):
+        service = MockPages(bad_candidate=True)
+        with self.assertRaisesRegex(qc.GateError, "PR #77 telah terverifikasi kembali"):
+            self.publish_through_fixture(service)
+        self.assertEqual(service.posts, [(CANDIDATE, qc.CANDIDATE, MESSAGE),
+                                        (ROLLBACK, qc.PREVIOUS_COMMIT, f"{qc.RELEASE_NAME} rollback {RUN}")])
+        self.assertEqual(service.deletes, [NEW_ID])
+        self.assertEqual(service.qc_holder(service.previews(), ROLLBACK_ID)["id"], ROLLBACK_ID)
+        self.assertIn(qc.PREVIOUS, service.items)
+
+    def test_alternate_alias_or_failed_rollback_never_triggers_cleanup(self):
+        changed = MockPages()
+        changed.items[qc.PREVIOUS]["aliases"] = []
+        changed.items[ROLLBACK_ID] = deployment(ROLLBACK_ID, qc.PREVIOUS_COMMIT)
+        with self.assertRaisesRegex(qc.GateError, "Alias QC berubah"):
+            qc.recover(changed, {"id": NEW_ID}, ROLLBACK, OLD_BYTES, RUN)
+        self.assertEqual(changed.posts, [])
+        self.assertEqual(changed.deletes, [])
+
+        rejected = MockPages(bad_candidate=True, bad_rollback=True)
+        with self.assertRaisesRegex(qc.GateError, "Pemulihan belum terverifikasi"):
+            self.publish_through_fixture(rejected)
+        self.assertEqual(len(rejected.posts), 2)
+        self.assertEqual(rejected.deletes, [])
+
+    def test_failure_before_alias_move_keeps_verified_old_version_without_rollback_post(self):
+        service = MockPages(stale_alias=True)
+        with self.assertRaisesRegex(qc.GateError, "PR #77 telah terverifikasi kembali"):
+            self.publish_through_fixture(service)
+        self.assertEqual(service.posts, [(CANDIDATE, qc.CANDIDATE, MESSAGE)])
+        self.assertEqual(service.deletes, [NEW_ID])
+        self.assertEqual(service.qc_holder(service.previews(), qc.PREVIOUS)["id"], qc.PREVIOUS)
+
+    def test_cleanup_denied_reports_verified_prior_version_without_another_post(self):
+        service = MockPages(bad_candidate=True, denied_delete=True)
+        with self.assertRaisesRegex(qc.RollbackCleanupPending, "PR #77 terverifikasi"):
+            self.publish_through_fixture(service)
+        self.assertEqual(len(service.posts), 2)
+        self.assertEqual(service.deletes, [])
+        self.assertEqual(service.qc_holder(service.previews(), ROLLBACK_ID)["id"], ROLLBACK_ID)
+
+    def test_read_only_mode_does_not_call_publish(self):
+        with (patch.object(qc, "files", return_value=(NEW_BYTES, OLD_BYTES)),
+              patch.object(qc.common, "dispatch_commit", return_value="workflow-sha"),
+              patch.object(qc, "live_preflight") as preflight,
+              patch.object(qc, "publish") as publish,
+              patch.dict(os.environ, {"GITHUB_TOKEN": "dummy"})):
+            qc.main("preflight", CANDIDATE, ROLLBACK)
+        preflight.assert_called_once_with("dummy", "workflow-sha", NEW_BYTES, OLD_BYTES)
+        publish.assert_not_called()
+
+    def test_uncertain_post_never_triggers_retry_or_cleanup(self):
+        service = MockPages(lost_post=True)
+        with self.assertRaisesRegex(qc.GateError, "Hasil upload belum pasti"):
+            self.publish_through_fixture(service)
+        self.assertEqual(len(service.posts), 1)
+        self.assertEqual(service.deletes, [])
+
+    def test_failed_candidate_must_still_be_exact_and_have_no_aliases(self):
+        service = MockPages()
+        service.items[NEW_ID] = deployment(NEW_ID, qc.CANDIDATE, alias=False, message="another release")
+        with self.assertRaisesRegex(qc.GateError, "tidak aman"):
+            qc.remove_failed_candidate(service, NEW_ID, MESSAGE)
+        service.items[NEW_ID] = deployment(NEW_ID, qc.CANDIDATE, message=MESSAGE)
+        with self.assertRaisesRegex(qc.GateError, "tidak aman"):
+            qc.remove_failed_candidate(service, NEW_ID, MESSAGE)
+        self.assertEqual(service.deletes, [])
+
+    def test_attempt_guard_skips_pr77_but_counts_pr80_across_workflow_commits(self):
         def get(_token, path):
-            calls.append(path)
             if path.startswith("/actions/workflows/"):
-                return {"total_count": 2, "workflow_runs": [{"id": 10}, {"id": 20}]}
-            return {"total_count": 1, "jobs": [{"name": qc.JOB, "conclusion": "failure"}]}
+                self.assertNotIn("head_sha", path)
+                return {"total_count": 3, "workflow_runs": [{"id": 10}, {"id": 20}, {"id": 30}]}
+            self.assertIn("/attempts/1/jobs", path)
+            name = qc.JOB if "/20/" in path else "Publish Product QC Preview"
+            return {"total_count": 1, "jobs": [{"name": name, "conclusion": "failure"}]}
 
         with patch.object(qc.common, "github", side_effect=get):
             with self.assertRaisesRegex(qc.GateError, "percobaan publish"):
-                qc.daily.once("token", "workflow-sha", "20", workflow=qc.WORKFLOW, job=qc.JOB, all_commits=True)
-        self.assertNotIn("head_sha", calls[0])
-        self.assertIn(qc.WORKFLOW, calls[0])
-        self.assertIn("/attempts/1/jobs", calls[1])
+                qc.daily.once("token", "workflow-sha", "30", workflow=qc.WORKFLOW, job=qc.JOB, all_commits=True)
 
 
 if __name__ == "__main__":

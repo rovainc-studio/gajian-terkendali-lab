@@ -176,3 +176,39 @@ it('reconciles a reviewed zero-receipt transfer against provider-shaped storage 
   expect(bounded.writes()).toBe(1);
   expect(bounded.client.device.read().state?.pending).toBeUndefined();
 });
+
+it('denies the remaining practice-only changes before pending or writes on the bounded Connected profile', async () => {
+  const bounded = await fixture('pilot-actual');
+  await bounded.commit('open-loan', { kind: 'debt-open', payload: {
+    label: 'Utang uji', obligation: '500', dueOn: '2026-12-30',
+  } });
+  const payment = await bounded.commit('pay-loan', { kind: 'debt-pay', payload: {
+    debtId: 'open-loan', account: 'ops', date: '2026-12-01', observedDebit: '100',
+  } });
+  await bounded.commit('post-expense', { kind: 'post', payload: expense('500') });
+  const reviewed = await bounded.client.review('post-expense');
+  const fact = payment.record.movement;
+  if (fact?.kind !== 'observed_repayment') throw new Error('Expected recorded installment debit');
+  const target = { version: payment.record.version, fact };
+  const changes: [string, Mutation, RegExp][] = [
+    ['reclassify', { kind: 'reclassify', payload: { target: reviewed, categoryId: 'expense-food', reason: 'Latihan' } }, /khusus fixture/],
+    ['archive', { kind: 'account', payload: { kind: 'archive', id: 'save', accountId: 'save',
+      expectedVersion: bounded.client.witness().head.version } }, /khusus fixture/],
+    ['historical', { kind: 'historical', payload: { draft: expense('500', '2026-10-31'), source: 'Bukti latihan' } }, /khusus fixture/],
+    ['prior-debt', { kind: 'debt-prior', payload: { debtId: 'open-loan', account: 'ops', date: '2026-10-20',
+      observedDebit: '100', split: { principal: '100', interest: '0', admin: '0', penalty: '0' },
+      source: 'Bukti cicilan lama' } }, /prabaseline/],
+    ['cancel-debt', { kind: 'debt-cancel', payload: { target, reason: 'Latihan' } }, /batas proof/],
+    ['correct-debt', { kind: 'debt-correct', payload: { target, reason: 'Latihan', replacement: {
+      account: 'ops', date: '2026-12-01', observedDebit: '99',
+    } } }, /batas proof/],
+  ];
+  const writes = bounded.writes();
+  const witness = bounded.client.witness();
+  for (const [id, change, reason] of changes) {
+    await expect(bounded.commit(id, change), id).rejects.toThrow(reason);
+  }
+  expect(bounded.writes()).toBe(writes);
+  expect(bounded.client.witness()).toEqual(witness);
+  expect(bounded.client.device.read().state?.pending).toBeUndefined();
+});

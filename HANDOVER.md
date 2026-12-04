@@ -250,3 +250,9 @@ Preflight `npm --silent run prepare:gt2-hosted-rc -- <SHA>` membangun fixture du
 QC pemilik pada preview PR #77 menerima fungsi dasar dan alur utang, lalu menemukan input rupiah, date picker, dan hierarki tampilan yang perlu diperbaiki. Kandidat revisi menata ulang alur harian menjadi Ringkasan, Catat, Riwayat, Rencana, Kelola, dan Laporan. Uji latihan tetap memakai data fiktif. [QC pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7402920841)
 
 Build Connected memakai UI yang sama di atas engine serta jalur REST yang sudah tersedia. Rehearsal dua perangkat memakai pagar pilot aktual dan respons Drive/Sheets dari fixture. Kandidat aktual revisi tetap meminta otorisasi pemilik baru yang terikat SHA. PR #73, produksi, Hosted Daily, dan deployment Product QC PR #77 tetap menjadi acuan terpisah. [Panduan dan langkah acceptance](docs/GT2_MVP_ACCEPTANCE.md)
+
+## GT2 · Gate pembaruan Product QC
+
+Workflow Hosted Product QC mematok kandidat PR #80 dan artefak PR #77 sebagai pemulihan. Preflight baca-saja membuktikan versi yang sedang memegang alias, manifest kedua versi, kredensial, Access, serta baseline produksi dan Hosted Daily. Jika kandidat yang memegang alias gagal verifikasi, workflow dapat mengunggah ulang byte PR #77 satu kali ke branch yang sama. Workflow memverifikasi alias dan hostname immutable hasil pemulihan sebelum menyentuh deployment kandidat gagal. [Runbook rilis dan pemulihan](docs/GT2_HOSTED_PRODUCT_QC.md#workflow-github-actions-hosted-product-qc)
+
+Panduan pengguna mengikuti alur setup, jurnal, pairing, dan pemulihan yang tersedia. Uji fixture membedakan cakupan Hosted QC dari cakupan Connected pilot aktual. [Panduan pengguna dan cakupan Connected](docs/GT2_MVP_USER_GUIDE.md) · [Sesi acceptance](docs/GT2_MVP_ACCEPTANCE.md)

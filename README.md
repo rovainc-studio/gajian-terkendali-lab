@@ -17,4 +17,4 @@ Connected v0.5.0 memakai entry opt-in di origin M1 lokal. [Satu urutan uji Googl
 
 Mode harian sintetis tersedia melalui `npm run dev:v050` di `http://127.0.0.1:5179/v050.html?harian=1`. [Cakupan, bukti dan kriteria Private Beta](docs/GT2_PRIVATE_BETA_READINESS.md)
 
-Kandidat MVP terbaru mencakup jurnal latihan privat dan build Connected untuk latihan provider. [Panduan satu sesi acceptance](docs/GT2_MVP_ACCEPTANCE.md)
+Kandidat MVP terbaru mencakup jurnal latihan privat dan build Connected untuk latihan provider. [Panduan pengguna](docs/GT2_MVP_USER_GUIDE.md) · [Satu sesi acceptance](docs/GT2_MVP_ACCEPTANCE.md)

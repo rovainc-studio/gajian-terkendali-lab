@@ -1,6 +1,6 @@
 # GT2 · Kandidat QC hosted fixture
 
-Mode `hosted-product-qc` memakai fitur finansial yang sudah direview dalam kandidat PR #75. Seluruh saldo, jurnal, checkpoint, dan pending hanya ada di memori tab. Tombol mulai memakai saldo fiktif tetap Rp980.000. Tab baru dan reload mulai dari awal. Aset statis berasal dari origin sendiri dan kebijakan CSP memblokir koneksi aplikasi. Mode ini tidak memiliki transport Google, OAuth, penyimpanan browser, ekspor kit, atau restore workbook. [Kandidat loopback PR #75](GT2_PRODUCT_COMPLETION.md)
+Mode `hosted-product-qc` menayangkan jurnal latihan statis. Kandidat MVP ada pada merge PR #80, sementara PR #77 menjadi versi pemulihan. Seluruh saldo, jurnal, checkpoint, dan pending hanya ada di memori tab. Tombol mulai memakai saldo fiktif tetap Rp980.000. Tab baru dan reload mulai dari awal. Aset statis berasal dari origin sendiri dan kebijakan CSP memblokir koneksi aplikasi. Mode ini tidak memiliki transport Google, OAuth, penyimpanan browser, ekspor kit, atau restore workbook. [Kandidat loopback PR #75](GT2_PRODUCT_COMPLETION.md)
 
 ## Build dan uji lokal
 
@@ -46,24 +46,36 @@ Aturan untuk utang prabaseline tanpa pembagian terkonfirmasi, revisi baseline se
 
 ## Workflow GitHub Actions Hosted Product QC
 
-`GT2 Hosted Product QC` berjalan melalui dispatch manual dari `main`. Isi `reviewed_sha` dengan SHA merge workflow yang sedang aktif. Kandidat tetap berasal dari PR #77 pada `830b410677a1ee2d3c48ea70adc4eb7f0f999a42` dan manifest `1f17ef7ee50100b95e8ea4c226c2d4f0ff50bf9790cae82c4dcba66bab41d252`. Job build menggunakan checkout terpisah dan validator artefak statis. Job preflight dan publish memakai empat GitHub Secrets yang sudah dipakai oleh Hosted Daily.
+Jalankan `GT2 Hosted Product QC` secara manual dari `main`. Isi `reviewed_sha` dengan SHA merge workflow yang aktif. Worktree build terpisah membangun ulang kedua versi dari SHA yang dipatok.
 
-Target khusus adalah preview `product-qc-private` di proyek Direct Upload `gt2-native-alpha` dengan calon alias `https://product-qc-private.gt2-native-alpha.pages.dev/`. Mode `preflight` hanya membaca Cloudflare. Gate memeriksa bahwa alias dan cabang QC masih kosong, produksi dan preview terdahulu cocok dengan acuan, dan permintaan anonim untuk halaman, aset langsung, lisensi serta fallback pada alias dan probe wildcard diarahkan ke Access. Service Auth diperiksa pada preview yang tersedia. Setelah publikasi, pemeriksaan byte, header, dan Access dijalankan pada alias serta hostname immutable aktual.
+| Peran | Sumber | SHA Git | SHA-256 manifest |
+| --- | --- | --- | --- |
+| Kandidat | PR #80 | `8261bd56b333dc1945585968a9ec5e1c291804ec` | `dee9186830fa96ae4c3daa74a7ff4ef173da28e19a1dfffc0d61fe030b7f0d8a` |
+| Pemulihan | PR #77 | `830b410677a1ee2d3c48ea70adc4eb7f0f999a42` | `1f17ef7ee50100b95e8ea4c226c2d4f0ff50bf9790cae82c4dcba66bab41d252` |
 
-Mode `publish` mengulang preflight, mengikat review independen workflow ke SHA merge dan membatasi percobaan pada satu POST kandidat serta paling banyak satu POST penarikan. Catatan review pada PR workflow menggunakan judul `GT2 Hosted Product QC independent review pass` dan blok JSON berisi `reviewedHead`, `reviewedBase`, `candidateManifest`, dan `withdrawalManifest`. Hash penarikan dicetak oleh job verify. Isi `workflow_pr` dan `workflow_review` dengan nomor PR dan ID komentar review tersebut.
-
-Otorisasi satu unggahan dalam [checkpoint PR #77](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7398357427) belum dipakai. Gate juga memerlukan cakupan yang eksplisit untuk tindakan penarikan pada target QC jika verifikasi gagal. Catatan otorisasi di Issue #41 memakai judul `GT2 Hosted Product QC authorization` diikuti blok JSON berikut. Gunakan ID komentar itu sebagai input `authorization`.
+1. Jalankan mode `preflight` dengan GitHub Secrets Hosted Daily yang sudah ada. Bila metadata Access belum lengkap, gunakan ID komentar `access_window` yang masih berlaku, dengan format [jendela kredensial Hosted Daily](GT2_LAYOUT4_HOSTED_DAILY.md). Gate memeriksa bukti Free plan dan GitHub Usage blocked dalam jendela yang berlaku, serta jendela token yang cukup untuk upload dan pemulihan. Kapasitas Direct Upload akun tetap dicatat tidak diketahui.
+2. Pastikan preflight membuktikan bahwa alias [Product QC](https://product-qc-private.gt2-native-alpha.pages.dev/) menunjuk tepat ke deployment sebelumnya `a2f25d7b-8a6f-44d0-8eb4-8ed059d0409e` dari PR #77. Gate memeriksa identitas branch, byte, header, serta Access anonim dan Service Auth pada alias dan hostname immutable sebelumnya. Aset kandidat diuji untuk proteksi anonim pada alias dan probe hostname wildcard. Produksi, Hosted Daily, dan preview Layout 4 sebelumnya juga dicek.
+3. Untuk mode `publish`, isi `workflow_pr` dan `workflow_review` dengan PR perubahan gate dan ID komentar bukti review. Judul komentar adalah `GT2 Hosted Product QC independent review pass` diikuti blok JSON berisi `reviewedHead`, `reviewedBase`, `candidateManifest`, `previousDeployment`, dan `rollbackManifest`. Gate mengikat catatan review yang berlaku ke dua parent merge, kedua manifest, dan versi yang akan digantikan.
+4. Minta persetujuan pemilik untuk satu unggahan kandidat dan paling banyak satu unggahan pemulihan khusus cabang ini. Pemilik mencatat judul `GT2 Hosted Product QC versioned authorization` dan blok JSON berikut di Issue #41. Gunakan ID komentar itu sebagai `authorization`. Otorisasi PR #77 telah dipakai. [Catatan publikasi PR #77](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7402082074)
 
 ```json
 {
   "project": "gt2-native-alpha",
   "branch": "product-qc-private",
-  "sourcePR": 77,
-  "candidate": "830b410677a1ee2d3c48ea70adc4eb7f0f999a42",
-  "manifestSha256": "1f17ef7ee50100b95e8ea4c226c2d4f0ff50bf9790cae82c4dcba66bab41d252",
+  "sourcePR": 80,
+  "candidate": "8261bd56b333dc1945585968a9ec5e1c291804ec",
+  "manifestSha256": "dee9186830fa96ae4c3daa74a7ff4ef173da28e19a1dfffc0d61fe030b7f0d8a",
+  "previousDeployment": "a2f25d7b-8a6f-44d0-8eb4-8ed059d0409e",
+  "rollbackCommit": "830b410677a1ee2d3c48ea70adc4eb7f0f999a42",
+  "rollbackManifest": "1f17ef7ee50100b95e8ea4c226c2d4f0ff50bf9790cae82c4dcba66bab41d252",
   "candidatePosts": 1,
-  "withdrawalPosts": 1
+  "rollbackPosts": 1,
+  "removeFailedCandidate": true
 }
 ```
 
-Jika API Access tidak mengembalikan masa berlaku yang terikat ke secret aktif, gunakan bukti `expiresAt` berzona untuk token Access yang sama dan format [jendela kredensial Hosted Daily](GT2_LAYOUT4_HOSTED_DAILY.md) tanpa mengungkap nilai kredensial. Isi ID komentar bukti sebagai `access_window`. Batas biaya mengikuti gate statis Free plan dan GitHub Usage blocked dengan kapasitas Direct Upload akun dicatat tidak diketahui. Penolakan provider atau hasil unggahan yang belum pasti memerlukan pemeriksaan sebelum percobaan lain. [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) · [Harga aset statis](https://developers.cloudflare.com/pages/functions/pricing/)
+### Jika verifikasi setelah unggahan gagal
+
+Gate memulihkan preview dengan mengunggah ulang artefak PR #77 pada branch `product-qc-private`. Mekanisme pemulihan ini menghasilkan ID preview baru yang menyajikan byte versi sebelumnya. Cloudflare menyediakan fitur rollback bawaan untuk deployment produksi, sedangkan alias preview mengikuti unggahan terbaru pada branch. [Rollback Pages](https://developers.cloudflare.com/pages/configuration/rollbacks/) · [Alias preview](https://developers.cloudflare.com/pages/configuration/preview-deployments/)
+
+Jika PR #77 masih memegang alias, gate memverifikasinya tanpa POST pemulihan. Jika kandidat memegang alias tetapi gagal diverifikasi, gate memeriksa kembali identitasnya dan salinan PR #77 sebelum mengunggah pemulihan. Pembersihan memakai `force=false` dan hanya dapat menyasar ID kandidat gagal yang cocok dengan run, branch, dan SHA, tanpa alias tersisa, setelah alias pemulihan serta hostname immutable lolos verifikasi hash, header dan Access. Deployment asal PR #77 tetap menjadi acuan. Gate berhenti saat hasil POST atau pemegang alias meragukan. Periksa log dan keadaan Cloudflare sebelum tindakan berikutnya.
