@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { repository, dailyScope } from '../../layout4-connected/approval';
 import { checkPilotApproval, PilotRun } from '../../layout4-connected/pilot-approval';
-import { pilotBudgets, pilotMinutes, pilotRequestGapMs, pilotScope } from '../../layout4-connected/pilot-policy';
+import { pilotBudgets, pilotMinutes, pilotRequestGapMs, pilotScope, productPilotScope } from '../../layout4-connected/pilot-policy';
 
 const codes = { A: 'test-only-device-A-0000000000000', B: 'test-only-device-B-0000000000000' };
 const workbook = 'f'.repeat(64);
@@ -22,6 +22,12 @@ it('requires a new owner approval with an exact candidate SHA and separate actua
     { ...comment, user: { id: 2 } }, { ...comment, issue_url: comment.issue_url.replace('/41', '/42') }]) {
     expect(() => checkPilotApproval(url, sha, () => invalid)).toThrow();
   }
+  const productComment = { ...comment, body: productPilotScope + '\nCandidate SHA: ' + sha };
+  expect(checkPilotApproval(url, sha, () => productComment, productPilotScope)).toBe(String(id));
+  expect(() => checkPilotApproval(url, sha, () => comment, productPilotScope)).toThrow(/scope/);
+  expect(() => checkPilotApproval(url, sha, () => productComment)).toThrow(/scope/);
+  expect(() => checkPilotApproval('', sha, () => { throw new Error('Lookup tidak boleh dipanggil.'); }, productPilotScope))
+    .toThrow(/persetujuan baru/);
 });
 
 it('consumes one approval, binds only the writer and enforces pace, budgets and reader restrictions', () => {

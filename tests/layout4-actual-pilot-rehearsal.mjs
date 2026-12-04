@@ -6,7 +6,9 @@ import { preview } from 'vite';
 
 const { chromium } = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'))('playwright-core');
 const origin = 'http://localhost:5173';
-const server = await preview({ configFile: resolve('vite.layout4-connected.config.ts'), mode: 'connected-pilot-rehearsal' });
+const product = process.argv.includes('--product');
+const server = await preview({ configFile: resolve('vite.layout4-connected.config.ts'),
+  mode: product ? 'connected-product-rehearsal' : 'connected-pilot-rehearsal' });
 let browser;
 const requests = [];
 const outside = [];
@@ -17,7 +19,14 @@ const status = (page, predicate) => page.getByRole('status').filter({ hasText: p
 const report = page => page.getByRole('region', { name: 'Laporan terverifikasi' });
 const expectedCash = [980000, 981000, 980845, 980825, 980855, 980980, 980960, 980960, 981350, 981250, 981250, 981250, 981250];
 const rupiah = value => 'Rp' + value.toLocaleString('id-ID');
+const show = async (page, view) => { if (product) await click(page, view); };
+async function sessionTools(page) {
+  await show(page, 'Ringkasan');
+  const disclosure = page.locator('summary').filter({ hasText: 'Periksa atau pulihkan sesi' });
+  if (product && !await disclosure.evaluate(node => node.parentElement.open)) await disclosure.click();
+}
 async function version(page, head) {
+  await show(page, 'Ringkasan');
   await report(page).getByText('Sampai 1 Desember 2026 · versi ' + head, { exact: true }).waitFor();
   await totals(page, rupiah(expectedCash[head]), rupiah(head < 3 ? 80000 : 80240));
 }
@@ -36,6 +45,7 @@ async function newPage(viewport) {
     return route.continue();
   });
   const page = await context.newPage();
+  if (product) page.setDefaultTimeout(8000);
   page.on('pageerror', error => pageErrors.push(error.message));
   const response = await page.goto(origin);
   assert.match(response.headers()['content-security-policy'], /connect-src 'self';/);
@@ -58,11 +68,13 @@ async function select(page, target, witness, action) {
 }
 
 async function download(page, label) {
+  if (product && label !== 'Unduh identitas workbook') await sessionTools(page);
   const [file] = await Promise.all([page.waitForEvent('download'), click(page, label)]);
   return await readFile(await file.path(), 'utf8');
 }
 
 async function post(page, type, amount, fee = '0', received) {
+  await show(page, 'Catat');
   await page.getByLabel('Jenis transaksi', { exact: true }).selectOption(type);
   await page.getByLabel('Rekening asal', { exact: true }).selectOption('ops');
   if (type === 'income') await page.getByLabel('Kategori transaksi', { exact: true }).selectOption('income-salary');
@@ -85,29 +97,54 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium' });
   const a = await newPage({ width: 1280, height: 900 });
   await prepare(a, 'rehearsal-only-device-A-000000000');
+  if (product) {
+    await a.getByText('Tanggal dan saldo awal workbook baru', { exact: true }).click();
+    const opening = a.getByLabel('Saldo awal operasional (Rp)', { exact: true });
+    assert.equal(await opening.inputValue(), '900.000');
+    assert.equal(await opening.getAttribute('inputmode'), 'numeric');
+    const beforeSetup = count();
+    await opening.fill('');
+    assert(await a.getByRole('button', { name: 'Buat satu workbook dummy', exact: true }).isDisabled());
+    assert.deepEqual(count(), beforeSetup);
+    await opening.fill('900.000');
+  }
   await click(a, 'Buat satu workbook dummy');
   await version(a, 0);
   const target = await download(a, 'Unduh identitas workbook');
-  await post(a, 'income', '1000');
+  await post(a, 'income', product ? '1.000' : '1000');
   await version(a, 1);
   await post(a, 'expense', '150', '5');
   await version(a, 2);
   await post(a, 'transfer', '250', '10', '240');
   await version(a, 3);
 
-  const original = a.locator('details').filter({ has: a.getByText('Pengeluaran · 2026-12-01 · Rp150', { exact: true }) });
-  await original.locator('summary').click();
-  await original.getByRole('button', { name: 'Tinjau untuk koreksi', exact: true }).click();
+  async function transaction(amount) {
+    if (product) {
+      await show(a, 'Riwayat');
+      await a.getByRole('button', { name: new RegExp('Rp' + amount + '\\b') }).click();
+      return a.getByRole('dialog');
+    }
+    const row = a.locator('details').filter({ has: a.getByText('Pengeluaran · 2026-12-01 · Rp' + amount, { exact: true }) });
+    await row.locator('summary').click();
+    return row;
+  }
+  const original = await transaction(150);
+  await original.getByRole('button', { name: /Tinjau untuk koreksi|Koreksi transaksi/ }).click();
+  if (product) {
+    await a.getByRole('heading', { name: 'Koreksi transaksi', exact: true }).waitFor();
+    assert.equal(await a.getByLabel('Nominal (Rp)', { exact: true }).inputValue(), '150');
+  }
   await fill(a, 'Nominal (Rp)', '120');
   await fill(a, 'Alasan koreksi', 'Perbaiki nominal kuitansi latihan');
   await click(a, 'Simpan koreksi');
   await version(a, 4);
-  const revised = a.locator('details').filter({ has: a.getByText('Pengeluaran · 2026-12-01 · Rp120', { exact: true }) });
-  await revised.locator('summary').click();
+  const revised = await transaction(120);
+  if (product) await revised.locator('summary').filter({ hasText: 'Batalkan transaksi' }).click();
   await revised.getByLabel('Alasan pembatalan').fill('Batalkan catatan latihan');
   await revised.getByRole('button', { name: 'Batalkan transaksi', exact: true }).click();
   await version(a, 5);
 
+  await show(a, 'Kelola');
   await a.getByText('Penyesuaian saldo', { exact: true }).click();
   const adjustment = a.locator('form').filter({ has: a.getByRole('button', { name: 'Catat penyesuaian', exact: true }) });
   await adjustment.getByLabel('Rekening kas').selectOption('ops');
@@ -115,11 +152,19 @@ try {
   await fill(a, 'Alasan penyesuaian', 'Selisih kas latihan');
   await click(a, 'Catat penyesuaian');
   await version(a, 6);
+  await show(a, 'Kelola');
+  if (product) await a.getByText('Daftarkan utang baru', { exact: true }).click();
   await fill(a, 'Nama utang', 'Cicilan dummy');
+  if (product) {
+    assert.equal(await a.getByText('Utang dari sebelum saldo awal', { exact: true }).count(), 0);
+    assert.equal(await a.getByText('Revisi saldo awal', { exact: true }).count(), 0);
+  }
   await fill(a, 'Pokok terdaftar (Rp)', '400');
   await click(a, 'Daftarkan utang');
   await version(a, 7);
+  await show(a, 'Kelola');
   await a.getByText(/Cicilan dummy · Sisa pokok/).click();
+  if (product) await a.getByText('Catat pencairan dana', { exact: true }).click();
   const disbursement = a.locator('form').filter({ has: a.getByRole('button', { name: 'Catat pencairan', exact: true }) });
   await disbursement.getByLabel('Rekening kas').selectOption('ops');
   await fill(a, 'Dana diterima (Rp)', '390');
@@ -128,8 +173,15 @@ try {
   await version(a, 8);
   const prior = await download(a, 'Unduh bukti terpisah');
 
-  await a.getByText('Latihan memulihkan simpan', { exact: true }).click();
+  if (product) await sessionTools(a);
+  else await a.getByText('Latihan memulihkan simpan', { exact: true }).click();
   await click(a, 'Siapkan simulasi simpan tertunda');
+  await show(a, 'Kelola');
+  if (product) {
+    const debt = a.locator('summary').filter({ hasText: /Cicilan dummy · Sisa pokok/ });
+    if (!await debt.evaluate(node => node.parentElement.open)) await debt.click();
+    await a.getByText('Catat cicilan aktual', { exact: true }).click();
+  }
   const payment = a.locator('form').filter({ has: a.getByRole('button', { name: 'Catat pembayaran', exact: true }) });
   await payment.getByLabel('Rekening kas').selectOption('ops');
   await fill(a, 'Debit cicilan aktual (Rp)', '100');
@@ -143,6 +195,7 @@ try {
   await version(a, 9);
   assert.equal(writes(), afterAcknowledgment);
 
+  await show(a, 'Kelola');
   await a.getByText(/Cicilan dummy · Sisa pokok/).click();
   await fill(a, 'Pokok (Rp)', '80');
   await fill(a, 'Bunga (Rp)', '15');
@@ -150,11 +203,15 @@ try {
   await fill(a, 'Rujukan pembagian', 'Struk latihan');
   await click(a, 'Konfirmasi pokok dan biaya');
   await version(a, 10);
+  await show(a, 'Rencana');
   await fill(a, 'Hari gajian', '1');
   await fill(a, 'Perkiraan gaji (Rp)', '800');
   await click(a, 'Simpan jadwal gajian');
   await version(a, 11);
-  await click(a, 'Verifikasi seluruh histori untuk laporan');
+  await show(a, 'Rencana');
+  if (!product || await a.getByRole('button', { name: 'Verifikasi seluruh histori untuk laporan', exact: true }).isVisible()) {
+    await click(a, 'Verifikasi seluruh histori untuk laporan');
+  }
   await click(a, 'Simpan rencana anggaran');
   await version(a, 12);
   const witness = await download(a, 'Unduh bukti terpisah');
@@ -162,7 +219,7 @@ try {
   assert.equal(JSON.parse(archive).records.length, 12);
   assert.equal(writes(), 13);
   const writer = count();
-  assert.deepEqual(writer, { drive: 56, reads: 39, writes: 13 });
+  assert.deepEqual(writer, product ? { drive: 53, reads: 38, writes: 13 } : { drive: 56, reads: 39, writes: 13 });
 
   const b = await newPage({ width: 390, height: 844 });
   const beforeKit = count();
@@ -187,7 +244,7 @@ try {
   assert.equal(await b.getByRole('button', { name: 'Simpan rencana anggaran' }).count(), 0);
   assert.equal(writes(), 13);
   const combined = count();
-  assert.deepEqual(combined, { drive: 62, reads: 41, writes: 13 });
+  assert.deepEqual(combined, product ? { drive: 59, reads: 40, writes: 13 } : { drive: 62, reads: 41, writes: 13 });
   // Extra fault control after the planned sequence. Fail the integrity
   // check during an ordinary read, before any new pending state exists.
   await a.route('**/_layout4_connected/fixture', async route => {
@@ -201,15 +258,17 @@ try {
     const json = await response.json();
     await route.fulfill({ status: 200, json: { ...json, developerMetadata: [] } });
   }, { times: 1 });
+  if (product) await sessionTools(a);
   await click(a, 'Perbarui checkpoint');
   await status(a, /Run dihentikan tanpa kirim ulang/);
+  await show(a, 'Catat');
   assert(await a.getByRole('button', { name: 'Simpan transaksi', exact: true }).isDisabled());
   await click(b, 'Lihat pemakaian run');
   await b.getByRole('alert').filter({ hasText: /ditolak oleh loopback/ }).waitFor();
   assert.equal(writes(), 13);
   assert.deepEqual(outside, []);
   assert.deepEqual(pageErrors, []);
-  console.log(JSON.stringify({ mode: 'rehearsal-fixture', writer, combined, head: 12, cash: 981250, savings: 80240,
+  console.log(JSON.stringify({ mode: product ? 'product-rehearsal-fixture' : 'rehearsal-fixture', writer, combined, head: 12, cash: 981250, savings: 80240,
     delta: 0, retryWrites: 0, readerWrites: 0, invalidHistoryHalted: true, outsideRequests: outside.length }));
 } finally {
   await browser?.close();

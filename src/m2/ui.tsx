@@ -42,8 +42,8 @@ export function Select({ label, error, children, 'aria-describedby': describedBy
   </div>;
 }
 
-export function Dialog({ title, children, onClose, drawer = false, busy = false, open = true, initialFocus }: {
-  title: string; children: ReactNode; onClose: () => void; drawer?: boolean; busy?: boolean; open?: boolean; initialFocus?: string;
+export function Dialog({ title, children, onClose, drawer = false, busy = false, open = true, initialFocus, className, closeText }: {
+  title: string; children: ReactNode; onClose: () => void; drawer?: boolean; busy?: boolean; open?: boolean; initialFocus?: string; className?: string; closeText?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -89,12 +89,12 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
       }
     };
   }, [open, drawer, initialFocus]);
-  return <dialog ref={ref} className={drawer ? 'modal drawer' : 'modal'} aria-labelledby={titleId} inert={!open}
+  return <dialog ref={ref} className={[drawer ? 'modal drawer' : 'modal', className].filter(Boolean).join(' ')} aria-labelledby={titleId} inert={!open}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="modal-head">
       <h2 id={titleId}>{title}</h2>
       <Button variant="quiet" aria-label="Tutup" disabled={busy} onClick={onClose}>
-        <Icon name="close-circle-bold-duotone" />
+        {closeText ?? <Icon name="close-circle-bold-duotone" />}
       </Button>
     </div>
     {children}

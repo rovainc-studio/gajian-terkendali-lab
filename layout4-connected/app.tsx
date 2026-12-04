@@ -7,13 +7,17 @@ import { ConnectedOwnershipError, ConnectedPilotStopped, connectDaily, prepareCo
 import type { EntryMode } from './session';
 import { initialState } from '../engineering/layout4/finance';
 import type { Setup } from '../engineering/layout4/finance';
+import { parseIdr } from '../engineering/m3_1-native/money';
 import { time } from '../layout4-daily/fixture';
+import { MvpGuide } from '../layout4-daily/MvpGuide';
+import { RupiahInput } from '../layout4-daily/rupiah-field';
 import { downloadKitIdentity, RecoveryKit } from './recovery-kit';
 import './style.css';
 
 declare const __GT2_CONNECTED_ACTUAL__: boolean;
 declare const __GT2_CONNECTED_PILOT__: boolean;
 declare const __GT2_BOUNDED_PILOT__: boolean;
+declare const __GT2_CONNECTED_MVP__: boolean;
 type Active = Awaited<ReturnType<typeof connectDaily>>;
 type Gate = { resolve: () => void; reject: (error: Error) => void };
 
@@ -71,6 +75,8 @@ export function connectedApp<Entry, PilotHistory>(
 
     const confirmSource = !__GT2_CONNECTED_ACTUAL__ || __GT2_BOUNDED_PILOT__;
     const readOnly = __GT2_BOUNDED_PILOT__ && config?.role === 'B';
+    const openingAmountsValid = !__GT2_CONNECTED_MVP__ ||
+      (parseIdr(opening.opsBalance).ok && parseIdr(opening.saveBalance).ok);
 
     function open(mode: EntryMode) {
       initiate(async () => {
@@ -161,12 +167,16 @@ export function connectedApp<Entry, PilotHistory>(
         ownershipFailure: error => error instanceof ConnectedOwnershipError || error instanceof ConnectedPilotStopped ? error.message : undefined }} />
     </>;
 
-    return <main>
-      <h1>{__GT2_BOUNDED_PILOT__ ? 'GT2 Pilot terbatas · dummy' : __GT2_CONNECTED_PILOT__ ? 'GT2 Private Beta · latihan lokal' : 'Connected Daily Alpha'}</h1>
-      <p>{__GT2_CONNECTED_ACTUAL__ ? 'Gunakan satu workbook fiktif privat dan akun uji yang disetujui.' : 'Gunakan fixture Drive dan Sheets lokal dengan angka fiktif.'}</p>
-      <p role="status">{status}</p>
+    return <main className={__GT2_CONNECTED_MVP__ ? 'connected-mvp-setup' : undefined}>
+      <h1>{__GT2_CONNECTED_MVP__ ? 'Siapkan jurnal latihan' : __GT2_BOUNDED_PILOT__ ? 'GT2 Pilot terbatas · dummy'
+        : __GT2_CONNECTED_PILOT__ ? 'GT2 Private Beta · latihan lokal' : 'Connected Daily Alpha'}</h1>
+      <p>{__GT2_CONNECTED_ACTUAL__ ? 'Gunakan satu workbook fiktif privat dan akun uji yang disetujui.'
+        : __GT2_CONNECTED_MVP__ ? 'Gunakan nominal fiktif. Workbook dan koneksi spreadsheet disimulasikan secara lokal.'
+        : 'Gunakan fixture Drive dan Sheets lokal dengan angka fiktif.'}</p>
+      <p role="status">{__GT2_CONNECTED_MVP__ && busy ? 'Sedang memverifikasi koneksi…' : status}</p>
+      {__GT2_CONNECTED_MVP__ && <MvpGuide mode="connected" stage="setup" readOnly={readOnly} />}
       {__GT2_CONNECTED_PILOT__ && <RecoveryKit profile={__GT2_BOUNDED_PILOT__ ? 'pilot-actual' : 'pilot-fixture'} />}
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy} aria-busy={__GT2_CONNECTED_MVP__ ? busy : undefined}>
         <p><label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
           Saya menggunakan data fiktif dalam lingkup uji</label></p>
         <p><label><input type="checkbox" checked={durable} onChange={e => setDurable(e.target.checked)} />
@@ -191,13 +201,23 @@ export function connectedApp<Entry, PilotHistory>(
                 onChange={e => setOpening({ ...opening, ops: e.target.value })} />
               <Input label="Nama rekening simpanan awal" value={opening.save} maxLength={60}
                 onChange={e => setOpening({ ...opening, save: e.target.value })} />
-              <Input label="Saldo awal operasional (Rp)" value={opening.opsBalance} maxLength={21}
-                onChange={e => setOpening({ ...opening, opsBalance: e.target.value })} />
-              <Input label="Saldo awal simpanan (Rp)" value={opening.saveBalance} maxLength={21}
-                onChange={e => setOpening({ ...opening, saveBalance: e.target.value })} />
+              {__GT2_CONNECTED_MVP__ ? <>
+                <RupiahInput label="Saldo awal operasional (Rp)" signed value={opening.opsBalance}
+                  onValueChange={opsBalance => setOpening(current => ({ ...current, opsBalance }))} />
+                <RupiahInput label="Saldo awal simpanan (Rp)" signed value={opening.saveBalance}
+                  onValueChange={saveBalance => setOpening(current => ({ ...current, saveBalance }))} />
+                {!openingAmountsValid && <p>Isi kedua saldo dalam rupiah bulat. Gunakan Rp0 jika saldo kosong.</p>}
+              </> : <>
+                <Input label="Saldo awal operasional (Rp)" value={opening.opsBalance} maxLength={21}
+                  onChange={e => setOpening({ ...opening, opsBalance: e.target.value })} />
+                <Input label="Saldo awal simpanan (Rp)" value={opening.saveBalance} maxLength={21}
+                  onChange={e => setOpening({ ...opening, saveBalance: e.target.value })} />
+              </>}
             </div>
           </details>}
-          <Button disabled={!consent || readOnly || createAttempted.current || !!target} onClick={() => open('create')}>Buat satu workbook dummy</Button>
+          <Button variant={__GT2_CONNECTED_MVP__ ? 'primary' : undefined}
+            disabled={!consent || readOnly || createAttempted.current || !!target || !openingAmountsValid}
+            onClick={() => open('create')}>Buat satu workbook dummy</Button>
           <p><label htmlFor="connected-target">Identitas workbook dummy</label>
             <textarea id="connected-target" value={target} onChange={e => {
               setTarget(e.target.value);

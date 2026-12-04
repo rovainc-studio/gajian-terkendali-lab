@@ -8,4 +8,7 @@ export const pilotBudgets = {
 
 export type PilotRole = keyof typeof pilotBudgets;
 
-export const pilotScope = 'GT2_ACTUAL_PILOT_ONE_RUN: one new fictional owner-only My Drive workbook, M1 drive.file, same owner on two physical devices, A writes and B reads only, 12 planned mutations, 60 minutes, Sheets 64 reads/13 writes, Drive 76 calls, Rp0, abort on uncertainty, no restore.';
+const pilotRules = 'one new fictional owner-only My Drive workbook, M1 drive.file, same owner on two physical devices, A writes and B reads only, 12 planned mutations, 60 minutes, Sheets 64 reads/13 writes, Drive 76 calls, Rp0, abort on uncertainty, no restore.';
+
+export const pilotScope = `GT2_ACTUAL_PILOT_ONE_RUN: ${pilotRules}` as const;
+export const productPilotScope = `GT2_ACTUAL_MVP_PILOT_ONE_RUN: ${pilotRules}` as const;

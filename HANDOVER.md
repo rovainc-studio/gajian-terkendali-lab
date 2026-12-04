@@ -244,3 +244,9 @@ Kandidat fixture menambahkan revisi saldo awal berjejak sebelum lock, transaksi 
 Mode `hosted-product-qc` menghasilkan artefak statis terpisah dengan jurnal hanya di memori tab. Formulir harian menyiapkan rekening aktif dan memvalidasi nominal transfer di tempat. Status pending terlihat saat pengguna berada di bagian lain. Checklist lokal dan rencana gate privat tersedia untuk SHA kandidat di Issue #41. Publikasi serta QC pemilik ditunda. [Runbook](docs/GT2_HOSTED_PRODUCT_QC.md)
 
 Preflight `npm --silent run prepare:gt2-hosted-rc -- <SHA>` membangun fixture dua kali dari checkout bersih dan mencatat manifest yang cocok. Perintah berjalan lokal. Kandidat juga memeriksa batas nominal pada formulir, melepas pilihan rekening yang menjadi tidak berlaku saat tanggal berubah, dan mengembalikan fokus setelah simpan terverifikasi. [Prosedur RC](docs/GT2_HOSTED_PRODUCT_QC.md#preflight-release-candidate)
+
+## GT2 · Kandidat MVP setelah QC iPhone
+
+QC pemilik pada preview PR #77 menerima fungsi dasar dan alur utang, lalu menemukan input rupiah, date picker, dan hierarki tampilan yang perlu diperbaiki. Kandidat revisi menata ulang alur harian menjadi Ringkasan, Catat, Riwayat, Rencana, Kelola, dan Laporan. Uji latihan tetap memakai data fiktif. [QC pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7402920841)
+
+Build Connected memakai UI yang sama di atas engine serta jalur REST yang sudah tersedia. Rehearsal dua perangkat memakai pagar pilot aktual dan respons Drive/Sheets dari fixture. Kandidat aktual revisi tetap meminta otorisasi pemilik baru yang terikat SHA. PR #73, produksi, Hosted Daily, dan deployment Product QC PR #77 tetap menjadi acuan terpisah. [Panduan dan langkah acceptance](docs/GT2_MVP_ACCEPTANCE.md)

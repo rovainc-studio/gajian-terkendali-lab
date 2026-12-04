@@ -5,7 +5,7 @@ import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbo
 import { denseOffsets } from '../../engineering/layout4/sheets-grid';
 import { decode, LIMIT } from '../../engineering/layout4/wire';
 import { OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
-import { clock, expense, opening } from './fixtures';
+import { clock, expense, opening, transfer } from './fixtures';
 
 type Mutation<T extends Intent = Intent> = T extends Intent ? Pick<T, 'kind' | 'payload'> : never;
 
@@ -153,4 +153,26 @@ it('quarantines excess historical principal from cash and rejects the new produc
   await expect(bounded.commit('debt-denied', { kind: 'debt-open', payload: { label: 'Utang contoh', obligation: '50',
     dueOn: '2026-12-30', priorOpenedOn: '2026-10-09' } })).rejects.toThrow(/khusus fixture/);
   expect(bounded.writes()).toBe(1);
+});
+
+it('reconciles a reviewed zero-receipt transfer against provider-shaped storage and keeps it isolated from the actual pilot', async () => {
+  const gt = await fixture();
+  await gt.commit('open-pocket', { kind: 'account', payload: {
+    kind: 'open', accountId: 'pocket', expectedVersion: 0, label: 'Tabungan latihan baru', type: 'savings',
+  } });
+  const draft = { ...transfer('250', '2026-12-01'), destination: 'pocket', received: '0', fee: '0', observedDebit: '260' };
+  gt.provider.failAck = true;
+  await expect(gt.commit('transfer-observed', { kind: 'post', payload: draft })).rejects.toThrow();
+  const before = gt.writes();
+  const verified = await gt.client.retry(undefined, false);
+  expect(gt.writes()).toBe(before);
+  expect(verified.record.intent).toMatchObject({ payload: { amount: '250', fee: '0', observedDebit: '260', received: '0' } });
+  expect(verified.projection).toMatchObject({ operational: '899740', savings: '80000', tracked: '979740', difference: '0' });
+  expect((await gt.archive()).projection).toEqual(verified.projection);
+
+  const bounded = await fixture('pilot-actual');
+  await expect(bounded.commit('transfer-denied', { kind: 'post', payload: { ...draft, destination: 'save' } }))
+    .rejects.toThrow(/penerimaan Rp0 khusus fixture/);
+  expect(bounded.writes()).toBe(1);
+  expect(bounded.client.device.read().state?.pending).toBeUndefined();
 });

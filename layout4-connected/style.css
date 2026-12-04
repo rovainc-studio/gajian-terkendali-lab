@@ -9,3 +9,49 @@
   width: 100%;
   font: inherit;
 }
+
+.connected-mvp-setup {
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+}
+
+.connected-mvp-setup fieldset,
+.connected-mvp-setup .fields > *,
+.connected-mvp-setup input,
+.connected-mvp-setup textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.connected-mvp-setup input[type='date'] {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  -webkit-min-logical-width: 0;
+}
+
+.connected-mvp-setup input[type='date']::-webkit-date-and-time-value {
+  text-align: start;
+}
+
+.connected-mvp-setup input,
+.connected-mvp-setup textarea {
+  font-size: 1rem;
+}
+
+.connected-mvp-setup .rupiah-signed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .5rem;
+}
+
+.connected-mvp-setup .rupiah-signed button {
+  margin-top: 1.6rem;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.connected-mvp-setup .rupiah-signed button[aria-pressed='true'] {
+  color: var(--action-ink);
+  background: var(--action);
+}
