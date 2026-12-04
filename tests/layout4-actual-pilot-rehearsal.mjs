@@ -24,9 +24,10 @@ const show = async (page, view) => {
   const nav = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
   const item = nav.getByRole('button', { name: view, exact: true });
   if (['Kelola', 'Laporan'].includes(view) && !await item.isVisible()) {
-    await nav.getByRole('button', { name: 'Pengaturan', exact: true }).click();
+    await click(page, 'Pengaturan');
     await page.getByRole('region', { name: 'Pengelolaan dan laporan' }).getByRole('button', { name: view, exact: true }).click();
-  } else await item.click();
+  } else if (view === 'Pengaturan' && !await item.isVisible()) await click(page, view);
+  else await item.click();
 };
 async function sessionTools(page) {
   await show(page, 'Pengaturan');
@@ -161,7 +162,7 @@ try {
   await fill(a, 'Alasan penyesuaian', 'Selisih kas latihan');
   await click(a, 'Catat penyesuaian');
   await version(a, 6);
-  await show(a, 'Kelola');
+  await show(a, 'Utang');
   if (product) await a.getByText('Daftarkan utang baru', { exact: true }).click();
   await fill(a, 'Nama utang', 'Cicilan dummy');
   if (product) {
@@ -173,7 +174,7 @@ try {
   await fill(a, 'Pokok terdaftar (Rp)', '400');
   await click(a, 'Daftarkan utang');
   await version(a, 7);
-  await show(a, 'Kelola');
+  await show(a, 'Utang');
   await a.getByText(/Cicilan dummy · Sisa pokok/).click();
   if (product) await a.getByText('Catat pencairan dana', { exact: true }).click();
   const disbursement = a.locator('form').filter({ has: a.getByRole('button', { name: 'Catat pencairan', exact: true }) });
@@ -187,11 +188,11 @@ try {
   if (product) await sessionTools(a);
   else await a.getByText('Latihan memulihkan simpan', { exact: true }).click();
   await click(a, 'Siapkan simulasi simpan tertunda');
-  await show(a, 'Kelola');
+  await show(a, 'Utang');
   if (product) {
     const debt = a.locator('summary').filter({ hasText: /Cicilan dummy · Sisa pokok/ });
     if (!await debt.evaluate(node => node.parentElement.open)) await debt.click();
-    await a.getByText('Catat cicilan aktual', { exact: true }).click();
+    await debt.locator('..').locator('summary').filter({ hasText: /^Bayar cicilan$/ }).click();
   }
   const payment = a.locator('form').filter({ has: a.getByRole('button', { name: 'Catat pembayaran', exact: true }) });
   await payment.getByLabel('Rekening kas').selectOption('ops');
@@ -206,7 +207,7 @@ try {
   await version(a, 9);
   assert.equal(writes(), afterAcknowledgment);
 
-  await show(a, 'Kelola');
+  await show(a, 'Utang');
   await a.getByText(/Cicilan dummy · Sisa pokok/).click();
   await fill(a, 'Pokok (Rp)', '80');
   await fill(a, 'Bunga (Rp)', '15');
@@ -253,7 +254,7 @@ try {
   await version(b, 12);
   if (product) {
     const navigation = b.getByRole('navigation', { name: 'Bagian jurnal harian' });
-    assert.deepEqual(await navigation.getByRole('button').allTextContents(), ['Ringkasan', 'Riwayat', 'Rencana', 'Pengaturan']);
+    assert.deepEqual(await navigation.getByRole('button').allTextContents(), ['Ringkasan', 'Riwayat', 'Rencana']);
   }
   assert.equal(await b.getByRole('button', { name: 'Simpan transaksi' }).count(), 0);
   assert.equal(await b.getByRole('button', { name: 'Simpan rencana anggaran' }).count(), 0);

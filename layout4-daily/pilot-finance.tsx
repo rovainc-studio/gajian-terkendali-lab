@@ -9,6 +9,7 @@ import { emptyPilot } from '../engineering/layout4/pilot-finance';
 import type { Payment, PaymentReference } from '../engineering/layout4/pilot-finance';
 import { Button, Input, Select } from '../src/m2/ui';
 import { RupiahField } from './rupiah-field';
+import { downloadReportCsv } from '../src/v050/report-download';
 
 type Write = (make: (stamp: Stamp) => Intent) => void;
 const amount = (value: string) => 'Rp' + BigInt(value).toLocaleString('id-ID');
@@ -90,14 +91,45 @@ function PaymentAmendment({ state, target, min, write, mvp }: {
   </details>;
 }
 
-export function PilotCash({ state, write, records, version, productFixture, mvp = false }: {
-  state: State; write: Write; records?: readonly RecordEntry[]; version: number; productFixture: boolean; mvp?: boolean;
+function DebtPayment({ state, debtId, min, write, formatted, mvp }: {
+  state: State; debtId: string; min: string; write: Write; formatted: boolean; mvp: boolean;
+}) {
+  const [breakdown, setBreakdown] = useState('pending');
+  return <form onSubmit={event => {
+    const data = form(event);
+    const debit = field(data, 'debit');
+    const allocation = breakdown === 'split' ? split(data)
+      : breakdown === 'principal' ? { principal: debit, interest: '0', admin: '0', penalty: '0' } : undefined;
+    write(stamp => ({ ...stamp, kind: 'debt-pay', payload: { debtId,
+      account: field(data, 'account'), date: field(data, 'date'), observedDebit: debit,
+      ...(allocation && { split: allocation }) } }));
+  }}>
+    <div className="fields">
+      <CashAccount state={state} />
+      <Input label="Tanggal bayar" name="date" type="date" defaultValue={state.today} min={min} max={state.today} required />
+      <Rupiah formatted={formatted} label="Debit cicilan aktual (Rp)" name="debit" />
+    </div>
+    {mvp && <>
+      <Select label="Rincian pembayaran" value={breakdown} onChange={event => setBreakdown(event.target.value)}>
+        <option value="pending">Konfirmasi pokok dan biaya nanti</option>
+        <option value="principal">Saya konfirmasi seluruh debit adalah pokok</option>
+        <option value="split">Saya tahu rincian pokok dan biaya</option>
+      </Select>
+      {breakdown === 'split' && <SplitFields formatted={formatted} />}
+      {breakdown === 'pending' && <p>Debit dicatat sekali. Sisa pokok berubah setelah pembagian dikonfirmasi.</p>}
+    </>}
+    <Button type="submit">Catat pembayaran</Button>
+  </form>;
+}
+
+export function PilotCash({ state, write, records, version, productFixture, mvp = false, section }: {
+  state: State; write: Write; records?: readonly RecordEntry[]; version: number; productFixture: boolean; mvp?: boolean; section?: 'adjustment' | 'debt';
 }) {
   const pilot = state.pilot ?? emptyPilot;
   const ledger = useMemo(() => records && reportEvents(records), [records]);
   const priorDay = addCalendarDays(state.baseline.date, -1);
   return <>
-    <details>
+    {section !== 'debt' && <details>
       <summary>Penyesuaian saldo</summary>
       <p>Catat transaksi yang belum tercatat bila diketahui. Penyesuaian saldo memerlukan alasan dan tampil terpisah pada laporan.</p>
       <form key={version} onSubmit={event => {
@@ -114,8 +146,8 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
         </div>
         <Button type="submit">Catat penyesuaian</Button>
       </form>
-    </details>
-    <section aria-labelledby="pilot-installments">
+    </details>}
+    {section !== 'adjustment' && <section aria-labelledby="pilot-installments">
       <h2 id="pilot-installments">Cicilan dasar</h2>
       <p>Pendaftaran utang tidak menambah saldo kas. Catat pencairan sekali jika dana benar-benar diterima.</p>
       <LoanAction title="Daftarkan utang baru" collapsed={mvp}><form key={version} onSubmit={event => {
@@ -137,9 +169,10 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
         </details>}
         <Button type="submit">Daftarkan utang</Button>
       </form></LoanAction>
-      {pilot.debts.length === 0 && productFixture && <p>Belum ada utang yang dicatat.</p>}
+      {pilot.debts.length === 0 && (productFixture || mvp) && <p>Belum ada utang yang dicatat.</p>}
       {pilot.debts.map(debt => {
         const remaining = BigInt(debt.obligation) - BigInt(debt.priorPrincipal ?? '0') - BigInt(debt.principalPaid);
+        const paid = BigInt(debt.principalPaid) + BigInt(debt.priorPrincipal ?? '0');
         const min = debt.openedOn < state.baseline.date ? state.baseline.date : debt.openedOn;
         const payments = ledger && [...ledger.payments.values()].filter(row => row.fact.debtId === debt.id);
         const priorRows = records?.filter(row => row.priorPayment?.debtId === debt.id);
@@ -148,6 +181,11 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
         return <details key={debt.id}>
         <summary>{debt.label} · Sisa pokok terkonfirmasi {amount(String(remaining > 0n ? remaining : 0n))}</summary>
         <p>Jatuh tempo {debt.dueOn}{pilot.unallocated.some(row => row.debtId === debt.id) && ' · Sisa pokok masih parsial.'}</p>
+        {mvp && <>
+          <p>Pokok terbayar {amount(String(paid))} dari {amount(debt.obligation)}</p>
+          <progress aria-label={'Pokok terbayar ' + debt.label} max="100"
+            value={Number(paid * 10000n / BigInt(debt.obligation)) / 100} />
+        </>}
         {debt.priorPrincipal !== undefined && <>
           <p>Pokok terbayar prabaseline {amount(debt.priorPrincipal)}{remaining < 0n
             ? ' · Pokok pada bukti historis melebihi pokok terdaftar. Tinjau rujukan.' : ''}</p>
@@ -184,18 +222,9 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
             </div>
             <Button type="submit">Catat pencairan</Button>
           </form></LoanAction>}
-        <LoanAction title="Catat cicilan aktual" collapsed={mvp}><form key={version} onSubmit={event => {
-          const data = form(event);
-          write(stamp => ({ ...stamp, kind: 'debt-pay', payload: { debtId: debt.id,
-            account: field(data, 'account'), date: field(data, 'date'), observedDebit: field(data, 'debit') } }));
-        }}>
-          <div className="fields">
-            <CashAccount state={state} />
-            <Input label="Tanggal bayar" name="date" type="date" defaultValue={state.today} min={min} max={state.today} required />
-            <Rupiah formatted={productFixture || mvp} label="Debit cicilan aktual (Rp)" name="debit" />
-          </div>
-          <Button type="submit">Catat pembayaran</Button>
-        </form></LoanAction>
+        <LoanAction title={mvp ? 'Bayar cicilan' : 'Catat cicilan aktual'} collapsed={mvp}>
+          <DebtPayment key={version} state={state} debtId={debt.id} min={min} write={write} formatted={productFixture || mvp} mvp={mvp} />
+        </LoanAction>
         {pilot.unallocated.filter(row => row.debtId === debt.id).map(payment => <form key={payment.id} onSubmit={event => {
           const data = form(event);
           write(stamp => ({ ...stamp, kind: 'debt-allocate', payload: {
@@ -203,7 +232,7 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
         }}>
           <p>Cicilan {payment.date} sebesar {amount(payment.observedDebit)} menunggu pembagian. Konfirmasi tidak mengurangi kas lagi.</p>
           <SplitFields formatted={productFixture || mvp} />
-          <Input label="Rujukan pembagian" name="reason" maxLength={120} required />
+          <Input label="Rujukan pembagian" name="reason" placeholder="Misalnya struk bank atau tagihan" maxLength={120} required />
           <Button type="submit">Konfirmasi pokok dan biaya</Button>
         </form>)}
         {payments && <details>
@@ -228,7 +257,7 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
         </details>}
         {productFixture && !ledger && <p>Verifikasi seluruh histori melalui bagian Laporan untuk meninjau pembayaran.</p>}
       </details>; })}
-    </section>
+    </section>}
   </>;
 }
 
@@ -265,6 +294,14 @@ function reportEvents(records: readonly RecordEntry[]) {
   return { events: [...events.values()], metadata, payments };
 }
 
+const reportMetrics = [
+  ['income', 'Pemasukan'], ['financing', 'Pencairan utang bruto'], ['expense', 'Pengeluaran dan biaya'],
+  ['principal', 'Pokok terbayar'], ['unknown', 'Pengeluaran belum terklasifikasi'],
+  ['savings', 'Perpindahan neto ke simpanan'], ['adjustment', 'Penyesuaian saldo'],
+  ['needs', 'Kebutuhan'], ['wants', 'Keinginan'], ['installments', 'Cicilan terklasifikasi'],
+  ['unmapped', 'Biaya tanpa pemetaan anggaran'],
+] as const;
+
 export function PilotReports({ state, records, write, load, readOnly, productFixture, section }: {
   state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean;
   productFixture: boolean; section?: 'budget' | 'report';
@@ -287,6 +324,15 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
     ...source, accountTypes,
   });
   const report = forRange(exclusive);
+  const reportLastDay = exclusive && addCalendarDays(exclusive.end, -1);
+  const observedEnd = reportLastDay?.ok && reportLastDay.value < state.today ? reportLastDay.value : state.today;
+  const expenseGroups = report && [
+    { label: 'Kebutuhan', value: BigInt(report.needs) },
+    { label: 'Keinginan', value: BigInt(report.wants) },
+    { label: 'Biaya terkait cicilan', value: BigInt(report.installments) - BigInt(report.principal) },
+    { label: 'Biaya tanpa pemetaan anggaran', value: BigInt(report.unmapped) },
+  ];
+  const expenseTotal = expenseGroups?.reduce((total, row) => total + row.value, 0n) ?? 0n;
   const currentActual = forRange(current);
   const periods = productFixture && report && exclusive ? comparablePeriods(exclusive, state.baseline.date, state.today) : undefined;
   const previousActual = forRange(periods?.previous);
@@ -314,13 +360,20 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
     </div>}
     {records && (!report ? <p>Data periode belum tersedia atau mulai sebelum saldo awal.</p> : <>
       <p>Mulai {exclusive?.start}{exclusive && exclusive.end > state.today ? ' · Data sampai ' + state.today : ''}</p>
-      <dl>{([
-        ['Pemasukan', report.income], ['Pencairan utang bruto', report.financing], ['Pengeluaran dan biaya', report.expense],
-        ['Pokok terbayar', report.principal], ['Pengeluaran belum terklasifikasi', report.unknown],
-        ['Perpindahan neto ke simpanan', report.savings], ['Penyesuaian saldo', report.adjustment],
-        ['Kebutuhan', report.needs], ['Keinginan', report.wants], ['Cicilan terklasifikasi', report.installments],
-        ['Biaya tanpa pemetaan anggaran', report.unmapped],
-      ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{amount(value)}</dd></div>)}</dl>
+      {section === 'report' && exclusive && reportLastDay?.ok && <Button onClick={() => downloadReportCsv(
+        'gt2-laporan-' + exclusive.start + '_' + observedEnd + '.csv',
+        ['awal_periode', 'akhir_periode', 'akhir_tercakup', 'klasifikasi', ...reportMetrics.map(([key]) => key + '_idr')],
+        [exclusive.start, reportLastDay.value, observedEnd, report.unknown === '0' ? 'confirmed' : 'partial',
+          ...reportMetrics.map(([key]) => report[key])],
+      )}>Unduh CSV laporan</Button>}
+      {section === 'report' && expenseGroups && expenseTotal > 0n && <div className="product-report-breakdown">
+        <h3>Pembagian pengeluaran terklasifikasi</h3>
+        <ul>{expenseGroups.filter(row => row.value > 0n).map(row => <li key={row.label}>
+          <div><span>{row.label}</span><strong>{amount(String(row.value))}</strong></div>
+          <progress aria-label={row.label} max="100" value={Number(row.value * 10000n / expenseTotal) / 100} />
+        </li>)}</ul>
+      </div>}
+      <dl>{reportMetrics.map(([key, label]) => <div key={label}><dt>{label}</dt><dd>{amount(report[key])}</dd></div>)}</dl>
       {report.unknown !== '0' && <p>Klasifikasi biaya dan pokok masih parsial.</p>}
     </>)}
     {productFixture && report && (periods && previousActual ? <details>

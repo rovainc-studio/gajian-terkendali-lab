@@ -5,6 +5,7 @@ import { money } from '../native-preview/presentation';
 import { compareReports, daysBetween, reportRange } from './report';
 import type { ReportCategory, ReportPeriod, ReportRange, ReportTotals } from './report';
 import type { Workspace } from './notebook';
+import { downloadReportCsv } from './report-download';
 import { cycleText, dateText, Panel, PanelHead, Progress, ScreenHead } from './views';
 
 export type ReportDrill = { label: string; range: ReportRange; categoryKey?: string };
@@ -24,12 +25,7 @@ function downloadReport(range: ReportRange, observed: ReportRange, totals: Repor
   ];
   const values = [range.start, range.end, observed.start, observed.end, status, classificationPartial ? 'partial' : 'confirmed',
     ...metrics.map(([key]) => totals[key]), totals.opening, totals.closing, totals.net];
-  const url = URL.createObjectURL(new Blob([columns.join(','), '\r\n', values.join(','), '\r\n'], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'gt2-contoh-' + range.start + '_' + range.end + '.csv';
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadReportCsv('gt2-contoh-' + range.start + '_' + range.end + '.csv', columns, values);
 }
 
 function ExpenseBreakdown({ rows, total, onOpen }: {
