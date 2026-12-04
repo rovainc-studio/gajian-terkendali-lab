@@ -15,6 +15,7 @@ import { binding, time } from './fixture';
 import { statusAt } from '../engineering/m3_1-native/account-registry';
 import { addCalendarDays } from '../engineering/m3_1-native/business-date';
 import { projectOpenings } from '../engineering/m3_1-native/baseline';
+import { calculateDebit, parseIdr } from '../engineering/m3_1-native/money';
 import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
 import { Button, Input, Select } from '../src/m2/ui';
 import { CurrencyInput } from '../src/native-preview/CurrencyInput';
@@ -116,12 +117,25 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
   const [observedDebit, setObservedDebit] = useState(edit?.entry.draft.observedDebit ?? '');
   const [reviewed, setReviewed] = useState(false);
   const zeroReceipt = productFixture && kind === 'transfer' && received === '0';
-  const receiptExceedsSent = hostedQc && kind === 'transfer' && /^\d+$/.test(received) && /^\d+$/.test(amount) &&
-    BigInt(received) > BigInt(amount);
-  const canSave = !receiptExceedsSent && (!zeroReceipt || reviewed && /^[1-9][0-9]*$/.test(observedDebit));
   const [fee, setFee] = useState(edit?.entry.draft.fee ?? '0');
   const [note, setNote] = useState(edit?.entry.draft.note ?? '');
   const [reason, setReason] = useState('');
+  const nominal = parseIdr(amount, 'positive');
+  const receipt = parseIdr(received, 'nonnegative');
+  const debit = parseIdr(observedDebit, 'positive');
+  const charges = parseIdr(fee || '0', 'nonnegative');
+  const amountError = hostedQc && amount && !nominal.ok ? 'Masukkan nominal rupiah bulat yang lebih besar dari Rp0.' : undefined;
+  const receiptError = hostedQc && kind === 'transfer' && received
+    ? !receipt.ok ? 'Masukkan nominal diterima dalam rupiah bulat.' :
+      nominal.ok && BigInt(receipt.value) > BigInt(nominal.value) ? 'Nominal diterima tidak boleh melebihi nominal kirim.' : undefined
+    : undefined;
+  const feeError = hostedQc && kind !== 'income' && !zeroReceipt
+    ? !charges.ok ? 'Masukkan biaya dalam rupiah bulat.' :
+      nominal.ok && !calculateDebit(nominal.value, charges.value).ok ? 'Jumlah nominal dan biaya melampaui batas rupiah.' : undefined
+    : undefined;
+  const debitError = hostedQc && zeroReceipt && observedDebit && !debit.ok ? 'Masukkan debit positif dalam rupiah bulat.' : undefined;
+  const canSave = !amountError && !receiptError && !feeError &&
+    (!zeroReceipt || reviewed && (hostedQc ? debit.ok : /^[1-9][0-9]*$/.test(observedDebit)));
   const categories = state.categories.filter(row => row.kind === kind && (!row.archived || row.id === edit?.entry.draft.categoryId));
   const categoryId = hostedQc && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
   function save(event: FormEvent) {
@@ -132,8 +146,19 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
       : { ...common, fee: zeroReceipt ? '0' : fee || '0', destination, ...(pilot && received ? { received } : {}),
         ...(zeroReceipt ? { observedDebit } : {}) }, reason.trim());
   }
-  const eligible = state.accounts.filter(row => historical ? row.openedOn <= state.baseline.date
-    : ['active', 'hidden'].includes(statusAt(row, date)));
+  function eligibleOn(day: string) {
+    return state.accounts.filter(row => historical ? row.openedOn <= state.baseline.date
+      : ['active', 'hidden'].includes(statusAt(row, day)));
+  }
+  function changeDate(day: string) {
+    setDate(day);
+    setReviewed(false);
+    if (!hostedQc) return;
+    const eligible = eligibleOn(day);
+    if (!eligible.some(row => row.id === account)) setAccount('');
+    if (!eligible.some(row => row.id === destination)) setDestination('');
+  }
+  const eligible = eligibleOn(date);
   const options = (except?: string) => eligible.filter(row => row.id !== except)
     .map(row => <option key={row.id} value={row.id}>{row.label}</option>);
   return <form onSubmit={save}>
@@ -144,7 +169,7 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
         setReviewed(false);
         setCategory(defaultCategory(next));
       }}>{Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>
-      <Input label="Tanggal transaksi" required type="date" min={historical ? undefined : state.baseline.date} max={lastDate} value={date} onChange={event => { setDate(event.target.value); setReviewed(false); }} />
+      <Input label="Tanggal transaksi" required type="date" min={historical ? undefined : state.baseline.date} max={lastDate} value={date} onChange={event => changeDate(event.target.value)} />
       <Select label="Rekening asal" required value={account} onChange={event => {
         setAccount(event.target.value);
         setReviewed(false);
@@ -155,11 +180,12 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
       {kind === 'transfer' && <Select label="Rekening tujuan" required value={destination} onChange={event => { setDestination(event.target.value); setReviewed(false); }}>
         <option value="">Pilih rekening</option>{options(account)}
       </Select>}
-      <CurrencyInput label="Nominal (Rp)" name="amount" required value={amount} onValueChange={value => { setAmount(value); setReviewed(false); }} />
+      <CurrencyInput label="Nominal (Rp)" name="amount" required value={amount} error={amountError}
+        onValueChange={value => { setAmount(value); setReviewed(false); }} />
       {pilot && kind === 'transfer' && <CurrencyInput label="Nominal diterima (Rp)" value={received}
-        error={receiptExceedsSent ? 'Nominal diterima tidak boleh melebihi nominal kirim.' : undefined}
+        error={receiptError}
         onValueChange={value => { setReceived(value); setReviewed(false); }} />}
-      {kind !== 'income' && !zeroReceipt && <CurrencyInput label="Biaya (Rp)" value={fee} onValueChange={setFee} />}
+      {kind !== 'income' && !zeroReceipt && <CurrencyInput label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />}
       <Select label="Kategori transaksi" value={categoryId} disabled={kind === 'transfer'} onChange={event => setCategory(event.target.value)}>
         {categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </Select>
@@ -174,12 +200,14 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
     {zeroReceipt && <div className="fields">
       <p>Periksa mutasi rekening asal. Bila ada debit, catat nominal yang benar-benar terpotong sebagai arus belum terklasifikasi.
         Bila tidak ada debit, jangan simpan transaksi.</p>
-      <CurrencyInput label="Debit aktual teramati (Rp)" required value={observedDebit}
+      <CurrencyInput label="Debit aktual teramati (Rp)" required value={observedDebit} error={debitError}
         onValueChange={value => { setObservedDebit(value); setReviewed(false); }} />
       <label className="storage"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} />
         Saya sudah memeriksa debit aktual dan penerimaan Rp0</label>
+      {hostedQc && fee !== '' && fee !== '0' && <p>Debit teramati dicatat sekali. Biaya yang dimasukkan sebelumnya tidak ikut dicatat.</p>}
     </div>}
-    {pilot && !zeroReceipt && !receiptExceedsSent && kind === 'transfer' && /^\d+$/.test(amount) && /^\d*$/.test(received) && /^\d*$/.test(fee) &&
+    {pilot && !zeroReceipt && !amountError && !receiptError && !feeError && kind === 'transfer' &&
+      /^\d+$/.test(amount) && /^\d*$/.test(received) && /^\d*$/.test(fee) &&
       <p>Debit {money(String(BigInt(amount) + BigInt(fee || '0')))} · Kredit {money(received || amount)} · Biaya {
         money(String(BigInt(amount) - BigInt(received || amount) + BigInt(fee || '0')))}</p>}
     <Button type="submit" variant="primary" disabled={!canSave}>{historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : 'Simpan transaksi'}</Button>
@@ -719,6 +747,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
               setEntries(rows => [{ id, draft }, ...rows.filter(row => row.id !== edit?.entry.id)]);
               setEntryForm(value => value + 1);
               setEdit(undefined);
+              if (hostedQc) requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#transaction + form input[name="amount"]')?.focus());
             })} />
         </section>}
         <section aria-labelledby="history">
