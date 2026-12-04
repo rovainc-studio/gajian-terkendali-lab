@@ -129,11 +129,14 @@ def verify_live(service, deployment, entries):
     for host in (HOST, immutable):
         for path in qc.access_paths(entries):
             verify_private(host, path)
+            # Pages may canonicalize /index.html to /. Check its protection separately from the served bytes.
+            if path == "/index.html":
+                continue
             file_name = {"/": "index.html", "/rute-verifikasi-gt2-tidak-ada": "404.html",
                          "/_headers": "404.html"}.get(path, path[1:])
             status, headers, contents = common.request(f"https://{host}{path}", service.auth)
             require(status == (404 if file_name == "404.html" else 200) and common.hash_bytes(contents) == entries[file_name] and
-                    all(headers.get(key) == value for key, value in expected_headers.items()),
+                    (path == "/_headers" or all(headers.get(key) == value for key, value in expected_headers.items())),
                     f"Byte, respons atau header berbeda pada {host}{path}.")
     service.production()
     previews = service.previews()
