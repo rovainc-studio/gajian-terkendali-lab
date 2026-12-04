@@ -18,6 +18,7 @@ from release import GateError, require
 BRANCH = "layout4-daily-private"
 ALIAS = f"{BRANCH}.{common.HOST}"
 WORKFLOW = "gt2-layout4-daily.yml"
+PRODUCT_QC_ALIAS = f"product-qc-private.{common.HOST}"
 JOB = "Publish Daily Preview"
 LICENSE = "licenses/THIRD-PARTY.txt"
 LEGACY_LICENSE = "licenses/NOBLE-HASHES.txt"
@@ -167,19 +168,22 @@ def access_window_from_owner(token, evidence_id, client_id):
 
 
 
-def once(token, commit, run):
-    query = urlencode({"event": "workflow_dispatch", "head_sha": commit, "per_page": 100})
-    response = common.github(token, f"/actions/workflows/{WORKFLOW}/runs?{query}")
+def once(token, commit, run, *, workflow=WORKFLOW, job=JOB, all_commits=False):
+    filters = {"event": "workflow_dispatch", "per_page": 100}
+    if not all_commits:
+        filters["head_sha"] = commit
+    response = common.github(token, f"/actions/workflows/{workflow}/runs?{urlencode(filters)}")
     runs = response["workflow_runs"]
     require(response["total_count"] == len(runs) < 100 and any(str(item["id"]) == run for item in runs),
             "Riwayat percobaan Hosted Daily belum dapat dipastikan.")
     for item in runs:
         if str(item["id"]) == run:
             continue
-        response = common.github(token, f"/actions/runs/{item['id']}/jobs?per_page=100")
+        attempt = "/attempts/1" if all_commits else ""
+        response = common.github(token, f"/actions/runs/{item['id']}{attempt}/jobs?per_page=100")
         jobs = response["jobs"]
         require(response["total_count"] == len(jobs) < 100 and
-                not any(job["name"] == JOB and job.get("conclusion") != "skipped" for job in jobs),
+                not any(item_job["name"] == job and item_job.get("conclusion") != "skipped" for item_job in jobs),
                 "Commit review ini sudah memiliki percobaan publish. Periksa hasil sebelum release lain.")
 
 
@@ -208,7 +212,7 @@ def prepare(candidate, withdrawal):
 
 
 def get(host, path, headers=None):
-    require(host in (ALIAS, common.ALIAS, common.HOST) or common.preview_host(host), "Host di luar target GT2.")
+    require(host in (ALIAS, common.ALIAS, common.HOST, PRODUCT_QC_ALIAS) or common.preview_host(host), "Host di luar target GT2.")
     require(path in ("/", "/index.html", "/_headers", "/rute-verifikasi-gt2-tidak-ada", f"/{LICENSE}", f"/{LEGACY_LICENSE}") or
             common.matches("/" + common.ASSET, path), "Rute verifikasi di luar daftar izin.")
     return common.request(f"https://{host}{path}", headers)
@@ -279,6 +283,9 @@ def deployment_host(item):
 
 
 class Target:
+    branch = BRANCH
+    alias = ALIAS
+
     def __init__(self, account, token, auth):
         self.account = account
         self.token = token
@@ -289,7 +296,7 @@ class Target:
 
     def production(self):
         project = self.pages()
-        require(common.stable_deployment(project) == STABLE and project["production_branch"] != BRANCH,
+        require(common.stable_deployment(project) == STABLE and project["production_branch"] != self.branch,
                 "Acuan produksi berubah atau cabang daily memakai produksi.")
         deployment = self.pages(f"/deployments/{STABLE}")
         require(deployment.get("id") == STABLE and deployment.get("environment") == "production" and
@@ -378,13 +385,13 @@ class Target:
             self.reference(previews)
             candidates = [item for item in previews if item["id"] not in baseline and item.get("environment") == "preview" and
                           all(deployment_info(item).get(key) == value for key, value in
-                              (("branch", BRANCH), ("commit_hash", commit), ("commit_message", message)))]
+                              (("branch", self.branch), ("commit_hash", commit), ("commit_message", message)))]
             require(len(candidates) <= 1, "Percobaan Hosted Daily tidak dapat diidentifikasi secara unik.")
             if candidates:
                 item = candidates[0]
                 deployment_host(item)
                 stage = item.get("latest_stage") or {}
-                if stage.get("name") == "deploy" and stage.get("status") == "success" and owns(item, ALIAS):
+                if stage.get("name") == "deploy" and stage.get("status") == "success" and owns(item, self.alias):
                     return item
                 if stage.get("status") in ("failure", "canceled") or (
                         attempt == 6 and stage.get("name") == "deploy" and stage.get("status") == "success"):
@@ -396,7 +403,7 @@ class Target:
     def upload(self, directory, baseline, commit, message):
         wrangler.verify_cli(wrangler.CLI)
         arguments = [str(common.ROOT / "node_modules/.bin/wrangler"), "pages", "deploy", str(directory),
-                     "--project-name", common.PROJECT, "--branch", BRANCH, "--commit-hash", commit,
+                     "--project-name", common.PROJECT, "--branch", self.branch, "--commit-hash", commit,
                      "--commit-message", message, "--force"]
         try:
             with TemporaryDirectory() as isolated:
@@ -444,44 +451,45 @@ def preflight(candidate, withdrawal):
           "Kapasitas Direct Upload akun tidak diketahui.")
 
 
-def remove_candidate(service, candidate_id, commit, message):
+def remove_candidate(service, candidate_id, commit, message, *, branch=BRANCH, alias=ALIAS):
     require(common.matches(common.ID, candidate_id), "ID kandidat penarikan tidak sah.")
     path = f"/deployments/{candidate_id}"
     failed = service.pages(path, allow_missing=True)
     if failed is None:
         return
     metadata = deployment_info(failed)
-    require(failed.get("id") == candidate_id and failed.get("environment") == "preview" and not owns(failed, ALIAS) and
-            metadata.get("branch") == BRANCH and metadata.get("commit_hash") == commit and metadata.get("commit_message") == message,
+    require(failed.get("id") == candidate_id and failed.get("environment") == "preview" and not owns(failed, alias) and
+            metadata.get("branch") == branch and metadata.get("commit_hash") == commit and metadata.get("commit_message") == message,
             "Deployment kandidat masih memegang alias atau tidak cocok dengan percobaan.")
     service.pages(path + "?force=false", "DELETE")
     require(service.pages(path, allow_missing=True) is None, "Preview gagal masih ada.")
 
 
-def withdraw_failed(service, candidate_live, withdrawal, fallback, commit, run, asset):
+def withdraw_failed(service, candidate_live, withdrawal, fallback, commit, run, asset, *,
+                    branch=BRANCH, alias=ALIAS, release_name="GT2 Hosted Daily"):
     candidate_id = candidate_live["id"]
-    message = f"GT2 Hosted Daily {run}"
+    message = f"{release_name} {run}"
     current = service.previews()
     service.reference(current)
     service.production()
-    holders = [item["id"] for item in current if owns(item, ALIAS)]
+    holders = [item["id"] for item in current if owns(item, alias)]
     require(len(holders) <= 1, "Alias Daily tidak unik sebelum penarikan.")
     withdrawal_error = None
     withdrawn = None
     if holders == [candidate_id]:
         try:
-            withdrawn = service.upload(withdrawal, {item["id"] for item in current}, commit, f"GT2 Hosted Daily withdrawal {run}")
+            withdrawn = service.upload(withdrawal, {item["id"] for item in current}, commit, f"{release_name} withdrawal {run}")
         except MUTATION_ERRORS as error:
             withdrawal_error = error
     # Remove the exact failed immutable deployment independently of HTTP Access on the withdrawal.
-    remove_candidate(service, candidate_id, commit, message)
+    remove_candidate(service, candidate_id, commit, message, branch=branch, alias=alias)
     if withdrawal_error:
         raise CandidateRemoved("Kandidat gagal telah dihapus. Status upload penarikan belum dapat dipastikan.") from None
     if withdrawn is not None:
         try:
-            require(owns(withdrawn, ALIAS) and (withdrawn.get("latest_stage") or {}).get("status") == "success",
+            require(owns(withdrawn, alias) and (withdrawn.get("latest_stage") or {}).get("status") == "success",
                     "Penarikan Daily tidak memegang alias dengan status sukses.")
-            verify_files(ALIAS, service.auth, fallback)
+            verify_files(alias, service.auth, fallback)
             verify_files(deployment_host(withdrawn), service.auth, fallback)
         except MUTATION_ERRORS:
             raise CandidateRemoved("Kandidat gagal telah dihapus. Proteksi halaman penarikan perlu diperiksa.") from None
