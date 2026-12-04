@@ -1,0 +1,139 @@
+name: GT2 Hosted Product QC
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify artifacts, inspect existing private infrastructure, or publish
+        type: choice
+        options: [verify, preflight, publish]
+        default: verify
+      reviewed_sha:
+        description: Exact current main SHA containing this workflow
+        required: true
+        type: string
+      workflow_pr:
+        description: Merged PR containing the independently reviewed QC workflow
+        type: string
+      workflow_review:
+        description: Independent review comment ID on the workflow PR
+        type: string
+      authorization:
+        description: Owner authorization comment ID on Issue 41
+        type: string
+      access_window:
+        description: Existing Access credential window comment ID on Issue 41, if provider metadata is unavailable
+        type: string
+
+permissions:
+  contents: read
+
+# Serialize all GT2 uploads to the same Pages project.
+concurrency:
+  group: gt2-layout4-private
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 830b410677a1ee2d3c48ea70adc4eb7f0f999a42
+          path: reviewed-candidate
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Rebuild the pinned PR #77 candidate twice
+        working-directory: reviewed-candidate
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --silent run prepare:gt2-hosted-rc -- 830b410677a1ee2d3c48ea70adc4eb7f0f999a42
+          npm run build:gt2-hosted-qc -- --outDir "$RUNNER_TEMP/gt2-product-qc/candidate"
+      - name: Verify gates and package reviewed bytes
+        run: |
+          python3 -B ops/layout4-delivery/test_daily_release.py
+          python3 -B ops/layout4-delivery/test_product_qc_release.py
+          python3 -B ops/layout4-delivery/product_qc_release.py prepare "$RUNNER_TEMP/gt2-product-qc/candidate" "$RUNNER_TEMP/gt2-product-qc/withdrawal"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gt2-product-qc-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2-product-qc
+          retention-days: 1
+          if-no-files-found: error
+
+  preflight:
+    name: Read-only Product QC preflight
+    if: inputs.mode == 'preflight'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gt2-product-qc-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2-product-qc
+      - name: Check Product QC isolation, Access, credentials and cost
+        env:
+          GT2_QC_ACCESS_WINDOW: ${{ inputs.access_window }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: python3 -B ops/layout4-delivery/product_qc_release.py preflight "$RUNNER_TEMP/gt2-product-qc/candidate" "$RUNNER_TEMP/gt2-product-qc/withdrawal"
+
+  publish:
+    name: Publish Product QC Preview
+    if: inputs.mode == 'publish'
+    needs: verify
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --prefix ops/layout4-delivery --ignore-scripts --no-audit --no-fund
+      - run: python3 -B ops/layout4-delivery/daily_wrangler.py
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gt2-product-qc-${{ github.sha }}
+          path: ${{ runner.temp }}/gt2-product-qc
+      - name: Enforce release gate and verify private deployment
+        env:
+          GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          GT2_QC_ACCESS_WINDOW: ${{ inputs.access_window }}
+          GT2_QC_WORKFLOW_PR: ${{ inputs.workflow_pr }}
+          GT2_QC_WORKFLOW_REVIEW: ${{ inputs.workflow_review }}
+          GT2_QC_AUTHORIZATION: ${{ inputs.authorization }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: python3 -B ops/layout4-delivery/product_qc_release.py publish "$RUNNER_TEMP/gt2-product-qc/candidate" "$RUNNER_TEMP/gt2-product-qc/withdrawal"
