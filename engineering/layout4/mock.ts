@@ -8,6 +8,9 @@ import { Cells, LIMIT, bytes, check, decode, describeSegment, digest, encode, en
 import type { Binding, Proof } from './wire';
 
 export type Fault = 'before' | 'after';
+export class SimulatedAcknowledgmentLoss extends Error {
+  constructor() { super('Simulasi respons hilang sesudah provider mengakui batch.'); }
+}
 const MINUTE = 60_000;
 
 export class MockQuotaError extends Error {

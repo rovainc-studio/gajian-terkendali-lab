@@ -238,3 +238,7 @@ Kandidat fixture dari basis PR #73 menambah arsip rekening berbukti saldo nol, t
 ## GT2 · Penutupan gap Product Completion fixture
 
 Kandidat fixture menambahkan revisi saldo awal berjejak sebelum lock, transaksi prabaseline yang tidak diposting ulang, reklasifikasi historis per transaksi, serta koreksi dan pembatalan pembayaran cicilan tertaut. Pokok historis bersumber dari bukti pembagian terkonfirmasi dan dipisahkan dari kas serta biaya berjalan. Alur seluler memakai navigasi bagian, formulir siap papan ketik, dan petunjuk status. Checklist QC lokal dan batas aturan tersisa berada dalam satu runbook. SHA kandidat QC dicatat bersama bukti review pada Issue #41. Acceptance aktual PR #73 mempertahankan SHA dan batas semula. [Runbook Product Completion](docs/GT2_PRODUCT_COMPLETION.md)
+
+## GT2 · QC hosted fixture terisolasi
+
+Mode `hosted-product-qc` menghasilkan artefak statis terpisah dengan jurnal hanya di memori tab. Formulir harian menyiapkan rekening aktif dan memvalidasi nominal transfer di tempat. Status pending terlihat saat pengguna berada di bagian lain. Checklist lokal dan rencana gate privat tersedia untuk SHA kandidat di Issue #41. Publikasi serta QC pemilik ditunda. [Runbook](docs/GT2_HOSTED_PRODUCT_QC.md)
