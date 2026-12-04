@@ -129,6 +129,7 @@ try {
     return row;
   }
   const original = await transaction(150);
+  if (product) assert.equal(await original.getByText('Ubah kategori transaksi lama', { exact: true }).count(), 0);
   await original.getByRole('button', { name: /Tinjau untuk koreksi|Koreksi transaksi/ }).click();
   if (product) {
     await a.getByRole('heading', { name: 'Koreksi transaksi', exact: true }).waitFor();
@@ -158,6 +159,8 @@ try {
   if (product) {
     assert.equal(await a.getByText('Utang dari sebelum saldo awal', { exact: true }).count(), 0);
     assert.equal(await a.getByText('Revisi saldo awal', { exact: true }).count(), 0);
+    assert.equal(await a.getByText('Catat transaksi sebelum saldo awal', { exact: true }).count(), 0);
+    assert.equal(await a.getByRole('button', { name: 'Arsipkan rekening', exact: true, includeHidden: true }).count(), 0);
   }
   await fill(a, 'Pokok terdaftar (Rp)', '400');
   await click(a, 'Daftarkan utang');
@@ -240,6 +243,10 @@ try {
   assert(await b.getByRole('button', { name: 'Buat satu workbook dummy' }).isDisabled());
   await select(b, target, witness, 'Pasangkan dengan bukti');
   await version(b, 12);
+  if (product) {
+    const navigation = b.getByRole('navigation', { name: 'Bagian jurnal harian' });
+    assert.deepEqual(await navigation.getByRole('button').allTextContents(), ['Ringkasan', 'Riwayat', 'Rencana', 'Laporan']);
+  }
   assert.equal(await b.getByRole('button', { name: 'Simpan transaksi' }).count(), 0);
   assert.equal(await b.getByRole('button', { name: 'Simpan rencana anggaran' }).count(), 0);
   assert.equal(writes(), 13);
