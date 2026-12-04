@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import sys
+import time
 from urllib.parse import urlsplit
 
 import daily_release as daily
@@ -12,8 +13,9 @@ import product_qc_release as qc
 import release as common
 from release import GateError, require
 
-BRANCH = "connected-private"
-HOST = f"{BRANCH}.{common.HOST}"
+PROJECT = "gt2-connected-alpha"
+BRANCH = "main"
+HOST = f"{PROJECT}.pages.dev"
 ORIGIN = f"https://{HOST}"
 PRODUCT_QC_ID = "70ed9d37-b851-43c2-a37a-e3f77eaa77a8"
 WORKFLOW = "gt2-hosted-connected.yml"
@@ -49,7 +51,7 @@ def authorize(token, commit, digest):
     record = daily.record(owner, "GT2 Hosted Connected Alpha authorization")
     pr_number = qc.input_id("GT2_HOSTED_REVIEW_PR")
     review_id = qc.input_id("GT2_HOSTED_REVIEW")
-    require(record == {"project": common.PROJECT, "branch": BRANCH, "origin": ORIGIN, "candidate": commit,
+    require(record == {"project": PROJECT, "branch": BRANCH, "origin": ORIGIN, "candidate": commit,
                        "manifestSha256": digest, "candidatePosts": 1, "googleSmokeRuns": 1,
                        "scope": "drive.file", "data": "fictional", "additionalCostIdr": 0} and
             all(type(record[key]) is int for key in ("candidatePosts", "googleSmokeRuns", "additionalCostIdr")),
@@ -73,17 +75,20 @@ def authorize(token, commit, digest):
     return reviewed + timedelta(hours=24)
 
 
+def immutable_host(host):
+    label = host.removesuffix("." + HOST)
+    return host == f"{label}.{HOST}" and common.matches(r"[0-9a-f]{8}", label)
+
+
 def verify_private(host, path):
-    require(host == HOST or common.preview_host(host), "Host verifikasi di luar branch.")
+    require(host == HOST or immutable_host(host), "Host verifikasi di luar proyek Connected.")
     status, headers, _ = common.request(f"https://{host}{path}")
     target = urlsplit(headers.get("Location", ""))
     require(status in (302, 303) and target.scheme == "https" and target.netloc == common.ACCESS_TEAM and
             target.path == f"/cdn-cgi/access/login/{host}", f"Access tidak terverifikasi pada {host}{path}.")
 
 
-class Target(qc.Target):
-    branch = BRANCH
-    alias = HOST
+class LegacyTarget(qc.Target):
 
     def reference(self, previews):
         super().reference(previews)
@@ -93,38 +98,89 @@ class Target(qc.Target):
                 (qc_items[0].get("latest_stage") or {}).get("status") == "success", "Acuan Product QC berubah.")
 
 
-def unused(previews):
-    require(not any(daily.owns(item, HOST) or daily.deployment_info(item).get("branch") == BRANCH for item in previews),
-            "Cabang Connected sudah pernah digunakan.")
+class Target(daily.Target):
+    project = PROJECT
+    branch = BRANCH
+
+    def pages(self, path=""):
+        return common.cloudflare(self.account, self.token, path, project=self.project)
+
+    def production(self):
+        project = self.pages()
+        require(project.get("name") == PROJECT and project.get("subdomain") == HOST and
+                project.get("source") is None and project.get("production_branch") == BRANCH and
+                set(project.get("domains") or []) <= {HOST},
+                "Proyek Connected bukan target Direct Upload terisolasi yang disetujui.")
+        return project.get("canonical_deployment")
+
+    def deployments(self):
+        items = self.pages("/deployments?per_page=2")
+        require(isinstance(items, list), "Daftar deployment Connected tidak sah.")
+        return items
+
+    def unused(self):
+        require(self.production() is None and not self.deployments(),
+                "Proyek Connected sudah memiliki deployment. Unggahan dihentikan.")
+
+    def observe(self, baseline, commit, message):
+        require(not baseline, "Proyek Connected harus kosong sebelum unggah.")
+        for attempt in range(7):
+            items = self.deployments()
+            require(len(items) <= 1, "Proyek Connected memiliki deployment tambahan.")
+            if items:
+                item = items[0]
+                require(item.get("environment") == "production" and
+                        all(daily.deployment_info(item).get(key) == value for key, value in
+                            (("branch", BRANCH), ("commit_hash", commit), ("commit_message", message))),
+                        "Deployment Connected berbeda dari kandidat yang diotorisasi.")
+                stage = item.get("latest_stage") or {}
+                if stage.get("status") in ("failure", "canceled"):
+                    raise GateError("Cloudflare melaporkan deployment Connected gagal.")
+                if (stage.get("name"), stage.get("status")) == ("deploy", "success"):
+                    active = self.production() or {}
+                    if active.get("id") == item.get("id"):
+                        return item
+            if attempt < 6:
+                time.sleep(4)
+        raise GateError("Hasil upload Connected belum pasti. Periksa deployment sebelum mencoba lagi.")
+
+
+def check_legacy(service):
+    legacy = LegacyTarget(service.account, service.token, service.auth)
+    legacy.stable(daily.STABLE_ASSET)
+    daily.old_preview(legacy.auth)
+    daily.verified_asset(daily.ALIAS, "/", legacy.auth, verify_headers=True)
+    daily.verified_asset(daily.PRODUCT_QC_ALIAS, "/", legacy.auth, verify_headers=True)
+    legacy.reference(legacy.previews())
 
 
 def live(token, commit, entries):
     require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == commit, "Main berubah.")
     daily.cost_sources(token, {"freePlanEvidence": daily.FREE_PLAN, "githubBudgetEvidence": daily.GITHUB_BUDGET})
-    daily.owner_source(token, qc.WILDCARD_EVIDENCE, (f"*.{common.HOST}", "blank Path (all paths)"))
     service = Target(*common.pages_credentials(), common.access_credentials())
+    service.unused()
     window = qc.input_id("GT2_HOSTED_ACCESS_WINDOW") if os.environ.get("GT2_HOSTED_ACCESS_WINDOW") else None
     require(min(service.pages_expiry(), service.access_expiry(token, window)) >= daily.now() + daily.WINDOW,
             "Jendela kredensial tidak cukup.")
-    service.stable(daily.STABLE_ASSET)
-    daily.old_preview(service.auth)
-    daily.verified_asset(daily.ALIAS, "/", service.auth, verify_headers=True)
-    daily.verified_asset(daily.PRODUCT_QC_ALIAS, "/", service.auth, verify_headers=True)
-    previews = service.previews()
-    service.reference(previews)
-    unused(previews)
-    wildcard = f"{secrets.token_hex(4)}.{common.HOST}"
-    for path in qc.access_paths(entries):
-        verify_private(HOST, path)
-        verify_private(wildcard, path)
-    print("Direct Upload, wildcard Access, Service Auth, dua preview stabil dan bukti Rp0 terverifikasi.", flush=True)
-    return service, previews
+    check_legacy(service)
+    wildcard = f"{secrets.token_hex(4)}.{HOST}"
+    for host in (HOST, wildcard):
+        for path in qc.access_paths(entries):
+            verify_private(host, path)
+        status, _, _ = common.request(f"https://{host}/", service.auth)
+        require(status == 404, f"Service Auth atau kondisi proyek kosong belum terverifikasi pada {host}.")
+    print("Proyek kosong Direct Upload, Access, deployment lama dan bukti Rp0 terverifikasi.", flush=True)
+    return service
 
 
 def verify_live(service, deployment, entries):
-    require(qc.aliases(deployment) == {HOST} and (deployment.get("latest_stage") or {}).get("status") == "success",
-            "Alias Hosted Connected tidak terikat ke deployment yang berhasil.")
-    immutable = daily.deployment_host(deployment)
+    location = urlsplit(deployment.get("url") or "")
+    immutable = location.netloc
+    require(common.matches(common.ID, deployment.get("id")) and location.scheme == "https" and
+            immutable_host(immutable) and location.path in ("", "/") and not location.query and not location.fragment and
+            qc.aliases(deployment) <= {HOST} and deployment.get("environment") == "production" and
+            (deployment.get("latest_stage") or {}).get("status") == "success",
+            "Identitas deployment Hosted Connected tidak sah.")
     expected_headers = dict(line.strip().split(": ", 1) for line in HEADERS_PATH.read_text().splitlines()[1:])
     for host in (HOST, immutable):
         for path in qc.access_paths(entries):
@@ -138,10 +194,10 @@ def verify_live(service, deployment, entries):
             require(status == (404 if file_name == "404.html" else 200) and common.hash_bytes(contents) == entries[file_name] and
                     (path == "/_headers" or all(headers.get(key) == value for key, value in expected_headers.items())),
                     f"Byte, respons atau header berbeda pada {host}{path}.")
-    service.production()
-    previews = service.previews()
-    service.reference(previews)
-    require([item["id"] for item in previews if daily.owns(item, HOST)] == [deployment["id"]], "Alias Connected berubah.")
+    active = service.production() or {}
+    require(active.get("id") == deployment["id"] and
+            [item["id"] for item in service.deployments()] == [deployment["id"]], "Deployment aktif Connected berubah.")
+    check_legacy(service)
     print(f"Hosted Connected terverifikasi. Deployment {deployment['id']}. {ORIGIN}/")
 
 
@@ -162,17 +218,12 @@ def main(mode, directory, expected=None):
         require(common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
                 "Publish memerlukan dispatch baru.")
         daily.once(token, commit, run, workflow=WORKFLOW, job=JOB, all_commits=True)
-    service, previous = live(token, commit, entries)
+    service = live(token, commit, entries)
     if mode == "publish":
         require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")
         require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == commit, "Main berubah selama preflight.")
-        service.production()
-        current = service.previews()
-        service.reference(current)
-        unused(current)
-        baseline = {item["id"] for item in previous}
-        require({item["id"] for item in current} == baseline, "Daftar preview berubah selama preflight.")
-        deployment = service.upload(directory, baseline, commit, f"GT2 Hosted Connected {run}")
+        service.unused()
+        deployment = service.upload(directory, set(), commit, f"GT2 Hosted Connected {run}")
         verify_live(service, deployment, entries)
 
 

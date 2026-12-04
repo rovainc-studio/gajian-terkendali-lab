@@ -4,12 +4,12 @@ import { defineConfig } from 'vite';
 import { alphaBuildConfig } from './alpha/config.ts';
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-const origin = 'https://connected-private.gt2-native-alpha.pages.dev';
+const origin = 'https://gt2-connected-alpha.pages.dev';
 
 export default defineConfig(({ command }) => {
   if (command !== 'build') throw new Error('Hosted Connected memerlukan build HTTPS tersendiri.');
   if (process.env.GT_ALPHA_ORIGIN !== origin) throw new Error('Gunakan origin Connected privat yang dipatok.');
-  const config = alphaBuildConfig('https://gt2-native-alpha.pages.dev', process.env.GT_ALPHA_GOOGLE_CLIENT_ID);
+  const config = alphaBuildConfig(origin, process.env.GT_ALPHA_GOOGLE_CLIENT_ID);
   const output = at('./dist-layout4-hosted-connected');
   return {
     root: at('./layout4-connected'),
