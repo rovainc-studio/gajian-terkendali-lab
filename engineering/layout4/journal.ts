@@ -1,7 +1,8 @@
 import { applyFinance, initialState, planFinance, projection } from './finance';
 import type { Intent, RecordEntry, Review, Setup, State } from './finance';
 import { EMPTY_INDEX, identityAddresses, identityAt, putIdentity } from './identity';
-import { isPilotIntent } from './pilot-finance';
+import { isPilotIntent, paymentTarget } from './pilot-finance';
+import type { PaymentReference } from './pilot-finance';
 import { timelineAddresses, updateTimeline } from './timeline';
 import { Cells, LIMIT, bind, bytes, check, checkProof, decode, describeSegment, digest, emptyManifest, encode,
   encodeEqual, guardFor, hash, hashEntry, orderedCells, proofFor } from './wire';
@@ -19,6 +20,13 @@ export type Batch = Readonly<{
 }>;
 
 export const accessFor = (binding: Binding) => encode({ binding, permissions: ['owner'] });
+function sourceKey(intent: Intent) {
+  if (intent.kind !== 'historical' && intent.kind !== 'debt-prior') return;
+  const { source } = intent.payload;
+  check(typeof source === 'string' && source.length > 0 && source.length <= 120 && source === source.trim(),
+    'Rujukan histori prabaseline diperlukan.');
+  return 'source.' + hash(source).slice(0, 48);
+}
 
 export function bootstrap(binding: Binding, setup: Setup) {
   bind(binding);
@@ -45,12 +53,44 @@ export function readPlan(proof: Proof, cached: State | undefined, intent?: Inten
   if (intent) {
     check(cached, 'Snapshot untuk rencana baca tidak tersedia.');
     const finance = planFinance(cached, intent, proof.head.version);
+    const payment = paymentTarget(intent);
+    const source = sourceKey(intent);
     const ids = [intent.id, ...(finance.target ? [finance.target.event.id] : []),
-      ...(finance.replacement && finance.replacement.id !== intent.id ? [finance.replacement.id] : [])];
-    return { ...base, cells: [...new Set([...identityAddresses(ids), ...timelineAddresses(finance.archiveProbe ? [...finance.deltas, finance.archiveProbe] : finance.deltas)])],
+      ...(finance.replacement && finance.replacement.id !== intent.id ? [finance.replacement.id] : []),
+      ...(source ? [source] : []), ...(payment ? [payment.fact.id] : []), ...(payment?.allocation ? [payment.allocation.id] : [])];
+    const references = payment ? payment.allocation ? [payment.version, payment.allocation.version] : [payment.version] : [];
+    check(references.every(index => Number.isSafeInteger(index) && index >= 1 && index <= proof.head.version),
+      'Versi bukti pembayaran tidak sah.');
+    return { ...base, cells: [...new Set([...identityAddresses(ids), ...references.map(index => 'record/' + index),
+      ...timelineAddresses(finance.archiveProbe ? [...finance.deltas, finance.archiveProbe] : finance.deltas)])],
       row: finance.target?.version };
   }
   return { ...base, cells: reviewId ? identityAddresses([reviewId]) : [] };
+}
+
+function paymentSource(proof: Proof, cells: Cells, state: State, target: PaymentReference) {
+  function authenticatedRecord(id: string, version: number) {
+    const identity = identityAt(cells, proof.head.index, id);
+    const raw = cells.read('record/' + version);
+    check(identity?.kind === 'operation' && !identity.inactiveBy && identity.version === version && raw !== null &&
+      hashEntry(proof.binding, raw) === identity.entry, 'Bukti sumber pembayaran hilang, berubah, atau sudah diganti.');
+    const record = decode<RecordEntry>(raw);
+    check(record.version === version && record.intent.id === id, 'Posisi sumber pembayaran berbeda.');
+    return { identity, record };
+  }
+  const { identity, record } = authenticatedRecord(target.fact.id, target.version);
+  const original = record.movement;
+  check(original?.kind === 'observed_repayment' && original.id === target.fact.id, 'Sumber pembayaran tidak cocok.');
+  const pending = state.pilot?.unallocated.some(row => row.id === original.id) ?? false;
+  if (target.allocation) {
+    const { record: allocation } = authenticatedRecord(target.allocation.id, target.allocation.version);
+    check(!pending && !original.allocation && allocation.intent.kind === 'debt-allocate' &&
+      allocation.intent.payload.paymentId === original.id && allocation.version > record.version &&
+      encodeEqual(allocation.reclassified, target.fact), 'Bukti pembagian pembayaran tidak cocok.');
+  } else {
+    check(!!original.allocation !== pending && encodeEqual(original, target.fact), 'Gunakan bukti pembagian pembayaran terbaru.');
+  }
+  return identity;
 }
 
 export function verifyView(binding: Binding, trusted: Proof, expected: ReadPlan, raw: string) {
@@ -95,11 +135,17 @@ export function prepare(proof: Proof, state: State, active: readonly string[], c
   check(version < LIMIT.versions, 'Batas guard Layout 4 tercapai.');
   const pilot = binding.datasetId.startsWith('dummy-pilot-');
   const productFixture = pilot && !binding.datasetId.startsWith('dummy-pilot-actual-');
+  const payment = paymentTarget(intent);
+  const source = sourceKey(intent);
+  check(productFixture || !payment && !source && !['reclassify', 'opening-revise'].includes(intent.kind) &&
+    (intent.kind !== 'debt-open' || intent.payload.priorOpenedOn === undefined), 'Perubahan khusus fixture produk.');
   const received = intent.kind === 'post' ? intent.payload.received : intent.kind === 'correct' ? intent.payload.replacement.received : undefined;
   check(pilot || !isPilotIntent(intent) && received === undefined, 'Operasi hanya tersedia di pilot sintetis.');
   check(received !== '0' || productFixture, 'Tinjauan penerimaan Rp0 khusus fixture produk.');
   const plan = planFinance(state, intent, head.version);
   check(!identityAt(cells, head.index, intent.id), 'ID operasi sudah dipakai.');
+  check(!source || source !== intent.id && !identityAt(cells, head.index, source), 'Rujukan histori sudah pernah dicatat.');
+  const oldPayment = payment && paymentSource(proof, cells, state, payment);
   if (plan.replacement && plan.replacement.id !== intent.id) {
     check(!identityAt(cells, head.index, plan.replacement.id), 'ID fakta pengganti sudah dipakai.');
   }
@@ -115,7 +161,9 @@ export function prepare(proof: Proof, state: State, active: readonly string[], c
   const body: RecordEntry = { version, previous: proof.digest, segment: head.active.segment, intent,
     transaction: result.transaction, audit: result.audit,
     ...(result.movement ? { movement: result.movement } : {}),
-    ...(result.reclassified ? { reclassified: result.reclassified } : {}) };
+    ...(result.reclassified ? { reclassified: result.reclassified } : {}),
+    ...(result.historical ? { historical: result.historical } : {}),
+    ...(result.priorPayment ? { priorPayment: result.priorPayment } : {}) };
   let record = encode(body);
   const rotate = head.active.count === LIMIT.operations || head.active.size + bytes(record) + 1 > LIMIT.segmentBytes;
   const segment = head.active.segment + Number(rotate);
@@ -127,11 +175,13 @@ export function prepare(proof: Proof, state: State, active: readonly string[], c
   const closed = rotate ? { previous: head.manifest, closed: head.active } : null;
   let index = head.index;
   if (target) index = putIdentity(cells, index, { ...target, inactiveBy: intent.id });
+  if (oldPayment) index = putIdentity(cells, index, { ...oldPayment, inactiveBy: intent.id });
   if (result.transaction) {
     const id = result.transaction.event.id;
     index = putIdentity(cells, index, { id, version, entry, kind: 'transaction', originalId: target?.originalId ?? id });
   }
   if (result.transaction?.event.id !== intent.id) index = putIdentity(cells, index, { id: intent.id, version, entry, kind: 'operation' });
+  if (source) index = putIdentity(cells, index, { id: source, version, entry, kind: 'operation' });
   // The guard's two digests are always 64 ASCII hex characters. Count their encoded
   // wire length before sealing the head. Keep room for setup, guard 0 and snapshot.
   const archiveItem = (wire: string) => bytes(JSON.stringify(wire)) + 1;

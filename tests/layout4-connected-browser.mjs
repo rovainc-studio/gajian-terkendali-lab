@@ -14,6 +14,7 @@ const pilot = process.env.GT2_CONNECTED_PILOT_TEST === '1';
 const requests = [];
 const outside = [];
 const errors = [];
+let openingVersions = 0;
 
 async function context(width, colorScheme) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, colorScheme });
@@ -32,7 +33,7 @@ async function context(width, colorScheme) {
 const count = channel => requests.filter(row => row.channel === channel).length;
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
 const report = page => page.getByRole('region', { name: 'Laporan terverifikasi' });
-const version = (page, number) => report(page).getByText('Sampai 1 Desember 2026 · versi ' + number, { exact: true }).waitFor();
+const version = (page, number) => report(page).getByText('Sampai 1 Desember 2026 · versi ' + (number + openingVersions), { exact: true }).waitFor();
 const status = (page, text) => page.getByRole('status').filter({ hasText: text }).waitFor();
 const sourceConfirmation = page => page.getByLabel('Saya memeriksa sumber dan versi bukti');
 
@@ -59,12 +60,13 @@ async function download(page, label) {
 }
 
 async function post(page, type, amount, fee = '0') {
-  await page.getByLabel('Jenis transaksi', { exact: true }).selectOption(type);
-  await page.getByLabel('Rekening asal', { exact: true }).selectOption('ops');
-  if (type === 'transfer') await page.getByLabel('Rekening tujuan', { exact: true }).selectOption('save');
-  await page.getByLabel('Nominal (Rp)', { exact: true }).fill(amount);
-  if (type !== 'income') await page.getByLabel('Biaya (Rp)', { exact: true }).fill(fee);
-  await click(page, 'Simpan transaksi');
+  const journal = page.getByRole('region', { name: 'Catat transaksi' });
+  await journal.getByLabel('Jenis transaksi', { exact: true }).selectOption(type);
+  await journal.getByLabel('Rekening asal', { exact: true }).selectOption('ops');
+  if (type === 'transfer') await journal.getByLabel('Rekening tujuan', { exact: true }).selectOption('save');
+  await journal.getByLabel('Nominal (Rp)', { exact: true }).fill(amount);
+  if (type !== 'income') await journal.getByLabel('Biaya (Rp)', { exact: true }).fill(fee);
+  await click(journal, 'Simpan transaksi');
 }
 
 async function amounts(page, cash, savings) {
@@ -103,6 +105,33 @@ try {
   await version(a, 0);
   const target = await a.getByLabel(/Identitas workbook dummy untuk dipindahkan/).inputValue();
   await amounts(a, 'Rp980.000', 'Rp80.000');
+  if (pilot) {
+    const setup = a.getByRole('region', { name: 'Saldo awal dan histori lama' });
+    await setup.getByText('Revisi saldo awal', { exact: true }).click();
+    for (const [balance, expected] of [['899990', 'Rp979.990'], ['900000', 'Rp980.000']]) {
+      await setup.getByLabel('Rekening saldo awal', { exact: true }).selectOption('ops');
+      await setup.getByLabel('Saldo awal yang benar (Rp)', { exact: true }).fill(balance);
+      await setup.getByLabel('Alasan revisi saldo awal', { exact: true }).fill('Bukti saldo fiktif ' + balance);
+      await click(setup, 'Simpan revisi saldo awal');
+      openingVersions++;
+      await version(a, 0);
+      await amounts(a, expected, 'Rp80.000');
+    }
+    await setup.getByText('Jejak revisi saldo awal', { exact: true }).click();
+    await setup.getByText(/Rp900.000 menjadi Rp899.990/).waitFor();
+    const prior = setup.locator(':scope > details').filter({ has: a.getByText('Catat transaksi prabaseline', { exact: true }) });
+    await prior.locator('summary').click();
+    await prior.getByLabel('Rekening asal', { exact: true }).selectOption('ops');
+    await prior.getByLabel('Nominal (Rp)', { exact: true }).fill('550');
+    await prior.getByLabel('Rujukan transaksi lama', { exact: true }).fill('Uji nota sebelum baseline');
+    await click(prior, 'Simpan histori saja');
+    openingVersions++;
+    await version(a, 0);
+    await prior.getByText(/Uji nota sebelum baseline/).waitFor();
+    await setup.getByText(/Saldo awal terkunci/).waitFor();
+    await amounts(a, 'Rp980.000', 'Rp80.000');
+    await prior.locator('summary').click();
+  }
   await post(a, 'income', '1000');
   await version(a, 1);
   await post(a, 'expense', '400', '20');
@@ -223,7 +252,7 @@ try {
   await amounts(winner, winner === a ? 'Rp980.250' : 'Rp980.240', 'Rp80.250');
   const archive = JSON.parse(await download(winner, 'Unduh arsip'));
   const witness = JSON.parse(await download(winner, 'Unduh bukti terpisah'));
-  assert.equal(archive.records.length, 7);
+  assert.equal(archive.records.length, 7 + openingVersions);
   assert.deepEqual(JSON.parse(archive.proof), witness);
   if (pilot) {
     const kitIdentity = await download(winner, 'Unduh identitas workbook');
@@ -245,7 +274,7 @@ try {
     await attach('Berkas arsip privat', JSON.stringify(archive));
     await attach('Berkas bukti terpisah', JSON.stringify(witness));
     await click(kit, 'Verifikasi kit lokal');
-    await status(kit, /Kit cocok sampai versi 7.*selisih Rp0/);
+    await status(kit, new RegExp('Kit cocok sampai versi ' + (7 + openingVersions) + '.*selisih Rp0'));
     await attach('Berkas bukti terpisah', head6);
     assert.equal(await kit.getByText(/Kit cocok sampai versi/).count(), 0);
     await click(kit, 'Verifikasi kit lokal');
@@ -364,6 +393,65 @@ try {
     await version(winner, 18);
     await savingsAccount.getByText('Dana simpanan · Aktif').waitFor();
     await amounts(winner, winner === a ? 'Rp980.076' : 'Rp980.066', 'Rp0');
+
+    const dailyHistory = winner.getByRole('region', { name: 'Riwayat transaksi aktif' });
+    const ordinary = dailyHistory.locator(':scope > details').filter({ has: winner.locator('summary').filter({ hasText: /^Pengeluaran · .* · Rp400/ }) });
+    await ordinary.locator(':scope > summary').click();
+    await ordinary.getByText('Reklasifikasi historis', { exact: true }).click();
+    await ordinary.getByLabel('Kategori historis').selectOption({ label: 'Kebutuhan uji lokal' });
+    await ordinary.getByLabel('Pemetaan historis').selectOption('wants');
+    await ordinary.getByLabel('Alasan reklasifikasi').fill('Bukti pemetaan ulang');
+    await click(ordinary, 'Simpan reklasifikasi');
+    await version(winner, 19);
+    await dailyHistory.getByText(/Rp400 · Kebutuhan uji lokal/).waitFor();
+    await dailyHistory.getByText('Jejak reklasifikasi historis', { exact: true }).click();
+    await dailyHistory.getByText(/Bukti pemetaan ulang/).waitFor();
+    await reports.locator('dl').getByText('Keinginan', { exact: true }).locator('..').getByText('Rp400', { exact: true }).waitFor();
+    await amounts(winner, winner === a ? 'Rp980.076' : 'Rp980.066', 'Rp0');
+
+    const loans = winner.getByRole('region', { name: 'Cicilan dasar' });
+    const loan = loans.locator(':scope > details').filter({ has: winner.locator('summary').filter({ hasText: /^Cicilan UI · Sisa pokok/ }) });
+    await loan.getByText('Koreksi atau batalkan cicilan', { exact: true }).click();
+    const amend = loan.locator('form').filter({ has: winner.getByRole('button', { name: 'Simpan koreksi cicilan', exact: true }) });
+    await amend.getByLabel('Debit pengganti (Rp)').fill('95');
+    await amend.getByLabel('Bunga (Rp)').fill('10');
+    await amend.getByLabel('Alasan koreksi cicilan').fill('Perbaiki nilai bunga dari bukti');
+    await click(amend, 'Simpan koreksi cicilan');
+    await version(winner, 20);
+    await loan.getByText(/Debit Rp95 · Pokok Rp80 · Bunga Rp10 · Admin Rp5/).waitFor();
+    await amounts(winner, winner === a ? 'Rp980.081' : 'Rp980.071', 'Rp0');
+    await loan.getByText('Koreksi atau batalkan cicilan', { exact: true }).click();
+    await loan.getByLabel('Alasan pembatalan cicilan').fill('Hapus efek catatan contoh');
+    await click(loan, 'Batalkan catatan cicilan');
+    await version(winner, 21);
+    await loan.getByText(/Dibatalkan · Debit semula Rp95/).waitFor();
+    await reports.locator('dl').getByText('Pokok terbayar', { exact: true }).locator('..').getByText('Rp0', { exact: true }).waitFor();
+    await amounts(winner, winner === a ? 'Rp980.176' : 'Rp980.166', 'Rp0');
+
+    await loans.getByLabel('Nama utang').fill('Utang historis dummy');
+    await loans.getByLabel('Pokok terdaftar (Rp)').fill('500');
+    await loans.getByText('Utang dari sebelum saldo awal', { exact: true }).click();
+    await loans.getByLabel('Tanggal mulai utang lama').fill('2026-10-10');
+    await click(loans, 'Daftarkan utang');
+    await version(winner, 22);
+    const historicalDebt = loans.locator(':scope > details').filter({ has: winner.locator('summary').filter({ hasText: /^Utang historis dummy/ }) });
+    await historicalDebt.locator(':scope > summary').click();
+    const evidence = historicalDebt.locator('details').filter({ has: winner.getByText('Masukkan bukti pembayaran lama', { exact: true }) });
+    await evidence.locator('summary').click();
+    await evidence.getByLabel('Rekening pada bukti lama').selectOption('ops');
+    await evidence.getByLabel('Tanggal bayar prabaseline').fill('2026-10-25');
+    await evidence.getByLabel('Debit menurut bukti lama (Rp)').fill('100');
+    await evidence.getByLabel('Rujukan bukti pembayaran lama').fill('UTANG-FIKTIF-01');
+    await evidence.getByLabel('Pokok (Rp)').fill('70');
+    await evidence.getByLabel('Bunga (Rp)').fill('20');
+    await evidence.getByLabel('Admin (Rp)').fill('10');
+    await click(evidence, 'Simpan bukti prabaseline');
+    await version(winner, 23);
+    await historicalDebt.getByText('Utang historis dummy · Sisa pokok terkonfirmasi Rp430', { exact: true }).waitFor();
+    await historicalDebt.getByText('Riwayat pembayaran', { exact: true }).click();
+    await historicalDebt.getByText(/Prabaseline · Debit Rp100 · Pokok Rp70 · Biaya Rp30/).waitFor();
+    await amounts(winner, winner === a ? 'Rp980.176' : 'Rp980.166', 'Rp0');
+    await accessible(winner);
   }
   assert.deepEqual(outside, []);
   assert.deepEqual(errors, []);
