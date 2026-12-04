@@ -326,9 +326,12 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
   const report = forRange(exclusive);
   const reportLastDay = exclusive && addCalendarDays(exclusive.end, -1);
   const observedEnd = reportLastDay?.ok && reportLastDay.value < state.today ? reportLastDay.value : state.today;
-  const expenseGroups = report && (['needs', 'wants', 'installments', 'unmapped'] as const).map(key => ({
-    label: reportMetrics.find(([name]) => name === key)![1], value: BigInt(report[key]),
-  }));
+  const expenseGroups = report && [
+    { label: 'Kebutuhan', value: BigInt(report.needs) },
+    { label: 'Keinginan', value: BigInt(report.wants) },
+    { label: 'Biaya terkait cicilan', value: BigInt(report.installments) - BigInt(report.principal) },
+    { label: 'Biaya tanpa pemetaan anggaran', value: BigInt(report.unmapped) },
+  ];
   const expenseTotal = expenseGroups?.reduce((total, row) => total + row.value, 0n) ?? 0n;
   const currentActual = forRange(current);
   const periods = productFixture && report && exclusive ? comparablePeriods(exclusive, state.baseline.date, state.today) : undefined;

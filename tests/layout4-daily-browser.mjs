@@ -236,6 +236,8 @@ try {
         await cash('Rp979.340');
         await go('Laporan');
         const period = page.getByRole('region', { name: 'Laporan periode' });
+        const installmentCost = period.getByRole('progressbar', { name: 'Biaya terkait cicilan' });
+        await installmentCost.locator('..').getByText('Rp20', { exact: true }).waitFor();
         const [csv] = await Promise.all([page.waitForEvent('download'), period.getByRole('button', { name: 'Unduh CSV laporan' }).click()]);
         const [header, row] = (await readFile(await csv.path(), 'utf8')).trimEnd().split('\r\n').map(line => line.split(','));
         assert.equal(row[header.indexOf('principal_idr')], '80');
