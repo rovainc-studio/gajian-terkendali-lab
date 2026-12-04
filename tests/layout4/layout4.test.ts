@@ -71,6 +71,32 @@ describe('Layout 4 operasional sintetis', () => {
     expect(reader.device.read()).toEqual(trusted);
   });
 
+  it('checks transport ownership again after reading the candidate head', async () => {
+    const writer = await start();
+    const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);
+    await reader.pair(writer.witness());
+    await writer.commit(post(writer, 'saved', income('100')));
+    const trusted = reader.device.read();
+    const calls: string[] = [];
+    const transport = {
+      binding: writer.workbook.binding,
+      read: (plan: ReadPlan) => {
+        calls.push('read');
+        return writer.workbook.read(plan);
+      },
+      atomic: () => { throw new Error('Pemeriksaan tidak boleh menulis ke workbook.'); },
+      exportRaw: () => writer.workbook.exportRaw(),
+      recheckOwner: async () => {
+        calls.push('owner');
+        throw new Error('Workbook tidak lagi privat.');
+      },
+    };
+    await expect(new Layout4(transport, reader.device, clock).inspectSuccessorFromTrustedCheckpoint())
+      .rejects.toThrow(/tidak lagi privat/);
+    expect(calls).toEqual(['read', 'owner']);
+    expect(reader.device.read()).toEqual(trusted);
+  });
+
   it('rejects unanchored, forked, rolled back and pending checkpoints before adopting any history', async () => {
     const writer = await start();
     const reader = new Layout4(writer.workbook, new MemoryDevice(), clock);

@@ -29,6 +29,7 @@ export interface WorkbookTransport {
   restorePending?(plan: ReadPlan, raw: string): void | Promise<void>;
   atomic(raw: string, fault?: Fault): void | Promise<void>;
   exportRaw(): string | Promise<string>;
+  recheckOwner?(): Promise<void>;
   readHistorySegment?(trusted: Proof, range: Active): Promise<HistorySegment>;
 }
 
@@ -113,6 +114,7 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     const { proof, projection: report } = replayArchive(this.workbook.binding, archive, candidate, undefined, state.proof);
     const plan = readPlan(proof, undefined);
     verifyView(this.workbook.binding, proof, plan, await this.workbook.read(plan));
+    await this.workbook.recheckOwner?.();
     await this.requireCurrentRevision(revision);
     return { candidate: proof, projection: report };
   }
