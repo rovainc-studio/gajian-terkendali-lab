@@ -1,17 +1,17 @@
 import { archiveAccount, renameAccount, restoreAccount, setAccountVisibility } from '../m3_1-native/account-registry';
 import type { Account, AccountType } from '../m3_1-native/account-registry';
-import { markCommittedHistory, openAccountAfterBaseline } from '../m3_1-native/baseline';
+import { markCommittedHistory, openAccountAfterBaseline, reviseOpeningBalance } from '../m3_1-native/baseline';
 import type { ConfirmedBaseline } from '../m3_1-native/baseline';
 import { addCalendarDays, classifyDateCoverage, resolveBusinessDate } from '../m3_1-native/business-date';
 import { accountPostings, classifyFlows, validateLedgerEvent } from '../m3_1-native/ledger-events';
-import type { LedgerEvent, PostedTransaction } from '../m3_1-native/ledger-events';
+import type { LedgerEvent, OrdinaryTransaction, PostedTransaction } from '../m3_1-native/ledger-events';
 import { parseIdr } from '../m3_1-native/money';
 import { applyAuditPayload, canonicalOperation, operationDate, transactionEventId } from '../m3_1-native/operation-audit';
 import type { OperationAuditEntry, TransactionChange } from '../m3_1-native/operation-audit';
 import { cycleAt, requireIdr } from '../m3_1-native/payday-plan';
 import type { PaydayRule } from '../m3_1-native/payday-plan';
-import { ADMIN_CATEGORY, applyCategoryCommand, initialCategories } from '../../src/native-preview/categories';
-import type { Category, CategoryCommand } from '../../src/native-preview/categories';
+import { ADMIN_CATEGORY, applyCategoryCommand, budgetGroups, initialCategories } from '../../src/native-preview/categories';
+import type { Category, CategoryCommand, CategoryStyle } from '../../src/native-preview/categories';
 import type { AccountCommand, TransactionDetails } from '../../src/native-preview/controller';
 import type { Intent as NativeIntent } from '../../src/native-preview/alpha/incremental/model';
 import { replay } from '../../src/native-preview/alpha/incremental/replay';
@@ -33,6 +33,9 @@ export type Intent = Stamp & (
   | Readonly<{ kind: 'post'; payload: Draft }>
   | Readonly<{ kind: 'correct'; payload: { target: Review; replacement: Draft; reason: string } }>
   | Readonly<{ kind: 'cancel'; payload: { target: Review; reason: string } }>
+  | Readonly<{ kind: 'reclassify'; payload: { target: Review; categoryId: string; budgetGroup?: CategoryStyle['budgetGroup']; reason: string } }>
+  | Readonly<{ kind: 'opening-revise'; payload: { accountId: string; amount: string; reason: string } }>
+  | Readonly<{ kind: 'historical'; payload: { draft: Draft; source: string } }>
   | Readonly<{ kind: 'account'; payload: (AccountCommand | { kind: 'archive' | 'restore'; id: string; expectedVersion: number }) & { accountId: string } }>
   | Readonly<{ kind: 'category'; payload: CategoryCommand & { categoryId: string } }>
   | Readonly<{ kind: 'cycle'; payload: { day: number; estimate: string | null } }>
@@ -45,6 +48,8 @@ export type Transaction = Readonly<{
 export type RecordEntry = Readonly<{
   version: number; previous: string; segment: number; intent: Intent;
   transaction: Transaction | null; audit: OperationAuditEntry | null; movement?: LedgerEvent; reclassified?: Payment;
+  historical?: Omit<Transaction, 'event'> & { event: OrdinaryTransaction & { status: 'imported' } };
+  priorPayment?: Payment;
 }>;
 export type State = Readonly<{
   recordedAt: string; today: string; accounts: readonly Account[]; baseline: ConfirmedBaseline;
@@ -73,6 +78,9 @@ export function stampDay(stamp: Pick<Stamp, 'id' | 'actorId' | 'recordedAt'>) {
     /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(stamp.recordedAt), 'Identitas atau jam operasi tidak sah.');
   return value(resolveBusinessDate(stamp.recordedAt));
 }
+
+const auditText = (value: unknown) => typeof value === 'string' && value.length > 0 &&
+  value.length <= 120 && value.trim() === value;
 
 export function initialState(setup: Setup) {
   check(keys(setup, ['id', 'actorId', 'recordedAt', 'opening']) && setup.id !== 'genesis', 'Setup Layout 4 tidak sah.');
@@ -116,15 +124,16 @@ function draftEvent(draft: Draft, id: string): PostedTransaction {
 
 function validateIntent(intent: Intent, expectedVersion: number) {
   check(keys(intent, ['id', 'actorId', 'recordedAt', 'expectedVersion', 'kind', 'payload']) &&
-    intent.expectedVersion === expectedVersion && (isPilotIntent(intent) || ['post', 'correct', 'cancel', 'account', 'category', 'cycle'].includes(intent.kind)),
+    intent.expectedVersion === expectedVersion && (isPilotIntent(intent) ||
+      ['post', 'correct', 'cancel', 'account', 'category', 'cycle', 'opening-revise', 'historical', 'reclassify'].includes(intent.kind)),
   'Jenis intent Layout 4 tidak tersedia atau versi sudah usang.');
-  if (intent.kind === 'correct' || intent.kind === 'cancel') {
+  if (intent.kind === 'correct' || intent.kind === 'cancel' || intent.kind === 'reclassify') {
     const p = intent.payload;
-    check(keys(p, intent.kind === 'correct' ? ['target', 'reason', 'replacement'] : ['target', 'reason']) &&
+    check(keys(p, intent.kind === 'correct' ? ['target', 'reason', 'replacement'] : intent.kind === 'reclassify'
+      ? ['target', 'reason', 'categoryId', ...('budgetGroup' in p ? ['budgetGroup'] : [])] : ['target', 'reason']) &&
       keys(p.target, ['version', 'entry', 'originalId', 'event']) && Number.isSafeInteger(p.target.version) &&
       p.target.version > 0 && p.target.version <= expectedVersion && validDigest(p.target.entry) &&
-      validId(p.target.originalId) && validId(p.target.event?.id) && typeof p.reason === 'string' &&
-      p.reason.length > 0 && p.reason.length <= 120 && p.reason === p.reason.trim(), 'Tinjauan koreksi tidak sah.');
+      validId(p.target.originalId) && validId(p.target.event?.id) && auditText(p.reason), 'Tinjauan koreksi tidak sah.');
   }
   return stampDay(intent);
 }
@@ -132,11 +141,13 @@ function validateIntent(intent: Intent, expectedVersion: number) {
 export function planFinance(state: State, intent: Intent, version: number) {
   const today = validateIntent(intent, version);
   check(intent.recordedAt >= state.recordedAt, 'Jam operasi mundur.');
-  const target = intent.kind === 'correct' || intent.kind === 'cancel' ? intent.payload.target : undefined;
+  const target = intent.kind === 'correct' || intent.kind === 'cancel' || intent.kind === 'reclassify' ? intent.payload.target : undefined;
   const replacement = intent.kind === 'post' ? draftEvent(intent.payload, intent.id)
-    : intent.kind === 'correct' ? draftEvent(intent.payload.replacement, transactionEventId(intent.id)) : undefined;
+    : intent.kind === 'correct' ? draftEvent(intent.payload.replacement, transactionEventId(intent.id))
+    : intent.kind === 'reclassify' ? { ...intent.payload.target.event, id: transactionEventId(intent.id) } : undefined;
   const pilot = isPilotIntent(intent) ? planPilot(state, intent, today) : undefined;
-  const deltas = new Map<string, Delta>();
+  const opening = intent.kind === 'opening-revise' ? planOpeningRevision(state, intent, today) : undefined;
+  const deltas = new Map((opening?.deltas ?? []).map(row => [row.series + '/' + row.on, row]));
   function include(event: LedgerEvent | undefined, sign: bigint) {
     if (!event) return;
     check(value(classifyDateCoverage(event.date, state.baseline.date, today)) === 'covered', 'Tanggal transaksi di luar histori terkonfirmasi.');
@@ -147,10 +158,13 @@ export function planFinance(state: State, intent: Intent, version: number) {
       deltas.set(key, { ...part, amount: (deltas.get(key)?.amount ?? 0n) + part.amount });
     }
   }
-  include(target?.event, -1n);
-  include(replacement, 1n);
+  if (intent.kind !== 'reclassify') {
+    include(target?.event, -1n);
+    include(replacement, 1n);
+  }
+  include(pilot?.reverse, -1n);
   include(pilot?.movement, 1n);
-  if (replacement?.kind === 'transfer' && replacement.received === '0') {
+  if (replacement?.kind === 'transfer' && replacement.received === '0' && intent.kind !== 'reclassify') {
     // Keep the destination's dated reference without recording a credit.
     const series = accountSeries(replacement.destination);
     const key = series + '/' + replacement.date;
@@ -170,7 +184,22 @@ export function planFinance(state: State, intent: Intent, version: number) {
       }
     }
   }
-  return { today, target, replacement, pilot, archiveProbe, deltas: [...deltas.values()].filter(row => row.amount !== 0n || row.activity) };
+  return { today, target, replacement, pilot, opening, archiveProbe, deltas: [...deltas.values()].filter(row => row.amount !== 0n || row.activity) };
+}
+
+function planOpeningRevision(state: State, intent: Extract<Intent, { kind: 'opening-revise' }>, today: string) {
+  const { accountId, amount, reason } = intent.payload;
+  check(keys(intent.payload, ['accountId', 'amount', 'reason']) && auditText(reason), 'Alasan revisi saldo awal diperlukan.');
+  check(state.baseline.firstCommittedHistory === null, 'Saldo awal terkunci sejak histori finansial pertama.');
+  // firstCommittedHistory is an authenticated, monotonic lock maintained by every financial posting.
+  const baseline = value(reviseOpeningBalance(state.accounts, state.baseline, {
+    operationId: intent.id, actorId: intent.actorId, recordedAt: intent.recordedAt, expectedVersion: state.baseline.version,
+    accountId, amount, reason, today, history: { coverage: 'complete', records: [] },
+  }));
+  check(baseline.version !== state.baseline.version, 'Saldo awal belum berubah.');
+  const difference = BigInt(baseline.revisions.at(-1)!.delta);
+  return { baseline, total: String(BigInt(state.opening) + difference),
+    deltas: forPosting(state.accounts, accountId, baseline.date, difference) };
 }
 
 function snapshotTransaction(state: State, draft: Draft, event: PostedTransaction, old?: Transaction): Transaction {
@@ -187,10 +216,11 @@ function snapshotTransaction(state: State, draft: Draft, event: PostedTransactio
 }
 
 export function applyFinance(before: State, intent: Intent, plan: ReturnType<typeof planFinance>, cells: Cells, old?: Transaction, pilotProfile = false, productFixture = false) {
-  const { today, target, replacement, deltas, pilot } = plan;
+  const { today, target, replacement, deltas, pilot, opening } = plan;
   let state: State = { ...before, today, recordedAt: intent.recordedAt };
   let transaction: Transaction | null = null;
   let audit: OperationAuditEntry | null = null;
+  let historical: RecordEntry['historical'];
   switch (intent.kind) {
     case 'account': {
       const p = intent.payload;
@@ -255,6 +285,35 @@ export function applyFinance(before: State, intent: Intent, plan: ReturnType<typ
       transaction = snapshotTransaction(state, intent.payload, replacement!);
       state = { ...state, baseline: value(markCommittedHistory(state.baseline, { id: intent.id, status: 'posted' })) };
       break;
+    case 'opening-revise':
+      check(productFixture && opening, 'Revisi saldo awal khusus fixture produk.');
+      state = { ...state, baseline: opening.baseline, opening: opening.total, roots: updateTimeline(cells, state.roots, deltas) };
+      break;
+    case 'historical': {
+      const { draft, source } = intent.payload;
+      check(productFixture && keys(intent.payload, ['draft', 'source']) && auditText(source), 'Rujukan histori prabaseline diperlukan.');
+      const event = draftEvent(draft, intent.id);
+      const initialAccounts = new Map(state.accounts.filter(row => row.openedOn <= state.baseline.date).map(row => [row.id, row]));
+      check(value(classifyDateCoverage(event.date, state.baseline.date, today)) === 'outside_baseline' &&
+        !validateLedgerEvent({ ...event, status: 'quarantined' }, initialAccounts, today), 'Histori prabaseline tidak sah.');
+      historical = { ...snapshotTransaction(state, draft, event), event: { ...event, status: 'imported' } };
+      state = { ...state, baseline: value(markCommittedHistory(state.baseline, { id: intent.id, status: 'imported' })) };
+      break;
+    }
+    case 'reclassify': {
+      const { categoryId, budgetGroup } = intent.payload;
+      check(productFixture && old && target && replacement && validId(replacement.id) && encodeEqual(old.event, target.event) &&
+        old.event.kind !== 'transfer', 'Tinjauan klasifikasi historis tidak cocok.');
+      const category = categoryId === old.details.category.id ? old.details.category
+        : state.categories.find(row => row.id === categoryId && !row.archived);
+      check(category && category.kind === old.event.kind &&
+        (budgetGroup === undefined || category.kind === 'expense' && (budgetGroup === '' || Object.hasOwn(budgetGroups, budgetGroup))),
+      'Kategori atau pemetaan historis tidak sah.');
+      const classified = budgetGroup === undefined ? category : { ...category, budgetGroup };
+      check(!encodeEqual(classified, old.details.category), 'Klasifikasi historis belum berubah.');
+      transaction = { ...old, event: replacement, details: { ...old.details, category: classified } };
+      break;
+    }
     case 'correct':
     case 'cancel': {
       check(old && target && encodeEqual(old.event, target.event), 'Fakta transaksi asal berbeda dari tinjauan.');
@@ -274,7 +333,7 @@ export function applyFinance(before: State, intent: Intent, plan: ReturnType<typ
       break;
     }
   }
-  if (old || transaction) {
+  if ((old || transaction) && intent.kind !== 'reclassify') {
     const previous = old ? classifyFlows(old.event) : {};
     const next = transaction ? classifyFlows(transaction.event) : {};
     const income = BigInt(before.income) + (next.externalIncome ?? 0n) - (previous.externalIncome ?? 0n);
@@ -292,9 +351,10 @@ export function applyFinance(before: State, intent: Intent, plan: ReturnType<typ
       fees: String(fees), count: before.count + Number(!!transaction) - Number(!!old) };
   }
   if (pilot) state = { ...state, pilot: pilot.state, roots: updateTimeline(cells, state.roots, deltas),
-    baseline: pilot.movement ? value(markCommittedHistory(state.baseline, { id: intent.id, status: 'posted' })) : state.baseline };
+    baseline: pilot.movement || pilot.priorPayment ? value(markCommittedHistory(state.baseline,
+      { id: intent.id, status: pilot.priorPayment ? 'imported' : 'posted' })) : state.baseline };
   check(projection(state).difference === '0', 'Rekonsiliasi Layout 4 berbeda.');
-  return { state, transaction, audit, ...(pilot?.movement ? { movement: pilot.movement } : {}),
+  return { state, transaction, audit, historical, priorPayment: pilot?.priorPayment, ...(pilot?.movement ? { movement: pilot.movement } : {}),
     ...(pilot?.reclassified ? { reclassified: pilot.reclassified } : {}) };
 }
 

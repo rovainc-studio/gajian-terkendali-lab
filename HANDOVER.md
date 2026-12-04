@@ -234,3 +234,7 @@ Paket acceptance menetapkan oracle setiap head, plafon runtime, dua perangkat fi
 ## GT2 · Product Completion lokal
 
 Kandidat fixture dari basis PR #73 menambah arsip rekening berbukti saldo nol, tinjauan transfer dengan penerimaan nol, perbandingan periode, dan cache histori terverifikasi. Ekspor fixture 512 menghindari pengulangan metadata di halaman tengah. Proof lama dan kandidat aktual tetap terpisah. Jalankan satu sesi lewat `npm run test:gt2-product` dengan variabel browser tools. [Runbook lokal dan backlog](docs/GT2_PRODUCT_COMPLETION.md)
+
+## GT2 · Penutupan gap Product Completion fixture
+
+Kandidat fixture menambahkan revisi saldo awal berjejak sebelum lock, transaksi prabaseline yang tidak diposting ulang, reklasifikasi historis per transaksi, serta koreksi dan pembatalan pembayaran cicilan tertaut. Pokok historis bersumber dari bukti pembagian terkonfirmasi dan dipisahkan dari kas serta biaya berjalan. Alur seluler memakai navigasi bagian, formulir siap papan ketik, dan petunjuk status. Checklist QC lokal dan batas aturan tersisa berada dalam satu runbook. SHA kandidat QC dicatat bersama bukti review pada Issue #41. Acceptance aktual PR #73 mempertahankan SHA dan batas semula. [Runbook Product Completion](docs/GT2_PRODUCT_COMPLETION.md)

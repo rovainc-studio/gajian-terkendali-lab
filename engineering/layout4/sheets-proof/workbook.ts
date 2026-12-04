@@ -107,7 +107,9 @@ export class RestProofWorkbook implements WorkbookTransport {
     check([active.first, active.count, guard, manifest].every(Number.isSafeInteger) && active.first >= 1 && active.count >= 0 &&
       active.first + active.count <= cap + 1 && guard >= 0 && guard <= cap &&
       manifest >= -1 && manifest < cap && (row === undefined || Number.isSafeInteger(row) && row >= 1 && row <= cap) &&
-      plan.cells.length <= 1024 && plan.cells.every(key => /^(ib|ih|t)\//.test(key)), 'Rencana baca keluar dari batas proof.');
+      plan.cells.length <= 1024 && plan.cells.every(key => /^(ib|ih|t)\//.test(key) ||
+        this.profile === 'pilot-fixture' && /^record\/[1-9][0-9]*$/.test(key) && Number(key.slice(7)) <= guard),
+    'Rencana baca keluar dari batas proof.');
     const history = records(active.first, active.count);
     const keys = [...core, 'guard/' + guard, ...history, ...plan.cells, ...(manifest < 0 ? [] : ['manifest/' + manifest]),
       ...(row === undefined ? [] : ['record/' + row])];

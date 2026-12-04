@@ -11,3 +11,4 @@ summary { cursor: pointer; min-height: 2.75rem; padding: .45rem 0; }
 .limits { margin-top: 1rem; }
 .storage { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.75rem; }
 .storage input { width: 1.2rem; min-height: 1.2rem; }
+.daily-navigation a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ink); }
