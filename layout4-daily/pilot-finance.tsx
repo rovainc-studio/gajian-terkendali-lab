@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { addCalendarDays } from '../engineering/m3_1-native/business-date';
 import { allocate, basisFor, budgetNeedsReview, budgetPresets, comparablePeriods, cycleActual, cycleAt, shiftPayday } from '../engineering/m3_1-native/payday-plan';
 import type { BudgetPreset, BudgetShares, PlanningTransaction } from '../engineering/m3_1-native/payday-plan';
@@ -8,6 +8,7 @@ import type { Intent, RecordEntry, Stamp, State } from '../engineering/layout4/f
 import { emptyPilot } from '../engineering/layout4/pilot-finance';
 import type { Payment, PaymentReference } from '../engineering/layout4/pilot-finance';
 import { Button, Input, Select } from '../src/m2/ui';
+import { RupiahField } from './rupiah-field';
 
 type Write = (make: (stamp: Stamp) => Intent) => void;
 const amount = (value: string) => 'Rp' + BigInt(value).toLocaleString('id-ID');
@@ -25,17 +26,20 @@ function CashAccount({ state, account, label = 'Rekening kas', initialOnly }: {
       .map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</Select>;
 }
 
-function Rupiah({ name, label, signed = false, value }: { name: string; label: string; signed?: boolean; value?: string }) {
+function Rupiah({ name, label, signed = false, value, formatted }: {
+  name: string; label: string; signed?: boolean; value?: string; formatted: boolean;
+}) {
+  if (formatted) return <RupiahField name={name} label={label} signed={signed} defaultValue={value} required />;
   return <Input name={name} label={label} inputMode="numeric" pattern={signed ? '-?[0-9]+' : '[0-9]+'}
     maxLength={21} defaultValue={value} required />;
 }
 
-function SplitFields({ values }: { values?: Payment['allocation'] } = {}) {
+function SplitFields({ values, formatted }: { values?: Payment['allocation']; formatted: boolean }) {
   return <div className="fields">
-    <Rupiah name="principal" label="Pokok (Rp)" value={values?.principal ?? '0'} />
-    <Rupiah name="interest" label="Bunga (Rp)" value={values?.interest ?? '0'} />
-    <Rupiah name="admin" label="Admin (Rp)" value={values?.admin ?? '0'} />
-    <Rupiah name="penalty" label="Denda (Rp)" value={values?.penalty ?? '0'} />
+    <Rupiah formatted={formatted} name="principal" label="Pokok (Rp)" value={values?.principal ?? '0'} />
+    <Rupiah formatted={formatted} name="interest" label="Bunga (Rp)" value={values?.interest ?? '0'} />
+    <Rupiah formatted={formatted} name="admin" label="Admin (Rp)" value={values?.admin ?? '0'} />
+    <Rupiah formatted={formatted} name="penalty" label="Denda (Rp)" value={values?.penalty ?? '0'} />
   </div>;
 }
 
@@ -44,7 +48,13 @@ function split(data: FormData) {
     admin: field(data, 'admin'), penalty: field(data, 'penalty') };
 }
 
-function PaymentAmendment({ state, target, min, write }: { state: State; target: PaymentReference; min: string; write: Write }) {
+function LoanAction({ title, collapsed, children }: { title: string; collapsed: boolean; children: ReactNode }) {
+  return collapsed ? <details><summary>{title}</summary>{children}</details> : children;
+}
+
+function PaymentAmendment({ state, target, min, write, mvp }: {
+  state: State; target: PaymentReference; min: string; write: Write; mvp: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [confirmedSplit, setConfirmedSplit] = useState(!!target.fact.allocation);
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
@@ -61,27 +71,27 @@ function PaymentAmendment({ state, target, min, write }: { state: State; target:
         <div className="fields">
           <CashAccount state={state} account={target.fact.account} label="Rekening koreksi cicilan" />
           <Input label="Tanggal koreksi cicilan" name="date" type="date" defaultValue={target.fact.date} min={min} max={state.today} required />
-          <Rupiah label="Debit pengganti (Rp)" name="debit" value={target.fact.observedDebit} />
+          <Rupiah formatted label="Debit pengganti (Rp)" name="debit" value={target.fact.observedDebit} />
           <Input label="Alasan koreksi cicilan" name="reason" maxLength={120} required />
         </div>
         <label className="storage"><input type="checkbox" checked={confirmedSplit} onChange={event => setConfirmedSplit(event.target.checked)} />
           Pembagian pokok dan biaya sudah dikonfirmasi</label>
-        {confirmedSplit && <SplitFields values={target.fact.allocation} />}
+        {confirmedSplit && <SplitFields formatted values={target.fact.allocation} />}
         <Button type="submit">Simpan koreksi cicilan</Button>
       </form>
-      <form onSubmit={event => {
+      <LoanAction title="Batalkan cicilan ini" collapsed={mvp}><form onSubmit={event => {
         const data = form(event);
         write(stamp => ({ ...stamp, kind: 'debt-cancel', payload: { target, reason: field(data, 'reason') } }));
       }}>
         <Input label="Alasan pembatalan cicilan" name="reason" maxLength={120} required />
         <Button type="submit">Batalkan catatan cicilan</Button>
-      </form>
+      </form></LoanAction>
     </>}
   </details>;
 }
 
-export function PilotCash({ state, write, records, version, productFixture }: {
-  state: State; write: Write; records?: readonly RecordEntry[]; version: number; productFixture: boolean;
+export function PilotCash({ state, write, records, version, productFixture, mvp = false }: {
+  state: State; write: Write; records?: readonly RecordEntry[]; version: number; productFixture: boolean; mvp?: boolean;
 }) {
   const pilot = state.pilot ?? emptyPilot;
   const ledger = useMemo(() => records && reportEvents(records), [records]);
@@ -99,7 +109,7 @@ export function PilotCash({ state, write, records, version, productFixture }: {
           <CashAccount state={state} />
           <Input label="Tanggal penyesuaian" name="date" type="date" defaultValue={state.today}
             min={state.baseline.date} max={state.today} required />
-          <Rupiah label="Perubahan saldo (Rp)" name="delta" signed />
+          <Rupiah formatted={productFixture || mvp} label="Perubahan saldo (Rp)" name="delta" signed />
           <Input label="Alasan penyesuaian" name="reason" maxLength={120} required />
         </div>
         <Button type="submit">Catat penyesuaian</Button>
@@ -108,7 +118,7 @@ export function PilotCash({ state, write, records, version, productFixture }: {
     <section aria-labelledby="pilot-installments">
       <h2 id="pilot-installments">Cicilan dasar</h2>
       <p>Pendaftaran utang tidak menambah saldo kas. Catat pencairan sekali jika dana benar-benar diterima.</p>
-      <form key={version} onSubmit={event => {
+      <LoanAction title="Daftarkan utang baru" collapsed={mvp}><form key={version} onSubmit={event => {
         const data = form(event);
         const priorOpenedOn = field(data, 'priorOpenedOn');
         write(stamp => ({ ...stamp, kind: 'debt-open', payload: {
@@ -117,7 +127,7 @@ export function PilotCash({ state, write, records, version, productFixture }: {
       }}>
         <div className="fields">
           <Input label="Nama utang" name="label" required maxLength={60} />
-          <Rupiah label="Pokok terdaftar (Rp)" name="obligation" />
+          <Rupiah formatted={productFixture || mvp} label="Pokok terdaftar (Rp)" name="obligation" />
           <Input label="Jatuh tempo" name="due" type="date" defaultValue={state.today} min={productFixture ? undefined : state.today} required />
         </div>
         {productFixture && priorDay.ok && <details>
@@ -126,7 +136,7 @@ export function PilotCash({ state, write, records, version, productFixture }: {
           <Input label="Tanggal mulai utang lama" name="priorOpenedOn" type="date" max={priorDay.value} />
         </details>}
         <Button type="submit">Daftarkan utang</Button>
-      </form>
+      </form></LoanAction>
       {pilot.debts.length === 0 && productFixture && <p>Belum ada utang yang dicatat.</p>}
       {pilot.debts.map(debt => {
         const remaining = BigInt(debt.obligation) - BigInt(debt.priorPrincipal ?? '0') - BigInt(debt.principalPaid);
@@ -152,16 +162,16 @@ export function PilotCash({ state, write, records, version, productFixture }: {
               <div className="fields">
                 <CashAccount state={state} initialOnly label="Rekening pada bukti lama" />
                 <Input label="Tanggal bayar prabaseline" name="date" type="date" min={debt.openedOn} max={priorDay.value} required />
-                <Rupiah label="Debit menurut bukti lama (Rp)" name="debit" />
+                <Rupiah formatted={productFixture || mvp} label="Debit menurut bukti lama (Rp)" name="debit" />
                 <Input label="Rujukan bukti pembayaran lama" name="source" maxLength={120} required />
               </div>
-              <SplitFields />
+              <SplitFields formatted={productFixture || mvp} />
               <Button type="submit">Simpan bukti prabaseline</Button>
             </form>
           </details>}
         </>}
         {debt.priorPrincipal === undefined && !debt.disbursed && debt.principalPaid === '0' && !pilot.unallocated.some(row => row.debtId === debt.id) &&
-          <form onSubmit={event => {
+          <LoanAction title="Catat pencairan dana" collapsed={mvp}><form onSubmit={event => {
             const data = form(event);
             write(stamp => ({ ...stamp, kind: 'debt-disburse', payload: { debtId: debt.id,
               account: field(data, 'account'), date: field(data, 'date'), net: field(data, 'net'), fee: field(data, 'fee') } }));
@@ -169,12 +179,12 @@ export function PilotCash({ state, write, records, version, productFixture }: {
             <div className="fields">
               <CashAccount state={state} />
               <Input label="Tanggal pencairan" name="date" type="date" defaultValue={state.today} min={debt.openedOn} max={state.today} required />
-              <Rupiah label="Dana diterima (Rp)" name="net" />
-              <Rupiah label="Biaya dipotong (Rp)" name="fee" value="0" />
+              <Rupiah formatted={productFixture || mvp} label="Dana diterima (Rp)" name="net" />
+              <Rupiah formatted={productFixture || mvp} label="Biaya dipotong (Rp)" name="fee" value="0" />
             </div>
             <Button type="submit">Catat pencairan</Button>
-          </form>}
-        <form key={version} onSubmit={event => {
+          </form></LoanAction>}
+        <LoanAction title="Catat cicilan aktual" collapsed={mvp}><form key={version} onSubmit={event => {
           const data = form(event);
           write(stamp => ({ ...stamp, kind: 'debt-pay', payload: { debtId: debt.id,
             account: field(data, 'account'), date: field(data, 'date'), observedDebit: field(data, 'debit') } }));
@@ -182,17 +192,17 @@ export function PilotCash({ state, write, records, version, productFixture }: {
           <div className="fields">
             <CashAccount state={state} />
             <Input label="Tanggal bayar" name="date" type="date" defaultValue={state.today} min={min} max={state.today} required />
-            <Rupiah label="Debit cicilan aktual (Rp)" name="debit" />
+            <Rupiah formatted={productFixture || mvp} label="Debit cicilan aktual (Rp)" name="debit" />
           </div>
           <Button type="submit">Catat pembayaran</Button>
-        </form>
+        </form></LoanAction>
         {pilot.unallocated.filter(row => row.debtId === debt.id).map(payment => <form key={payment.id} onSubmit={event => {
           const data = form(event);
           write(stamp => ({ ...stamp, kind: 'debt-allocate', payload: {
             paymentId: payment.id, split: split(data), reason: field(data, 'reason') } }));
         }}>
           <p>Cicilan {payment.date} sebesar {amount(payment.observedDebit)} menunggu pembagian. Konfirmasi tidak mengurangi kas lagi.</p>
-          <SplitFields />
+          <SplitFields formatted={productFixture || mvp} />
           <Input label="Rujukan pembagian" name="reason" maxLength={120} required />
           <Button type="submit">Konfirmasi pokok dan biaya</Button>
         </form>)}
@@ -204,7 +214,7 @@ export function PilotCash({ state, write, records, version, productFixture }: {
               ' · Pokok ' + amount(row.allocation.principal) + ' · Bunga ' + amount(row.allocation.interest) +
               ' · Admin ' + amount(row.allocation.admin) + ' · Denda ' + amount(row.allocation.penalty) : ' · Pembagian belum dikonfirmasi'}
             {productFixture && <PaymentAmendment key={target.allocation?.version ?? target.version}
-              state={state} target={target} min={min} write={write} />}
+              state={state} target={target} min={min} write={write} mvp={mvp} />}
           </li>; })}
           {priorRows?.map(({ intent, priorPayment: row }) => intent.kind === 'debt-prior' && row?.allocation
             ? <li key={row.id}>{row.date} · Prabaseline · Debit {amount(row.observedDebit)} · Pokok {amount(row.allocation.principal)}
@@ -255,8 +265,9 @@ function reportEvents(records: readonly RecordEntry[]) {
   return { events: [...events.values()], metadata, payments };
 }
 
-export function PilotReports({ state, records, write, load, readOnly, productFixture }: {
-  state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean; productFixture: boolean;
+export function PilotReports({ state, records, write, load, readOnly, productFixture, section }: {
+  state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean;
+  productFixture: boolean; section?: 'budget' | 'report';
 }) {
   const [mode, setMode] = useState('cycle');
   const [start, setStart] = useState(state.baseline.date);
@@ -283,10 +294,16 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
   const basis = basisFor(currentActual, state.estimate, includeExtra);
   const plan = state.pilot?.budgets.find(row => row.start === current?.start);
   const savedBasis = plan && basisFor(currentActual, state.estimate, plan.includeExtra);
-  return <section aria-labelledby="pilot-reports">
-    <h2 id="pilot-reports">Laporan dan anggaran gajian</h2>
-    {!records && <><p>Verifikasi histori lengkap sebelum melihat angka periode atau menyimpan anggaran.</p>
-      <Button onClick={load}>Verifikasi seluruh histori untuk laporan</Button></>}
+  const titleId = section === 'budget' ? 'pilot-budget' : 'pilot-reports';
+  return <section aria-labelledby={titleId}>
+    <h2 id={titleId}>{section === 'budget' ? 'Anggaran gajian' : section === 'report' ? 'Laporan periode' : 'Laporan dan anggaran gajian'}</h2>
+    {!records && <>
+      <p>{section === 'budget' ? 'Verifikasi histori lengkap sebelum menyimpan anggaran.'
+        : section === 'report' ? 'Verifikasi histori lengkap sebelum melihat angka periode.'
+          : 'Verifikasi histori lengkap sebelum melihat angka periode atau menyimpan anggaran.'}</p>
+      <Button onClick={load}>{section === 'budget' ? 'Verifikasi histori untuk anggaran' : 'Verifikasi seluruh histori untuk laporan'}</Button>
+    </>}
+    {section !== 'budget' && <>
     <Select label="Periode laporan" value={mode} onChange={event => setMode(event.target.value)}>
       <option value="cycle">Siklus gajian berjalan</option><option value="calendar">Bulan kalender ini</option>
       <option value="custom">Rentang tanggal</option>
@@ -320,6 +337,8 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
       </table>
       {(report.unknown !== '0' || previousActual.unknown !== '0') && <p>Sebagian arus masih menunggu klasifikasi.</p>}
     </details> : <p>Cakupan histori sebelumnya belum cukup untuk perbandingan.</p>)}
+    </>}
+    {section !== 'report' && <>
     {productFixture && historicalPlans && historicalPlans.length > 0 && <details>
       <summary>Rencana gajian terdahulu</summary>
       <ul>{historicalPlans.map(row => <li key={row.start}>{row.start} · Kebutuhan dan cicilan {amount(row.shares[0])} ·
@@ -345,12 +364,13 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
         <option value="manual">Manual</option>
       </Select>
       {preset === 'manual' && <div className="fields">
-        <Rupiah label="Kebutuhan dan cicilan (Rp)" name="needs" />
-        <Rupiah label="Keinginan (Rp)" name="wants" />
-        <Rupiah label="Simpanan (Rp)" name="savings" />
+        <Rupiah formatted={productFixture || section !== undefined} label="Kebutuhan dan cicilan (Rp)" name="needs" />
+        <Rupiah formatted={productFixture || section !== undefined} label="Keinginan (Rp)" name="wants" />
+        <Rupiah formatted={productFixture || section !== undefined} label="Simpanan (Rp)" name="savings" />
         <p><label className="storage"><input type="checkbox" name="overage" /> Konfirmasi alokasi di atas dasar jika ada</label></p>
       </div>}
       <Button type="submit">Simpan rencana anggaran</Button>
     </form>}
+    </>}
   </section>;
 }

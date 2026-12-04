@@ -16,3 +16,5 @@ Pratinjau sintetis GT2 v0.5.0 berjalan terpisah dengan `npm run dev:v050`. [Tamp
 Connected v0.5.0 memakai entry opt-in di origin M1 lokal. [Satu urutan uji Google Sheets dummy](docs/GT2_V050_CONNECTED_DUMMY.md)
 
 Mode harian sintetis tersedia melalui `npm run dev:v050` di `http://127.0.0.1:5179/v050.html?harian=1`. [Cakupan, bukti dan kriteria Private Beta](docs/GT2_PRIVATE_BETA_READINESS.md)
+
+Kandidat MVP terbaru mencakup jurnal latihan privat dan build Connected untuk latihan provider. [Panduan satu sesi acceptance](docs/GT2_MVP_ACCEPTANCE.md)

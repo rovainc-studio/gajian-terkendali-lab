@@ -34,7 +34,9 @@ if (hosted) {
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium' });
 
 try {
-  for (const [width, colorScheme] of [[320, 'light'], [390, 'dark'], [768, 'light'], [1440, 'dark']]) {
+  const sizes = [[320, 'light'], [390, 'dark'], [768, 'light'], [1440, 'dark']];
+  if (hostedQc) sizes.splice(1, 0, [375, 'dark'], [430, 'light']);
+  for (const [width, colorScheme] of sizes) {
     const context = await browser.newContext({ viewport: { width, height: 780 }, colorScheme, reducedMotion: 'reduce', hasTouch: width <= 390 });
     const outbound = [], errors = [], paths = [];
     await context.addInitScript(() => {
@@ -90,9 +92,10 @@ try {
       assert.deepEqual(result.violations.map(row => row.id), []);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     };
-    const report = page.getByRole('region', { name: 'Laporan terverifikasi' });
-    const cash = async amount => report.locator('dd', { hasText: amount }).waitFor();
-    const version = async number => report.getByText('Sampai 1 Desember 2026 · versi ' + number, { exact: true }).waitFor();
+    const report = page.getByRole('region', { name: 'Laporan terverifikasi', includeHidden: hostedQc });
+    const reportState = hostedQc ? 'attached' : 'visible';
+    const cash = async amount => report.locator('dd', { hasText: amount }).waitFor({ state: reportState });
+    const version = async number => report.getByText('Sampai 1 Desember 2026 · versi ' + number, { exact: true }).waitFor({ state: reportState });
     const choose = (label, value) => page.getByLabel(label, { exact: true }).selectOption(value);
     const fill = (label, value) => page.getByLabel(label, { exact: true }).fill(value);
     const activate = name => page.getByRole('button', { name, exact: true }).click();
@@ -103,23 +106,30 @@ try {
     await cash('Rp980.000');
     if (hostedQc) {
       await page.waitForFunction(() => document.activeElement?.id === 'report');
-      const journal = page.getByRole('region', { name: 'Catat transaksi' });
+      const journal = page.locator('#transaction').locator('..');
       const trial = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
-      await trial.getByRole('link', { name: 'Catat', exact: true }).focus();
+      const go = name => trial.getByRole('button', { name, exact: true }).click();
+      await trial.getByRole('button', { name: 'Catat', exact: true }).focus();
       await page.keyboard.press('Enter');
-      assert.equal(new URL(page.url()).hash, '#transaction');
+      assert.equal(await trial.getByRole('button', { name: 'Catat', exact: true }).getAttribute('aria-current'), 'page');
+      await page.waitForFunction(() => document.activeElement?.textContent === 'Catat');
       assert.equal(await journal.getByLabel('Rekening asal').inputValue(), 'ops');
       const submit = journal.getByRole('button', { name: 'Simpan transaksi', exact: true });
       const opening = page.getByRole('region', { name: 'Saldo awal dan histori lama' });
       let current = 0;
       if (width === 390) {
+        await go('Kelola');
         await opening.getByText('Revisi saldo awal', { exact: true }).click();
         await opening.getByLabel('Rekening saldo awal').selectOption('ops');
-        await opening.getByLabel('Saldo awal yang benar (Rp)').fill('899990');
+        const openingAmount = opening.getByLabel('Saldo awal yang benar (Rp)', { exact: true });
+        await openingAmount.pressSequentially('899990');
+        assert.equal(await openingAmount.getAttribute('inputmode'), 'numeric');
+        assert.equal(await openingAmount.inputValue(), '899.990');
         await opening.getByLabel('Alasan revisi saldo awal').fill('Uji saldo awal');
         await activate('Simpan revisi saldo awal');
         await version(++current);
         await cash('Rp979.990');
+        await go('Catat');
       }
       const nominal = journal.getByLabel('Nominal (Rp)', { exact: true });
       await nominal.fill('0');
@@ -158,8 +168,10 @@ try {
       await cash(width === 390 ? 'Rp979.540' : 'Rp979.550');
       await cash('Rp80.230');
       if (width === 390) {
-        await report.getByText('Latihan memulihkan simpan').click();
+        await go('Ringkasan');
+        await page.getByText('Periksa atau pulihkan sesi', { exact: true }).click();
         await activate('Siapkan simulasi simpan tertunda');
+        await go('Catat');
         await journal.getByLabel('Nominal (Rp)', { exact: true }).fill('100');
         await submit.click();
         await page.getByRole('status').getByText(/Simpan tertunda/).waitFor();
@@ -168,19 +180,28 @@ try {
         await version(++current);
         await page.waitForFunction(() => document.activeElement?.matches('#transaction + form input[name="amount"]'));
         await cash('Rp979.440');
+        await go('Kelola');
         await opening.getByText(/Saldo awal terkunci/).waitFor();
+        await go('Rencana');
         await page.getByLabel('Hari gajian', { exact: true }).fill('1');
         await page.getByLabel('Perkiraan gaji (Rp)', { exact: true }).fill('800');
         await activate('Simpan jadwal gajian');
         await version(++current);
         await activate('Simpan rencana anggaran');
         await version(++current);
+        await go('Kelola');
         const loans = page.getByRole('region', { name: 'Cicilan dasar' });
+        await loans.getByText('Daftarkan utang baru', { exact: true }).click();
         await loans.getByLabel('Nama utang').fill('Utang fiktif');
-        await loans.getByLabel('Pokok terdaftar (Rp)').fill('400');
+        const principal = loans.getByLabel('Pokok terdaftar (Rp)');
+        await principal.fill('2000000');
+        assert.equal(await principal.getAttribute('inputmode'), 'numeric');
+        assert.equal(await principal.inputValue(), '2.000.000');
+        await principal.fill('400');
         await activate('Daftarkan utang');
         await version(++current);
         await loans.getByText(/Utang fiktif · Sisa pokok/).click();
+        await loans.getByText('Catat cicilan aktual', { exact: true }).click();
         const payment = loans.locator('form').filter({ has: page.getByRole('button', { name: 'Catat pembayaran', exact: true }) });
         await payment.getByLabel('Rekening kas').selectOption('ops');
         await payment.getByLabel('Debit cicilan aktual (Rp)').fill('100');
@@ -193,12 +214,16 @@ try {
         await activate('Konfirmasi pokok dan biaya');
         await version(++current);
         await cash('Rp979.340');
-        const period = page.getByRole('region', { name: 'Laporan dan anggaran gajian' });
+        await go('Laporan');
+        const period = page.getByRole('region', { name: 'Laporan periode' });
         await period.getByText('Bandingkan dengan 1 hari sebelumnya').click();
         assert.deepEqual(await period.getByRole('row').filter({ hasText: 'Pokok terbayar' }).getByRole('cell').allTextContents(), ['Rp0', 'Rp80']);
+        await go('Kelola');
+        await page.getByText('Buka rekening baru', { exact: true }).click();
         await page.getByLabel('Nama rekening baru').fill('Kas baru hari ini');
         await activate('Buka rekening');
         await version(++current);
+        await go('Catat');
         const source = journal.getByLabel('Rekening asal');
         await source.selectOption({ label: 'Kas baru hari ini' });
         await journal.getByLabel('Tanggal transaksi').fill('2026-11-30');
@@ -206,6 +231,51 @@ try {
         await journal.getByLabel('Tanggal transaksi').fill('2026-12-01');
         assert.equal(await source.inputValue(), '');
       }
+      await go('Riwayat');
+      const historyPanel = page.getByRole('region', { name: 'Riwayat transaksi aktif' });
+      await historyPanel.getByRole('button', { name: /Rp250/ }).click();
+      const detail = page.getByRole('dialog');
+      await detail.getByText('Rp250', { exact: true }).waitFor();
+      await accessible();
+      await page.keyboard.press('Escape');
+      assert.equal(await detail.count(), 0);
+      assert(await historyPanel.getByRole('button', { name: /Rp250/ }).evaluate(button => button === document.activeElement));
+      if (width === 390) {
+        await historyPanel.getByRole('button', { name: /Rp400/ }).click();
+        await detail.getByRole('button', { name: 'Tinjau untuk koreksi' }).click();
+        await journal.getByLabel('Alasan koreksi').fill('Koreksi contoh');
+        assert.equal(await nominal.inputValue(), '400');
+        await nominal.fill('300');
+        await journal.getByRole('button', { name: 'Simpan koreksi', exact: true }).click();
+        await version(++current);
+        await cash('Rp979.440');
+        await go('Riwayat');
+        await historyPanel.getByRole('button', { name: /Rp300/ }).click();
+        const cancelToggle = detail.getByText('Batalkan transaksi', { exact: true }).filter({ visible: true });
+        await cancelToggle.click();
+        await detail.getByLabel('Alasan pembatalan').fill('Pembatalan contoh');
+        await detail.getByRole('button', { name: 'Batalkan transaksi', exact: true }).click();
+        await version(++current);
+        await cash('Rp979.760');
+        await historyPanel.getByText('Jejak perubahan transaksi', { exact: true }).click();
+        await historyPanel.getByText(/Pembatalan contoh/).waitFor();
+      }
+      await go('Kelola');
+      const dateLoan = page.getByRole('region', { name: 'Cicilan dasar' });
+      const loanOpening = dateLoan.getByText('Daftarkan utang baru', { exact: true });
+      if (!(await loanOpening.evaluate(summary => summary.parentElement.open))) await loanOpening.click();
+      await dateLoan.getByText('Utang dari sebelum saldo awal', { exact: true }).click();
+      for (const name of ['Jatuh tempo', 'Tanggal mulai utang lama']) {
+        const input = dateLoan.getByLabel(name, { exact: true });
+        assert.equal(await input.getAttribute('type'), 'date');
+        assert(await input.evaluate(element => {
+          const field = element.closest('.field').getBoundingClientRect();
+          const control = element.getBoundingClientRect();
+          return control.width > 0 && control.left >= field.left - 1 && control.right <= field.right + 1;
+        }), name + ' melampaui field pada ' + width);
+      }
+      await accessible();
+      await go('Ringkasan');
       await report.getByText('Selisih', { exact: true }).locator('..').getByText('Rp0', { exact: true }).waitFor();
       await accessible();
       assert.equal(await page.getByRole('button', { name: /Unduh arsip|Pulihkan dari arsip|Simpan checkpoint/ }).count(), 0);

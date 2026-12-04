@@ -17,8 +17,10 @@ import { addCalendarDays } from '../engineering/m3_1-native/business-date';
 import { projectOpenings } from '../engineering/m3_1-native/baseline';
 import { calculateDebit, parseIdr } from '../engineering/m3_1-native/money';
 import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
-import { Button, Input, Select } from '../src/m2/ui';
+import { Button, Dialog, Input, Select } from '../src/m2/ui';
 import { CurrencyInput } from '../src/native-preview/CurrencyInput';
+import { RupiahField, RupiahInput } from './rupiah-field';
+import { MvpGuide } from './MvpGuide';
 import { budgetGroups, canArchive, categoryColors, categoryIcons, defaultCategory } from '../src/native-preview/categories';
 import type { Category, CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
@@ -31,8 +33,11 @@ declare const __GT2_DAILY_CONNECTED__: boolean;
 declare const __GT2_CONNECTED_PILOT__: boolean;
 declare const __GT2_PRODUCT_COMPLETION__: boolean;
 declare const __GT2_HOSTED_QC__: boolean;
+declare const __GT2_CONNECTED_MVP__: boolean;
 const hostedQc = __GT2_DAILY_HOSTED__ && __GT2_HOSTED_QC__;
 const productFixture = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_PRODUCT_COMPLETION__;
+const mvpShell = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_MVP__;
+const DailyAmount = mvpShell ? RupiahInput : CurrencyInput;
 const pilot = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_PILOT__;
 
 const clock = () => new Date(time);
@@ -42,6 +47,10 @@ const money = (value: string) => 'Rp' + format.format(BigInt(value));
 type Client = Layout4<WorkbookTransport, CheckpointDevice>;
 type Entry = Readonly<{ id: string; draft: Draft; category?: Category }>;
 type Edit = Readonly<{ entry: Entry; review: Review }>;
+const productViews = {
+  summary: 'Ringkasan', entry: 'Catat', history: 'Riwayat', plan: 'Rencana', manage: 'Kelola', reports: 'Laporan',
+} as const;
+type ProductView = keyof typeof productViews;
 
 function snapshot(client: Client) {
   const { state } = client.device.read();
@@ -108,7 +117,7 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
   const lastDate = previous?.ok ? previous.value : state.today;
   const [kind, setKind] = useState<Draft['kind']>(edit?.entry.draft.kind ?? 'expense');
   const [date, setDate] = useState(edit?.entry.draft.date ?? lastDate);
-  const [account, setAccount] = useState(edit?.entry.draft.account ?? (hostedQc && !historical
+  const [account, setAccount] = useState(edit?.entry.draft.account ?? (mvpShell && !historical
     ? state.accounts.find(row => row.type === 'operational' && statusAt(row, date) === 'active')?.id ?? '' : ''));
   const [destination, setDestination] = useState(edit?.entry.draft.destination ?? '');
   const [category, setCategory] = useState(edit?.entry.draft.categoryId ?? defaultCategory(kind));
@@ -124,20 +133,20 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
   const receipt = parseIdr(received, 'nonnegative');
   const debit = parseIdr(observedDebit, 'positive');
   const charges = parseIdr(fee || '0', 'nonnegative');
-  const amountError = hostedQc && amount && !nominal.ok ? 'Masukkan nominal rupiah bulat yang lebih besar dari Rp0.' : undefined;
-  const receiptError = hostedQc && kind === 'transfer' && received
+  const amountError = mvpShell && amount && !nominal.ok ? 'Masukkan nominal rupiah bulat yang lebih besar dari Rp0.' : undefined;
+  const receiptError = mvpShell && kind === 'transfer' && received
     ? !receipt.ok ? 'Masukkan nominal diterima dalam rupiah bulat.' :
       nominal.ok && BigInt(receipt.value) > BigInt(nominal.value) ? 'Nominal diterima tidak boleh melebihi nominal kirim.' : undefined
     : undefined;
-  const feeError = hostedQc && kind !== 'income' && !zeroReceipt
+  const feeError = mvpShell && kind !== 'income' && !zeroReceipt
     ? !charges.ok ? 'Masukkan biaya dalam rupiah bulat.' :
       nominal.ok && !calculateDebit(nominal.value, charges.value).ok ? 'Jumlah nominal dan biaya melampaui batas rupiah.' : undefined
     : undefined;
-  const debitError = hostedQc && zeroReceipt && observedDebit && !debit.ok ? 'Masukkan debit positif dalam rupiah bulat.' : undefined;
+  const debitError = mvpShell && zeroReceipt && observedDebit && !debit.ok ? 'Masukkan debit positif dalam rupiah bulat.' : undefined;
   const canSave = !amountError && !receiptError && !feeError &&
-    (!zeroReceipt || reviewed && (hostedQc ? debit.ok : /^[1-9][0-9]*$/.test(observedDebit)));
+    (!zeroReceipt || reviewed && (mvpShell ? debit.ok : /^[1-9][0-9]*$/.test(observedDebit)));
   const categories = state.categories.filter(row => row.kind === kind && (!row.archived || row.id === edit?.entry.draft.categoryId));
-  const categoryId = hostedQc && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
+  const categoryId = mvpShell && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
   function save(event: FormEvent) {
     event.preventDefault();
     if (!canSave) return;
@@ -153,7 +162,7 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
   function changeDate(day: string) {
     setDate(day);
     setReviewed(false);
-    if (!hostedQc) return;
+    if (!mvpShell) return;
     const eligible = eligibleOn(day);
     if (!eligible.some(row => row.id === account)) setAccount('');
     if (!eligible.some(row => row.id === destination)) setDestination('');
@@ -180,16 +189,16 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
       {kind === 'transfer' && <Select label="Rekening tujuan" required value={destination} onChange={event => { setDestination(event.target.value); setReviewed(false); }}>
         <option value="">Pilih rekening</option>{options(account)}
       </Select>}
-      <CurrencyInput label="Nominal (Rp)" name="amount" required value={amount} error={amountError}
+      <DailyAmount label="Nominal (Rp)" name="amount" required value={amount} error={amountError}
         onValueChange={value => { setAmount(value); setReviewed(false); }} />
-      {pilot && kind === 'transfer' && <CurrencyInput label="Nominal diterima (Rp)" value={received}
+      {pilot && kind === 'transfer' && <DailyAmount label="Nominal diterima (Rp)" value={received}
         error={receiptError}
         onValueChange={value => { setReceived(value); setReviewed(false); }} />}
-      {kind !== 'income' && !zeroReceipt && <CurrencyInput label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />}
+      {kind !== 'income' && !zeroReceipt && <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />}
       <Select label="Kategori transaksi" value={categoryId} disabled={kind === 'transfer'} onChange={event => setCategory(event.target.value)}>
         {categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </Select>
-      <Input label="Catatan contoh" value={note} maxLength={120} onChange={event => setNote(event.target.value)} />
+      <Input label={mvpShell ? 'Catatan (opsional)' : 'Catatan contoh'} value={note} maxLength={120} onChange={event => setNote(event.target.value)} />
       {edit && <Input label="Alasan koreksi" value={reason} required maxLength={120} onChange={event => setReason(event.target.value)} />}
       {historical && <Input label="Rujukan transaksi lama" value={reason} required maxLength={120} onChange={event => setReason(event.target.value)} />}
     </div>
@@ -200,11 +209,11 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
     {zeroReceipt && <div className="fields">
       <p>Periksa mutasi rekening asal. Bila ada debit, catat nominal yang benar-benar terpotong sebagai arus belum terklasifikasi.
         Bila tidak ada debit, jangan simpan transaksi.</p>
-      <CurrencyInput label="Debit aktual teramati (Rp)" required value={observedDebit} error={debitError}
+      <DailyAmount label="Debit aktual teramati (Rp)" required value={observedDebit} error={debitError}
         onValueChange={value => { setObservedDebit(value); setReviewed(false); }} />
       <label className="storage"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} />
         Saya sudah memeriksa debit aktual dan penerimaan Rp0</label>
-      {hostedQc && fee !== '' && fee !== '0' && <p>Debit teramati dicatat sekali. Biaya yang dimasukkan sebelumnya tidak ikut dicatat.</p>}
+      {mvpShell && fee !== '' && fee !== '0' && <p>Debit teramati dicatat sekali. Biaya yang dimasukkan sebelumnya tidak ikut dicatat.</p>}
     </div>}
     {pilot && !zeroReceipt && !amountError && !receiptError && !feeError && kind === 'transfer' &&
       /^\d+$/.test(amount) && /^\d*$/.test(received) && /^\d*$/.test(fee) &&
@@ -221,16 +230,17 @@ function registrySubmit(event: FormEvent<HTMLFormElement>, action: (data: FormDa
 }
 
 function Accounts({ state, write }: { state: State; write: (intent: (stamp: Stamp) => Intent) => void }) {
-  return <section aria-labelledby="accounts">
-    <h2 id="accounts">Rekening</h2>
-    <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'account', payload: {
+  const createAccount = <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'account', payload: {
       kind: 'open', accountId: 'rek-' + stamp.id, expectedVersion: stamp.expectedVersion, label: String(data.get('label')).trim(),
       type: data.get('type') === 'savings' ? 'savings' : 'operational',
     } })))}>
       <div className="fields"><Input name="label" label="Nama rekening baru" required maxLength={60} />
         <Select name="type" label="Jenis rekening"><option value="operational">Operasional</option><option value="savings">Simpanan</option></Select></div>
       <Button type="submit">Buka rekening</Button>
-    </form>
+    </form>;
+  return <section aria-labelledby="accounts">
+    <h2 id="accounts">Rekening</h2>
+    {mvpShell ? <details className="product-add"><summary>Buka rekening baru</summary>{createAccount}</details> : createAccount}
     {state.accounts.map(row => {
       const status = statusAt(row, state.today);
       return <details key={row.id}><summary>{row.label} · {status === 'archived' ? 'Diarsipkan' : status === 'hidden' ? 'Disembunyikan' : 'Aktif'}</summary>
@@ -280,9 +290,7 @@ function CategoryVisual({ icon = 'list', color = 'sage' }: Partial<Pick<Category
 }
 
 function Categories({ state, write }: { state: State; write: (intent: (stamp: Stamp) => Intent) => void }) {
-  return <section aria-labelledby="categories">
-    <h2 id="categories">Kategori</h2>
-    <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'category', payload: {
+  const createCategory = <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'category', payload: {
       action: 'create', categoryId: 'kat-' + stamp.id, expectedVersion: stamp.expectedVersion,
       kind: data.get('kind') === 'income' ? 'income' : 'expense',
       style: { name: String(data.get('label')).trim(), ...categoryVisual(data, { icon: 'list', color: 'sage' }), budgetGroup: data.get('kind') === 'income' ? '' : budgetGroup(data) },
@@ -290,7 +298,10 @@ function Categories({ state, write }: { state: State; write: (intent: (stamp: St
       <div className="fields"><Input name="label" label="Nama kategori baru" required maxLength={60} />
         <Select name="kind" label="Jenis kategori"><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option></Select>{pilot && <CategoryBudget />}{productFixture && <CategoryVisual />}</div>
       <Button type="submit">Buat kategori</Button>
-    </form>
+    </form>;
+  return <section aria-labelledby="categories">
+    <h2 id="categories">Kategori</h2>
+    {mvpShell ? <details><summary>Buat kategori baru</summary>{createCategory}</details> : createCategory}
     {state.categories.filter(row => row.origin === 'custom' || canArchive(row) || pilot && row.kind === 'expense').map(row => <details key={row.id}>
       <summary>{row.name} · {kinds[row.kind]}{row.archived ? ' · Diarsipkan' : ''}</summary>
       {(row.origin === 'custom' || pilot && row.kind === 'expense') && <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'category', payload: {
@@ -319,7 +330,7 @@ function Payday({ state, write }: { state: State; write: (intent: (stamp: Stamp)
     })))}>
       <div className="fields">
         <Input name="day" label="Hari gajian" type="number" min={1} max={31} required defaultValue={state.payday.at(-1)?.day ?? 25} />
-        <CurrencyInput label="Perkiraan gaji (Rp)" value={estimate} onValueChange={setEstimate} />
+        <DailyAmount label="Perkiraan gaji (Rp)" value={estimate} onValueChange={setEstimate} />
       </div>
       <Button type="submit">Simpan jadwal gajian</Button>
     </form>
@@ -348,7 +359,8 @@ function OpeningAndHistory({ state, version, records, write }: {
           <div className="fields">
             <Select name="account" label="Rekening saldo awal" required><option value="">Pilih rekening</option>{openings.positions.map(row =>
               <option key={row.accountId} value={row.accountId}>{state.accounts.find(account => account.id === row.accountId)?.label}</option>)}</Select>
-            <Input name="balance" label="Saldo awal yang benar (Rp)" inputMode="text" pattern="-?[0-9]+" required />
+            {mvpShell ? <RupiahField name="balance" label="Saldo awal yang benar (Rp)" signed required /> :
+              <Input name="balance" label="Saldo awal yang benar (Rp)" inputMode="text" pattern="-?[0-9]+" required />}
             <Input name="reason" label="Alasan revisi saldo awal" maxLength={120} required />
           </div>
           <Button type="submit">Simpan revisi saldo awal</Button>
@@ -360,7 +372,7 @@ function OpeningAndHistory({ state, version, records, write }: {
         {' '}{money(row.before)} menjadi {money(row.after)} · {row.reason}</li>)}</ul>
     </details>}
     <details onToggle={event => setHistoryOpen(event.currentTarget.open)}>
-      <summary>Catat transaksi prabaseline</summary>
+      <summary>{mvpShell ? 'Catat transaksi sebelum saldo awal' : 'Catat transaksi prabaseline'}</summary>
       <p>Masukkan fakta dan rujukan yang dapat dibedakan. Catatan ini tidak mengubah saldo, biaya, atau laporan periode berjalan.</p>
       {historyOpen && <TransactionFields key={version} state={state} historical submit={(draft, source) => write(stamp => ({
         ...stamp, kind: 'historical', payload: { draft, source },
@@ -386,6 +398,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [verifiedHistory, setVerifiedHistory] = useState(initial?.pilotHistory);
   const [edit, setEdit] = useState<Edit>();
   const [entryForm, setEntryForm] = useState(0);
+  const [view, setView] = useState<ProductView>('summary');
+  const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
+  const [sheetId, setSheetId] = useState<string>();
+  const viewHeading = useRef<HTMLHeadingElement>(null);
   const [status, setStatus] = useState(initial
     ? initial.client.device.read().state?.pending ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : 'Saldo contoh terverifikasi.'
     : 'Siapkan saldo contoh.');
@@ -399,6 +415,17 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const lock = useRef(false);
   const simulateTimeout = useRef(false);
   const afterPending = useRef<() => void>(undefined);
+
+  function openView(next: ProductView) {
+    setView(next);
+    requestAnimationFrame(() => viewHeading.current?.focus());
+  }
+
+  function focusNominal() {
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>('#transaction + form input[name="amount"]')?.focus();
+    });
+  }
 
   function run(action: () => Promise<void>) {
     if (lock.current) return;
@@ -606,7 +633,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   }
 
   function appendVerifiedHistory(record: RecordEntry, digest: string, checkpoint: string) {
-    if (!productFixture || !verifiedHistory || verifiedHistory.hasOlder ||
+    if (!(productFixture || mvpShell) || !verifiedHistory || verifiedHistory.hasOlder ||
         verifiedHistory.proofDigest !== record.previous || digest !== checkpoint) return false;
     const records = [...verifiedHistory.records, record];
     setVerifiedHistory({ ...verifiedHistory, records, proofDigest: checkpoint });
@@ -635,6 +662,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       if (__GT2_DAILY_CONNECTED__ || !__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable) {
         // A different tab may have originated the shared pending batch.
         await show(client, true);
+        if (mvpShell && accepted && view === 'entry') focusNominal();
         return;
       }
       accepted?.();
@@ -669,29 +697,231 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     ['Biaya', report.fees], ['Selisih', report.difference],
   ] : [];
   const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable || needsRefresh}>{children}</fieldset>;
-  return <main className={hostedQc ? 'hosted-product-qc' : undefined}>
-    <h1>{hostedQc ? 'Latihan harian GT2' : __GT2_DAILY_CONNECTED__ ? 'Jurnal Connected Daily Alpha' : 'Jurnal latihan GT2'}</h1>
+  function submitTransaction(draft: Draft, reason: string) {
+    write(stamp => edit
+      ? { ...stamp, kind: 'correct', payload: { target: edit.review, replacement: draft, reason } }
+      : { ...stamp, kind: 'post', payload: draft }, intent => {
+      const id = intent.kind === 'correct' ? transactionEventId(intent.id) : intent.id;
+      setEntries(rows => [{ id, draft }, ...rows.filter(row => row.id !== edit?.entry.id)]);
+      setEntryForm(value => value + 1);
+      setEdit(undefined);
+      if (mvpShell && view === 'entry') focusNominal();
+    });
+  }
+
+  function entryActions(entry: Entry, state: State, client: Client) {
+    if (initial?.readOnly) return null;
+    const cancel = <form onSubmit={event => registrySubmit(event, data => write(async stamp => ({
+      ...stamp, kind: 'cancel',
+      payload: { target: await client.review(entry.id), reason: String(data.get('reason')).trim() },
+    }), () => {
+      setSheetId(undefined);
+      setEntries(rows => rows.filter(row => row.id !== entry.id));
+      setEdit(current => current?.entry.id === entry.id ? undefined : current);
+      if (mvpShell) requestAnimationFrame(() => viewHeading.current?.focus());
+    }))}>
+      <Input name="reason" label="Alasan pembatalan" required maxLength={120} />
+      <Button type="submit" className={mvpShell ? 'product-danger' : undefined}>Batalkan transaksi</Button>
+    </form>;
+    return <>
+      <Button onClick={() => run(async () => {
+        setEdit({ entry, review: await client.review(entry.id) });
+        if (mvpShell) {
+          setSheetId(undefined);
+          openView('entry');
+        } else requestAnimationFrame(() => document.querySelector<HTMLElement>('#transaction')?.focus());
+      })}>Tinjau untuk koreksi</Button>
+      {productFixture && entry.draft.kind !== 'transfer' && <details>
+        <summary>{mvpShell ? 'Ubah kategori transaksi lama' : 'Reklasifikasi historis'}</summary>
+        <p>Hanya transaksi ini yang dipetakan ulang. Nominal, rekening, dan aturan untuk transaksi baru tetap.</p>
+        {entry.category && <p>Pemetaan tercatat {entry.category.budgetGroup ? budgetGroups[entry.category.budgetGroup] : 'Tanpa pemetaan'}</p>}
+        <form onSubmit={event => registrySubmit(event, data => write(async stamp => {
+          const group = data.get('group');
+          return { ...stamp, kind: 'reclassify', payload: { target: await client.review(entry.id),
+            categoryId: String(data.get('category')), reason: String(data.get('reason')).trim(),
+            ...(group === null || group === 'keep' ? {} : { budgetGroup: group as CategoryStyle['budgetGroup'] }) } };
+        }, () => {
+          setSheetId(undefined);
+          setEdit(current => current?.entry.id === entry.id ? undefined : current);
+        }))}>
+          <div className="fields">
+            <Select name="category" label="Kategori historis" defaultValue={entry.draft.categoryId}>
+              {entry.category?.archived || state.categories.find(row => row.id === entry.draft.categoryId)?.archived
+                ? <option value={entry.draft.categoryId}>{entry.category?.name ?? 'Kategori tercatat'}</option> : null}
+              {state.categories.filter(row => row.kind === entry.draft.kind && !row.archived)
+                .map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+            </Select>
+            {entry.draft.kind === 'expense' && <Select name="group" label="Pemetaan historis" defaultValue="keep">
+              <option value="keep">Pertahankan pemetaan atau ikuti kategori baru</option><option value="">Tanpa pemetaan</option>
+              {Object.entries(budgetGroups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </Select>}
+            <Input name="reason" label="Alasan reklasifikasi" maxLength={120} required />
+          </div>
+          <Button type="submit">Simpan reklasifikasi</Button>
+        </form>
+      </details>}
+      {mvpShell ? <details><summary>Batalkan transaksi</summary>
+        <p>Saldo dan laporan akan dihitung ulang. Alasan pembatalan tetap tersimpan di histori.</p>
+        {cancel}
+      </details> : cancel}
+    </>;
+  }
+
+  function renderProduct(state: State, report: ReturnType<typeof projection>, client: Client, version: number, digest: string) {
+    const readOnly = initial?.readOnly === true;
+    const savingBlocked = busy || pending || unavailable || needsRefresh || readOnly;
+    const currentEntry = entries.find(entry => entry.id === sheetId);
+    const amendments = reportRecords?.filter(({ intent }) => ['correct', 'cancel', 'reclassify'].includes(intent.kind));
+    const accountName = (id: string) => state.accounts.find(account => account.id === id)?.label ?? id;
+    const entryLabel = (entry: Entry) => entry.draft.observedDebit ? 'Debit belum terklasifikasi' : entry.category?.name ??
+      state.categories.find(category => category.id === entry.draft.categoryId)?.name ??
+      kinds[entry.draft.kind];
+    const entrySign = (entry: Entry) => entry.draft.kind === 'income' ? '+' : entry.draft.kind === 'expense' || entry.draft.observedDebit ? '−' : '';
+    const entryDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
+    const dateLabel = (date: string) => entryDate.format(new Date(date + 'T00:00:00Z'));
+    const viewPanel = (name: ProductView, children: ReactNode) => <div className="product-view" hidden={view !== name}>
+      {children}
+    </div>;
+    const ledger = (rows: readonly Entry[]) => <ul className="product-ledger">
+      {rows.map(entry => <li key={entry.id}>
+        <button type="button" className="product-ledger-row" onClick={() => setSheetId(entry.id)}>
+          <span><strong>{entryLabel(entry)}</strong>
+            <span className="product-ledger-meta">{dateLabel(entry.draft.date)} · {accountName(entry.draft.account)}
+              {entry.draft.kind === 'transfer' && entry.draft.destination ? ' → ' + accountName(entry.draft.destination) : ''}</span>
+          </span>
+          <span className="product-ledger-amount" data-direction={entry.draft.kind === 'income' ? 'inflow' : entry.draft.kind === 'expense' ? 'outflow' : undefined}>
+            {entrySign(entry)}{money(entry.draft.observedDebit ?? entry.draft.amount)}
+          </span>
+        </button>
+      </li>)}
+    </ul>;
+
+    return <>
+      <nav aria-label="Bagian jurnal harian" className="product-nav">
+        {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage'].includes(name))
+          .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}
+            onClick={() => openView(name)}>{productViews[name]}</Button>)}
+      </nav>
+      <h2 ref={viewHeading} className="product-view-title" tabIndex={-1}>{productViews[view]}</h2>
+      {viewPanel('summary', <>
+        <section className="product-hero" aria-labelledby="report">
+          <h2 id="report" tabIndex={-1}>Laporan terverifikasi</h2>
+          <p>Sampai {dateLabel(state.today)} · versi {version}</p>
+          {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
+          <dl>{totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
+          <dl>{report.accounts.map(row => <div key={row.id}><dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd></div>)}</dl>
+          {!readOnly && <Button variant="primary" onClick={() => openView('entry')}>Catat transaksi</Button>}
+        </section>
+        <section aria-labelledby="recent-transactions">
+          <div className="product-section-head"><h2 id="recent-transactions">Transaksi terbaru</h2>
+            {entries.length > 0 && <Button variant="quiet" onClick={() => openView('history')}>Lihat riwayat</Button>}
+          </div>
+          {entries.length ? ledger(entries.slice(0, 3)) : <p className="product-empty">Pemasukan, pengeluaran, dan transfer akan muncul di sini.</p>}
+        </section>
+        <MvpGuide mode={hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
+        <details>
+          <summary>Periksa atau pulihkan sesi</summary>
+          {__GT2_DAILY_CONNECTED__ && <div className="controls">
+            <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>Perbarui checkpoint</Button>
+            <Button onClick={() => backup('arsip')} disabled={busy || pending || unavailable || needsRefresh}>Unduh arsip</Button>
+            <Button onClick={() => backup('bukti')} disabled={busy || pending || unavailable || needsRefresh}>Unduh bukti terpisah</Button>
+          </div>}
+          {!readOnly && <div>
+            <p>Uji baca balik saat konfirmasi simpan tertunda.</p>
+            <Button disabled={savingBlocked} onClick={() => {
+              simulateTimeout.current = true;
+              setStatus('Simulasi siap untuk perubahan berikutnya.');
+            }}>Siapkan simulasi simpan tertunda</Button>
+          </div>}
+        </details>
+      </>)}
+      {!readOnly && viewPanel('entry', control(<section aria-labelledby="transaction">
+        <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
+        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
+          submit={submitTransaction} />
+      </section>))}
+      {viewPanel('history', <section aria-labelledby="history">
+        <h2 id="history">Riwayat transaksi aktif</h2>
+        {(!verifiedHistory || verifiedHistory.hasOlder) && <Button disabled={busy || pending || unavailable} onClick={() =>
+          run(() => loadPilotHistory(client, digest, verifiedHistory))}>
+          {verifiedHistory ? 'Baca segmen sebelumnya' : 'Periksa histori terbaru'}
+        </Button>}
+        {verifiedHistory?.hasOlder && <p>Histori mencakup segmen yang sudah diverifikasi.</p>}
+        {entries.length ? ledger(entries) : <p className="product-empty">Belum ada transaksi terverifikasi.</p>}
+        {!!amendments?.length && <details>
+          <summary>Jejak perubahan transaksi</summary>
+          <ul>{amendments.map(({ intent }) => {
+            if (intent.kind !== 'correct' && intent.kind !== 'cancel' && intent.kind !== 'reclassify') return null;
+            const label = intent.kind === 'correct' ? 'Dikoreksi' : intent.kind === 'cancel' ? 'Dibatalkan' : 'Kategori diubah';
+            return <li key={intent.id}>
+              <strong>{label}</strong> · {dateLabel(intent.payload.target.event.date)} · {intent.payload.reason}
+            </li>;
+          })}</ul>
+        </details>}
+      </section>)}
+      {viewPanel('plan', control(<>
+        {!readOnly && <Payday key={refreshEpoch} state={state} write={write} />}
+        <PilotReports section="budget" state={state} write={write} records={reportRecords} readOnly={readOnly} productFixture={productFixture}
+          load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
+      </>))}
+      {!readOnly && viewPanel('manage', control(<>
+        <Accounts state={state} write={write} />
+        <PilotCash mvp state={state} write={write} records={reportRecords} version={version} productFixture={productFixture} />
+        <Categories state={state} write={write} />
+        {productFixture && <OpeningAndHistory state={state} version={version} records={reportRecords} write={write} />}
+      </>))}
+      {viewPanel('reports', control(<PilotReports section="report" state={state} write={write} records={reportRecords} readOnly={readOnly}
+        productFixture={productFixture} load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />))}
+      {currentEntry && <Dialog key={currentEntry.id} drawer className="product-sheet" closeText="Tutup"
+        title={entryLabel(currentEntry)} busy={busy} onClose={() => setSheetId(undefined)}>
+        <dl>
+          <div><dt>{currentEntry.draft.observedDebit ? 'Nominal yang direncanakan' : 'Nominal'}</dt><dd>{money(currentEntry.draft.amount)}</dd></div>
+          <div><dt>Tanggal</dt><dd>{dateLabel(currentEntry.draft.date)}</dd></div>
+          <div><dt>Rekening</dt><dd>{accountName(currentEntry.draft.account)}</dd></div>
+          {currentEntry.draft.destination && <div><dt>Tujuan</dt><dd>{accountName(currentEntry.draft.destination)}</dd></div>}
+          {currentEntry.draft.received && <div><dt>Diterima</dt><dd>{money(currentEntry.draft.received)}</dd></div>}
+          {currentEntry.draft.observedDebit && <div><dt>Debit teramati</dt><dd>{money(currentEntry.draft.observedDebit)}</dd></div>}
+          {!!currentEntry.draft.fee && currentEntry.draft.fee !== '0' && <div><dt>Biaya tambahan</dt><dd>{money(currentEntry.draft.fee)}</dd></div>}
+        </dl>
+        {currentEntry.draft.note && <p>{currentEntry.draft.note}</p>}
+        {control(entryActions(currentEntry, state, client))}
+        {pending && <Button onClick={() => { setSheetId(undefined); retry(); }} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
+      </Dialog>}
+    </>;
+  }
+
+  return <main className={mvpShell ? 'product-shell' : undefined} data-theme={mvpShell ? theme : undefined}>
+    {mvpShell ? <header className="product-header">
+      <div className="product-header-copy">
+        <h1>Gajian Terkendali</h1>
+        <p>{hostedQc ? 'Latihan dengan data fiktif. Perubahan hanya ada di tab ini.' :
+          initial?.readOnly ? 'Workbook latihan · baca saja' : 'Workbook latihan terhubung'}</p>
+      </div>
+      <Select label="Tema" value={theme} onChange={event => setTheme(event.target.value as typeof theme)}>
+        <option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option>
+      </Select>
+    </header> : <><h1>{hostedQc ? 'Latihan harian GT2' : __GT2_DAILY_CONNECTED__ ? 'Jurnal Connected Daily Alpha' : 'Jurnal latihan GT2'}</h1>
     <p>{hostedQc ? 'Gunakan data fiktif. Perubahan hanya ada di tab ini dan hilang saat halaman dimuat ulang.' : __GT2_DAILY_HOSTED__
       ? 'Pratinjau privat untuk latihan. Gunakan angka dan nama fiktif. Sesi direset saat halaman dimuat ulang atau ditutup.'
       : __GT2_DAILY_CONNECTED__
         ? 'Gunakan angka dan nama fiktif pada workbook dummy yang diaktifkan.'
         : __GT2_DAILY_REST__
         ? 'Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal. Gunakan angka dan nama fiktif. Sesi berakhir saat halaman dimuat ulang.'
-        : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p>
-    <div className={hostedQc && !!state ? 'qc-status' : undefined}>
-      <p role="status">{hostedQc && busy ? 'Sedang memverifikasi…' : status}</p>
+        : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p></>}
+    <div className={mvpShell ? 'product-status' : undefined} data-attention={pending || unavailable || needsRefresh ? 'true' : undefined}>
+      <p role="status">{mvpShell && busy ? 'Sedang memverifikasi…' : status}</p>
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
     </div>
-    {__GT2_DAILY_CONNECTED__ ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
+    {__GT2_DAILY_CONNECTED__ && (!mvpShell || !state || needsRefresh) ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
       Perbarui checkpoint
     </Button> : null}
-    {!state || !report || !client ? !__GT2_DAILY_CONNECTED__ && !pending && <section aria-labelledby="setup"><h2 id="setup">Saldo awal · 1 November 2026</h2>
+    {!state || !report || !client ? !__GT2_DAILY_CONNECTED__ && !pending && <section aria-labelledby="setup"><h2 id="setup">{mvpShell ? 'Mulai latihan' : 'Saldo awal · 1 November 2026'}</h2>
       {control(<>
       {localOrigin && <p><label className="storage"><input type="checkbox" checked={durable} onChange={event => setDurable(event.target.checked)} />
         Simpan checkpoint latihan di browser ini</label></p>}
-      <form onSubmit={setup}>{hostedQc ? <p>Mulai dengan saldo contoh Rp980.000. Gunakan menu Saldo awal untuk mencoba revisi.</p> : <div className="fields">
-        <CurrencyInput label="Kas operasional (Rp)" required value={accounts.ops} onValueChange={ops => setAccounts({ ...accounts, ops })} />
-        <CurrencyInput label="Dana simpanan (Rp)" required value={accounts.savings} onValueChange={savings => setAccounts({ ...accounts, savings })} />
+      <form onSubmit={setup}>{hostedQc ? <p>Mulai dengan saldo contoh Rp980.000. Buka Kelola untuk mencoba revisi saldo awal.</p> : <div className="fields">
+        <DailyAmount label="Kas operasional (Rp)" required value={accounts.ops} onValueChange={ops => setAccounts({ ...accounts, ops })} />
+        <DailyAmount label="Dana simpanan (Rp)" required value={accounts.savings} onValueChange={savings => setAccounts({ ...accounts, savings })} />
       </div>}<Button type="submit" variant="primary">Mulai sesi latihan</Button></form>
       {!__GT2_DAILY_HOSTED__ && !__GT2_DAILY_REST__ && durable && <>
         <p>Sesi tersimpan memakai workbook sintetis selama proses lokal berjalan. Simpan arsip dan bukti secara terpisah untuk pemulihan.</p>
@@ -704,7 +934,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           </form>
         </details>
       </>}
-      </>)}</section> : <>
+      </>)}{mvpShell && <MvpGuide mode="practice" stage="setup" />}</section>
+    : mvpShell ? renderProduct(state, report, client, confirmed.version, confirmed.digest) : <>
       <section aria-labelledby="report">
         <h2 id="report" tabIndex={hostedQc ? -1 : undefined}>Laporan terverifikasi</h2>
         <p>Sampai 1 Desember 2026 · versi {confirmed.version}</p>
@@ -741,14 +972,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         {!initial?.readOnly && <section aria-labelledby="transaction">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
           <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
-            submit={(draft, reason) => write(stamp => edit ? { ...stamp, kind: 'correct', payload: { target: edit.review, replacement: draft, reason } }
-              : { ...stamp, kind: 'post', payload: draft }, intent => {
-              const id = intent.kind === 'correct' ? transactionEventId(intent.id) : intent.id;
-              setEntries(rows => [{ id, draft }, ...rows.filter(row => row.id !== edit?.entry.id)]);
-              setEntryForm(value => value + 1);
-              setEdit(undefined);
-              if (hostedQc) requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#transaction + form input[name="amount"]')?.focus());
-            })} />
+            submit={submitTransaction} />
         </section>}
         <section aria-labelledby="history">
           <h2 id="history">{productFixture ? 'Riwayat transaksi aktif' : 'Transaksi aktif sesi ini'}</h2>
@@ -761,46 +985,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           {entries.map(entry => <details key={entry.id}>
             <summary>{kinds[entry.draft.kind]} · {entry.draft.date} · {money(entry.draft.amount)}
               {productFixture && entry.category && ' · ' + entry.category.name}</summary>
-            {!initial?.readOnly && <><Button onClick={() => run(async () => {
-              setEdit({ entry, review: await client.review(entry.id) });
-              requestAnimationFrame(() => document.querySelector<HTMLElement>('#transaction')?.focus());
-            })}>Tinjau untuk koreksi</Button>
-            {productFixture && entry.draft.kind !== 'transfer' && <details>
-              <summary>Reklasifikasi historis</summary>
-              <p>Hanya transaksi ini yang dipetakan ulang. Nominal, rekening, dan aturan untuk transaksi baru tetap.</p>
-              {entry.category && <p>Pemetaan tercatat {entry.category.budgetGroup ? budgetGroups[entry.category.budgetGroup] : 'Tanpa pemetaan'}</p>}
-              <form onSubmit={event => registrySubmit(event, data => write(async stamp => {
-                const group = data.get('group');
-                return { ...stamp, kind: 'reclassify', payload: { target: await client.review(entry.id),
-                  categoryId: String(data.get('category')), reason: String(data.get('reason')).trim(),
-                  ...(group === null || group === 'keep' ? {} : { budgetGroup: group as CategoryStyle['budgetGroup'] }) } };
-              }, () => setEdit(current => current?.entry.id === entry.id ? undefined : current)))}>
-                <div className="fields">
-                  <Select name="category" label="Kategori historis" defaultValue={entry.draft.categoryId}>
-                    {entry.category?.archived || state.categories.find(row => row.id === entry.draft.categoryId)?.archived
-                      ? <option value={entry.draft.categoryId}>{entry.category?.name ?? 'Kategori tercatat'}</option> : null}
-                    {state.categories.filter(row => row.kind === entry.draft.kind && !row.archived)
-                      .map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-                  </Select>
-                  {entry.draft.kind === 'expense' && <Select name="group" label="Pemetaan historis" defaultValue="keep">
-                    <option value="keep">Pertahankan pemetaan atau ikuti kategori baru</option><option value="">Tanpa pemetaan</option>
-                    {Object.entries(budgetGroups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                  </Select>}
-                  <Input name="reason" label="Alasan reklasifikasi" maxLength={120} required />
-                </div>
-                <Button type="submit">Simpan reklasifikasi</Button>
-              </form>
-            </details>}
-            <form onSubmit={event => registrySubmit(event, data => write(async stamp => ({
-              ...stamp, kind: 'cancel',
-              payload: { target: await client.review(entry.id), reason: String(data.get('reason')).trim() },
-            }), () => {
-              setEntries(rows => rows.filter(row => row.id !== entry.id));
-              setEdit(current => current?.entry.id === entry.id ? undefined : current);
-            }))}>
-              <Input name="reason" label="Alasan pembatalan" required maxLength={120} />
-              <Button type="submit">Batalkan transaksi</Button>
-            </form></>}
+            {entryActions(entry, state, client)}
           </details>)}
           {productFixture && reportRecords?.some(row => row.intent.kind === 'reclassify') && <details>
             <summary>Jejak reklasifikasi historis</summary>
@@ -820,11 +1005,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         </>}
       </>)}
     </>}
-    <p className="limits">{pilot
+    {!mvpShell && <p className="limits">{pilot
       ? 'Pilot mencakup satu pencairan per utang. ' +
         (productFixture ? 'Histori prabaseline menggunakan rujukan fiktif dan tidak diposting ulang ke kas. ' :
           'Koreksi cicilan, histori prabaseline, dan transfer dengan penerimaan Rp0 belum tersedia. ')
-      : 'Anggaran, utang, penyesuaian saldo, dan transfer dengan nominal kirim dan terima berbeda belum tersedia. '}{__GT2_DAILY_CONNECTED__ ? 'Perubahan dibatasi pada workbook dummy sesi ini.' : 'Seluruh perubahan disimulasikan dalam sesi ini.'}</p>
+      : 'Anggaran, utang, penyesuaian saldo, dan transfer dengan nominal kirim dan terima berbeda belum tersedia. '}{__GT2_DAILY_CONNECTED__ ? 'Perubahan dibatasi pada workbook dummy sesi ini.' : 'Seluruh perubahan disimulasikan dalam sesi ini.'}</p>}
   </main>;
 }
 

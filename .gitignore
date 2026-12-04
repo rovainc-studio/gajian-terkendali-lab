@@ -171,3 +171,6 @@ vite.config.ts.timestamp-*
 
 /dist-layout4-connected-actual-pilot/
 /dist-layout4-connected-pilot-rehearsal/
+/dist-layout4-connected-product/
+/dist-layout4-connected-product-rehearsal/
+/dist-layout4-connected-product-actual/

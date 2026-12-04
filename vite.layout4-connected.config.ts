@@ -8,7 +8,7 @@ import { defineConfig } from 'vite';
 import type { IncomingMessage } from 'node:http';
 import { checkDailyApproval, DailyRun, repository } from './layout4-connected/approval';
 import { checkPilotApproval, PilotRun } from './layout4-connected/pilot-approval';
-import { pilotRequestGapMs } from './layout4-connected/pilot-policy';
+import { pilotRequestGapMs, productPilotScope } from './layout4-connected/pilot-policy';
 import { OWNER, RUN, SheetsProvider } from './layout4-daily-rest/provider-fixture';
 import { ProofHttpError } from './engineering/layout4/sheets-proof/http';
 import { CAP } from './engineering/layout4/sheets-proof/protocol';
@@ -24,6 +24,7 @@ function pilotRequest(raw: string) {
   return { kind, target: kind === 'file' && fileId ? createHash('sha256').update(fileId).digest('hex') : undefined } as const;
 }
 const pilotOutput = fileURLToPath(new URL('./dist-layout4-connected-actual-pilot', import.meta.url));
+const productActualOutput = fileURLToPath(new URL('./dist-layout4-connected-product-actual', import.meta.url));
 const git = (...args: string[]) => execFileSync('git', args, {
   encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();
@@ -43,13 +44,21 @@ async function payload(request: IncomingMessage, limit: number) {
 }
 
 export default defineConfig(({ mode, command, isPreview }) => {
-  const actualPilot = mode === 'connected-actual-pilot';
-  const rehearsal = mode === 'connected-pilot-rehearsal';
+  const actualProductPilot = mode === 'connected-product-actual';
+  const actualPilot = mode === 'connected-actual-pilot' || actualProductPilot;
+  const product = mode === 'connected-product';
+  const productRehearsal = mode === 'connected-product-rehearsal';
+  const rehearsal = mode === 'connected-pilot-rehearsal' || productRehearsal;
   const boundedPilot = actualPilot || rehearsal;
   const actual = mode === 'connected-actual' || actualPilot;
-  const pilot = mode === 'connected-pilot' || boundedPilot;
+  const pilot = mode === 'connected-pilot' || product || boundedPilot;
   const sha = actualPilot ? git('rev-parse', 'HEAD') : undefined;
-  if (actualPilot && git('status', '--porcelain', '--untracked-files=no')) throw new Error('Commit kandidat pilot harus bersih.');
+  if (actualPilot && git('status', '--porcelain', actualProductPilot ? '--untracked-files=normal' : '--untracked-files=no')) {
+    throw new Error('Commit kandidat pilot harus bersih.');
+  }
+  const actualPilotOutput = actualProductPilot ? productActualOutput : pilotOutput;
+  const pilotMeta = sha ? ['<meta name="gt2-pilot-sha" content="' + sha + '">',
+    '<meta name="gt2-pilot-profile" content="' + mode + '">'] : [];
   if (command === 'serve' && !isPreview) throw new Error('Gunakan build dan preview loopback Connected Daily.');
   const google = actual ? ' https://accounts.google.com/gsi/' : '';
   return {
@@ -57,11 +66,16 @@ export default defineConfig(({ mode, command, isPreview }) => {
     publicDir: false,
     envDir: false,
     envPrefix: [],
-    define: { __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_CONNECTED_ACTUAL__: actual, __GT2_CONNECTED_PILOT__: pilot, __GT2_BOUNDED_PILOT__: boundedPilot, __GT2_PRODUCT_COMPLETION__: mode === 'connected-pilot' },
+    define: {
+      __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true,
+      __GT2_CONNECTED_ACTUAL__: actual, __GT2_CONNECTED_PILOT__: pilot, __GT2_BOUNDED_PILOT__: boundedPilot,
+      __GT2_CONNECTED_MVP__: product || productRehearsal || actualProductPilot,
+      __GT2_PRODUCT_COMPLETION__: mode === 'connected-pilot' || product,
+    },
     resolve: { alias: { 'node:crypto': fileURLToPath(new URL('./layout4-review/browser-crypto.ts', import.meta.url)) } },
     plugins: [{
       name: 'layout4-connected-loopback',
-      transformIndexHtml: sha ? html => html.replace('</head>', '<meta name="gt2-pilot-sha" content="' + sha + '"></head>') : undefined,
+      transformIndexHtml: sha ? html => html.replace('</head>', pilotMeta.join('') + '</head>') : undefined,
       configurePreviewServer(server) {
         if (server.config.preview.host !== host || server.config.preview.port !== port) throw new Error('Gunakan origin M1 ' + origin);
         const fixtureRun = pilot ? randomUUID() : RUN;
@@ -72,9 +86,14 @@ export default defineConfig(({ mode, command, isPreview }) => {
         let clientId: string | undefined;
         let approvedOwner = OWNER;
         if (actualPilot) {
-          const id = checkPilotApproval(process.env.GT2_ACTUAL_PILOT_APPROVAL ?? '', sha!, issueComment);
-          if (!readFileSync(resolve(pilotOutput, 'index.html'), 'utf8').includes('name="gt2-pilot-sha" content="' + sha + '"')) {
-            throw new Error('Build pilot tidak cocok dengan commit persetujuan.');
+          if (actualProductPilot && resolve(server.config.root, server.config.build.outDir) !== actualPilotOutput) {
+            throw new Error('Preview pilot produk harus memakai direktori build kandidat yang diverifikasi.');
+          }
+          const id = checkPilotApproval(process.env.GT2_ACTUAL_PILOT_APPROVAL ?? '', sha!, issueComment,
+            actualProductPilot ? productPilotScope : undefined);
+          const page = readFileSync(resolve(actualPilotOutput, 'index.html'), 'utf8');
+          if (!pilotMeta.every(tag => page.includes(tag))) {
+            throw new Error('Build pilot tidak cocok dengan commit atau mode persetujuan.');
           }
           const email = process.env.GT2_CONNECTED_OWNER_EMAIL?.trim().toLowerCase() ?? '';
           if (!/^[^ @]+@[^ @]+\.[^ @]+$/.test(email)) throw new Error('Masukkan akun uji untuk proyek M1.');
@@ -184,7 +203,9 @@ export default defineConfig(({ mode, command, isPreview }) => {
         'X-Robots-Tag': 'noindex, nofollow, noarchive',
       },
     },
-    build: { outDir: actualPilot ? pilotOutput : rehearsal ? '../dist-layout4-connected-pilot-rehearsal' :
+    build: { outDir: actualPilot ? actualPilotOutput : product ? '../dist-layout4-connected-product' :
+      productRehearsal ? '../dist-layout4-connected-product-rehearsal' :
+      rehearsal ? '../dist-layout4-connected-pilot-rehearsal' :
       actual ? '../dist-layout4-connected-actual' : pilot ? '../dist-layout4-connected-pilot' : '../dist-layout4-connected',
       emptyOutDir: true, sourcemap: false, license: true },
   };

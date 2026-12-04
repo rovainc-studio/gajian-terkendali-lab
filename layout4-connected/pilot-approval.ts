@@ -3,17 +3,19 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repository } from './approval';
 import { pilotBudgets, pilotMinutes, pilotRequestGapMs, pilotRollingAttempts, pilotScope } from './pilot-policy';
+import type { productPilotScope } from './pilot-policy';
 import type { PilotRole } from './pilot-policy';
 import type { Channel } from '../engineering/layout4/sheets-proof/protocol';
 
-export function checkPilotApproval(url: string, sha: string, lookup: (id: string) => unknown) {
+export function checkPilotApproval(url: string, sha: string, lookup: (id: string) => unknown,
+  scope: typeof pilotScope | typeof productPilotScope = pilotScope) {
   const found = /^https:\/\/github\.com\/rovainc-studio\/gajian-terkendali-lab\/issues\/41#issuecomment-([1-9][0-9]*)$/.exec(url);
   if (!found || BigInt(found[1]) <= 7379741386n || !/^[a-f0-9]{40}$/.test(sha)) throw new Error('Pilot membutuhkan persetujuan baru untuk commit kandidat.');
   const id = found[1];
   const comment = lookup(id) as { id?: number; user?: { id?: number }; issue_url?: string; body?: string; updated_at?: string };
   if (String(comment?.id) !== id || comment.user?.id !== 161348226 ||
       comment.issue_url !== 'https://api.github.com/repos/' + repository + '/issues/41' ||
-      comment.body?.trim() !== pilotScope + '\nCandidate SHA: ' + sha) {
+      comment.body?.trim() !== scope + '\nCandidate SHA: ' + sha) {
     throw new Error('Otorisasi pilot tidak cocok dengan scope dan commit.');
   }
   return id;
