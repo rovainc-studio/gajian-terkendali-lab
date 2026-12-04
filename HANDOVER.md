@@ -256,3 +256,7 @@ Build Connected memakai UI yang sama di atas engine serta jalur REST yang sudah 
 Workflow Hosted Product QC mematok kandidat PR #80 dan artefak PR #77 sebagai pemulihan. Preflight baca-saja membuktikan versi yang sedang memegang alias, manifest kedua versi, kredensial, Access, serta baseline produksi dan Hosted Daily. Jika kandidat yang memegang alias gagal verifikasi, workflow dapat mengunggah ulang byte PR #77 satu kali ke branch yang sama. Workflow memverifikasi alias dan hostname immutable hasil pemulihan sebelum menyentuh deployment kandidat gagal. [Runbook rilis dan pemulihan](docs/GT2_HOSTED_PRODUCT_QC.md#workflow-github-actions-hosted-product-qc)
 
 Panduan pengguna mengikuti alur setup, jurnal, pairing, dan pemulihan yang tersedia. Uji fixture membedakan cakupan Hosted QC dari cakupan Connected pilot aktual. [Panduan pengguna dan cakupan Connected](docs/GT2_MVP_USER_GUIDE.md) · [Sesi acceptance](docs/GT2_MVP_ACCEPTANCE.md)
+
+## GT2 · Design Integration
+
+Jurnal Layout 4 mengadopsi referensi v0.5.0 untuk ringkasan, rel desktop, navigasi bawah, filter riwayat, dan pengaturan. Bukti visual dan pemeriksaan input mendampingi kandidat yang sama untuk Hosted Product QC dan Connected. Alias Product QC yang aktif memakai PR #80, yang dipatok sebagai artefak pemulihan untuk rilis penerus. Publikasi privat dan sesi Google aktual masing-masing memerlukan otorisasi baru. [Bukti dan persiapan](docs/GT2_DESIGN_INTEGRATION.md)

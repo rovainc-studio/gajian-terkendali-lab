@@ -12,6 +12,10 @@ on:
         description: Exact current main SHA containing this workflow
         required: true
         type: string
+      candidate_manifest:
+        description: Reviewed SHA-256 manifest of the candidate build
+        required: true
+        type: string
       workflow_pr:
         description: Merged PR containing the independently reviewed QC workflow
         type: string
@@ -45,30 +49,33 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: 8261bd56b333dc1945585968a9ec5e1c291804ec
+          ref: ${{ github.sha }}
           path: reviewed-candidate
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: 830b410677a1ee2d3c48ea70adc4eb7f0f999a42
+          ref: 8261bd56b333dc1945585968a9ec5e1c291804ec
           path: reviewed-rollback
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: "Rebuild the pinned PR #80 candidate twice"
+      - name: "Rebuild the exact main candidate twice"
         working-directory: reviewed-candidate
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm --silent run prepare:gt2-hosted-rc -- 8261bd56b333dc1945585968a9ec5e1c291804ec
+          npm --silent run prepare:gt2-hosted-rc -- "$GITHUB_SHA"
           npm run build:gt2-hosted-qc -- --outDir "$RUNNER_TEMP/gt2-product-qc/candidate"
-      - name: "Rebuild the pinned PR #77 rollback twice"
+      - name: "Rebuild the pinned PR #80 rollback twice"
         working-directory: reviewed-rollback
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm --silent run prepare:gt2-hosted-rc -- 830b410677a1ee2d3c48ea70adc4eb7f0f999a42
+          npm --silent run prepare:gt2-hosted-rc -- 8261bd56b333dc1945585968a9ec5e1c291804ec
           npm run build:gt2-hosted-qc -- --outDir "$RUNNER_TEMP/gt2-product-qc/rollback"
       - name: Verify gates and package reviewed bytes
+        env:
+          GT2_QC_CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
+          GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
         run: |
           python3 -B ops/layout4-delivery/test_daily_release.py
           python3 -B ops/layout4-delivery/test_product_qc_release.py
@@ -102,6 +109,7 @@ jobs:
       - name: Check Product QC isolation, Access, credentials and cost
         env:
           GT2_QC_ACCESS_WINDOW: ${{ inputs.access_window }}
+          GT2_QC_CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
           GITHUB_TOKEN: ${{ github.token }}
           GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -111,7 +119,7 @@ jobs:
         run: python3 -B ops/layout4-delivery/product_qc_release.py preflight "$RUNNER_TEMP/gt2-product-qc/candidate" "$RUNNER_TEMP/gt2-product-qc/rollback"
 
   publish:
-    name: "Publish Product QC Preview (PR #80)"
+    name: "Publish Product QC Preview (Design Integration)"
     if: inputs.mode == 'publish'
     needs: verify
     permissions:
@@ -139,6 +147,7 @@ jobs:
         env:
           GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           GT2_QC_ACCESS_WINDOW: ${{ inputs.access_window }}
+          GT2_QC_CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
           GT2_QC_WORKFLOW_PR: ${{ inputs.workflow_pr }}
           GT2_QC_WORKFLOW_REVIEW: ${{ inputs.workflow_review }}
           GT2_QC_AUTHORIZATION: ${{ inputs.authorization }}
