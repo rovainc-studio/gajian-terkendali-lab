@@ -319,8 +319,9 @@ try {
         await debtTitle.waitFor();
         if (!await debtTitle.evaluate(summary => summary.parentElement.open)) await debtTitle.click();
         const debt = debtTitle.locator('..');
-        const payment = debt.locator('form').filter({ has: debt.getByRole('button', { name: 'Catat pembayaran', exact: true }) });
-        if (!(await payment.isVisible())) await debt.getByText('Bayar cicilan', { exact: true }).click();
+        const paymentTitle = debt.locator('summary').filter({ hasText: /^Bayar cicilan$/ });
+        if (!await paymentTitle.evaluate(summary => summary.parentElement.open)) await paymentTitle.click();
+        const payment = paymentTitle.locator('..').locator('form');
         await payment.getByLabel('Rekening kas').selectOption('ops');
         await payment.getByLabel('Debit cicilan aktual (Rp)').fill('50');
         await payment.getByLabel('Rincian pembayaran').selectOption('split');
