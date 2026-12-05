@@ -353,7 +353,7 @@ body:has(.product-shell) { background: light-dark(#f3f7f5, #151d1a); }
 .product-shell .product-cash-breakdown { padding-top: .9rem; border-top: 1px solid #ffffff35; gap: .8rem; }
 .product-shell .product-cash-breakdown dd { font-weight: 720; }
 .product-shell .product-quick-actions { grid-area: quick; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
-.product-shell .product-quick-action { margin: 0; min-width: 0; padding: .8rem .3rem; display: grid; justify-items: center; gap: .4rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 1rem; font-size: .82rem; font-weight: 720; }
+.product-shell .button.product-quick-action { margin: 0; min-width: 0; padding: .8rem .3rem; display: grid; justify-items: center; gap: .4rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 1rem; font-size: .82rem; font-weight: 720; }
 .product-shell .product-quick-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .9rem; }
 .product-shell [data-kind="income"] .product-quick-icon { color: var(--in); background: var(--in-tint); }
 .product-shell [data-kind="expense"] .product-quick-icon { color: var(--out); background: var(--out-tint); }
