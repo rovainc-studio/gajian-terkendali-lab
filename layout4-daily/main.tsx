@@ -27,6 +27,7 @@ import type { Category, CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './style.css';
 import './editorial.css';
+import './visual-grid.css';
 import { PaymentBreakdown, PilotCash, PilotReports, ProductInsights, paymentPayload, remainingPrincipal } from './pilot-finance';
 import type { DebtPaymentPayload } from './pilot-finance';
 import type { Payment } from '../engineering/layout4/pilot-finance';
@@ -919,26 +920,45 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       else groups.set(date, [entry]);
     }
 
+    const transactionPanel = !readOnly && editable(<section className="product-compose" aria-labelledby="transaction">
+        <div className="product-section-head">
+          <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
+        </div>
+        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
+          submit={submitTransaction} initialKind={entryKind} openDebts={() => openView('debt')}
+          submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
+            setEntryForm(value => value + 1);
+            focusNominal();
+          })} />
+      </section>);
     return <>
-      <div className="product-page-head">
+      <div className="product-page-head" data-view={view}>
         <h2 ref={viewHeading} className="product-view-title" tabIndex={-1}>{productViews[view]}</h2>
         {view === 'summary' && !readOnly && <Button variant="primary" onClick={() => openView('entry')}>
           <ProductGlyph name="entry" /> Catat transaksi
         </Button>}
       </div>
+      <div className={'product-dashboard-layout' + (view === 'summary' ? ' is-summary' : '') + (readOnly ? ' is-readonly' : '')} hidden={view !== 'summary' && view !== 'entry'}>
       {viewPanel('summary', <>
         <section className="product-overview" aria-labelledby="report">
-          <div className="product-hero">
-            <h3 id="report" tabIndex={-1}>Laporan terverifikasi</h3>
-            <p>Sampai {dateLabel(state.today)} · versi {version}</p>
-            {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
-            <dl className="product-cash">
-              <div><dt>Kas tersedia</dt><dd>{money(report.operational)}</dd></div>
-            </dl>
-            <dl className="product-cash-breakdown">
-              <div><dt>Tabungan</dt><dd>{money(report.savings)}</dd></div>
-              <div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div>
-            </dl>
+          <div className="product-metrics">
+            <div className="product-metric product-metric-balance">
+              <span className="product-metric-icon"><ProductGlyph name="manage" /></span>
+              <h3 id="report" className="product-sr-only" tabIndex={-1}>Laporan terverifikasi</h3>
+              <dl><div><dt>Kas tersedia</dt><dd>{money(report.operational)}</dd></div></dl>
+              <p className="product-metric-note">Sampai {dateLabel(state.today)} · versi {version}</p>
+              {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
+            </div>
+            <div className="product-metric">
+              <span className="product-metric-icon" data-kind="expense"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="M6 18 18 6M7 6h11v11" /></svg></span>
+              <dl><div><dt>Pengeluaran</dt><dd>{money(report.expenses)}</dd></div></dl>
+              <p className="product-metric-note">Sejak saldo awal</p>
+            </div>
+            <div className="product-metric">
+              <span className="product-metric-icon"><ProductGlyph name="plan" /></span>
+              <dl><div><dt>Tabungan</dt><dd>{money(report.savings)}</dd></div></dl>
+              <p className="product-metric-note">Total kas <strong>{money(report.tracked)}</strong></p>
+            </div>
           </div>
           {!readOnly && <div className="product-quick-actions" aria-label="Catat cepat">
             {([['income', 'M18 6 6 18M6 7v11h11'], ['expense', 'M6 18 18 6M7 6h11v11'], ['transfer', 'M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4']] as const).map(([kind, path]) =>
@@ -956,18 +976,13 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             {cycle && <p className="product-cycle-next">Gajian berikutnya {dateLabel(cycle.end)}</p>}
             <Button variant="quiet" onClick={() => openView('plan')}>Buka Rencana</Button>
           </div>
-          <dl className="product-flow">
-            <div><dt>Pemasukan</dt><dd>{money(report.income)}</dd></div>
-            <div><dt>Pengeluaran</dt><dd>{money(report.expenses)}</dd></div>
-            <div><dt>Biaya</dt><dd>{money(report.fees)}</dd></div>
-          </dl>
           <ProductInsights state={state} records={reportRecords} openReports={() => openView('reports')}
-            openDebts={readOnly ? undefined : () => openView('debt')} />
+            openDebts={readOnly ? undefined : () => openView('debt')} openBudget={() => openView('plan')} />
           <section className="product-recent" aria-labelledby="recent-transactions">
             <div className="product-section-head"><h3 id="recent-transactions">Transaksi terbaru</h3>
               {entries.length > 0 && <Button variant="quiet" onClick={() => openView('history')}>Lihat riwayat</Button>}
             </div>
-            {entries.length ? ledger(entries.slice(0, 3)) : <p className="product-empty">Pemasukan, pengeluaran, dan transfer akan muncul di sini.</p>}
+            {entries.length ? ledger(entries.slice(0, 5)) : <p className="product-empty">Pemasukan, pengeluaran, dan transfer akan muncul di sini.</p>}
           </section>
           <div className="product-accounts">
             <h3>Saldo rekening</h3>
@@ -980,10 +995,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
                 <dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd>
               </div>)}</dl>
             </>}
-            <dl className="product-reconciliation"><div><dt>Selisih</dt><dd>{money(report.difference)}</dd></div></dl>
+            <dl className="product-reconciliation"><div><dt>Selisih</dt><dd>{money(report.difference)}</dd></div><div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div></dl>
           </div>
         </section>
       </>)}
+      {!readOnly && <div className="product-entry-slot" hidden={view !== 'summary' && view !== 'entry'}>{transactionPanel}</div>}
+      </div>
       {viewPanel('settings', <>
         <section className="product-shortcuts" aria-label="Pengelolaan dan laporan">
           {!readOnly && <Button onClick={() => openView('manage')}><ProductGlyph name="manage" /> Kelola</Button>}
@@ -1011,17 +1028,6 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           </details>
         </section>
       </>)}
-      {!readOnly && viewPanel('entry', editable(<section aria-labelledby="transaction">
-        <div className="product-section-head">
-          <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
-        </div>
-        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
-          submit={submitTransaction} initialKind={entryKind} openDebts={() => openView('debt')}
-          submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
-            setEntryForm(value => value + 1);
-            focusNominal();
-          })} />
-      </section>))}
       {viewPanel('history', <section aria-labelledby="history">
         <div className="product-section-head">
           <h2 id="history">Riwayat transaksi aktif</h2>
