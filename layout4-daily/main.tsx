@@ -146,13 +146,13 @@ async function newDurableClient(enabled: boolean) {
   return new Layout4(sessionWorkbook, await openIndexedDevice(binding, enabled), clock);
 }
 
-function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, historical = false }: {
+function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, initialKind = 'expense', historical = false }: {
   state: State; edit?: Edit; submit: (draft: Draft, reason: string) => void; close?: () => void; historical?: boolean;
-  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void;
+  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void; initialKind?: Draft['kind'];
 }) {
   const previous = historical ? addCalendarDays(state.baseline.date, -1) : undefined;
   const lastDate = previous?.ok ? previous.value : state.today;
-  const [kind, setKind] = useState<Draft['kind']>(edit?.entry.draft.kind ?? 'expense');
+  const [kind, setKind] = useState<Draft['kind']>(edit?.entry.draft.kind ?? initialKind);
   const [date, setDate] = useState(edit?.entry.draft.date ?? lastDate);
   const [account, setAccount] = useState(edit?.entry.draft.account ?? (mvpShell && !historical
     ? state.accounts.find(row => row.type === 'operational' && statusAt(row, date) === 'active')?.id ?? '' : ''));
@@ -229,7 +229,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
 
   const amountInput = <DailyAmount label={installment ? 'Total terdebit (Rp)' : 'Nominal (Rp)'} name="amount" required placeholder={mvpShell ? '0' : undefined} value={amount}
     error={amountError} onValueChange={value => { setAmount(value); setReviewed(false); setPaymentMode(''); }} />;
-  return <form onSubmit={save} className={mvpShell ? 'product-entry' : undefined}>
+  return <form onSubmit={save} className={mvpShell ? 'product-entry' : undefined} data-kind={kind}>
     {mvpShell && !historical && <div className="product-entry-amount">{amountInput}</div>}
     <div className="fields">
       {mvpShell && !edit && !historical ? <fieldset className="product-entry-kinds">
@@ -480,6 +480,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [verifiedHistory, setVerifiedHistory] = useState(initial?.pilotHistory);
   const [edit, setEdit] = useState<Edit>();
   const [entryForm, setEntryForm] = useState(0);
+  const [entryKind, setEntryKind] = useState<Draft['kind']>('expense');
   const [view, setView] = useState<ProductView>('summary');
   const [ledgerKind, setLedgerKind] = useState<Draft['kind'] | ''>('');
   const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
@@ -939,6 +940,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
               <div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div>
             </dl>
           </div>
+          {!readOnly && <div className="product-quick-actions" aria-label="Catat cepat">
+            {([['income', 'M18 6 6 18M6 7v11h11'], ['expense', 'M6 18 18 6M7 6h11v11'], ['transfer', 'M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4']] as const).map(([kind, path]) =>
+              <Button key={kind} className="product-quick-action" data-kind={kind} onClick={() => {
+                setEdit(undefined); setEntryKind(kind); setEntryForm(value => value + 1); openView('entry');
+              }}><span className="product-quick-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg></span><span>{shortKinds[kind]}</span></Button>)}
+          </div>}
           <div className="product-cycle">
             <div className="product-cycle-head">
               <span className="product-ledger-icon"><ProductGlyph name="plan" /></span>
@@ -1009,7 +1016,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
         </div>
         <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
-          submit={submitTransaction} openDebts={() => openView('debt')}
+          submit={submitTransaction} initialKind={entryKind} openDebts={() => openView('debt')}
           submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
             setEntryForm(value => value + 1);
             focusNominal();
