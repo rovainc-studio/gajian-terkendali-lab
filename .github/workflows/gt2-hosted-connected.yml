@@ -6,7 +6,7 @@ on:
       mode:
         description: Build only, inspect private infrastructure, or publish the approved candidate
         type: choice
-        options: [verify, preflight, publish]
+        options: [verify, preflight, publish, update-preflight, update]
         default: verify
       reviewed_sha:
         description: Exact reviewed candidate merge SHA
@@ -76,8 +76,8 @@ jobs:
           if-no-files-found: error
 
   live:
-    name: ${{ inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
-    if: inputs.mode == 'publish' || inputs.mode == 'preflight'
+    name: ${{ inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 92' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
+    if: inputs.mode == 'publish' || inputs.mode == 'preflight' || inputs.mode == 'update' || inputs.mode == 'update-preflight'
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -91,10 +91,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: inputs.mode == 'publish'
+        if: inputs.mode == 'publish' || inputs.mode == 'update'
         with:
           node-version: 24.22.3
-      - if: inputs.mode == 'publish'
+      - if: inputs.mode == 'publish' || inputs.mode == 'update'
         run: |
           npm ci --prefix ops/layout4-delivery --ignore-scripts --no-audit --no-fund
           python3 -B ops/layout4-delivery/daily_wrangler.py

@@ -1,4 +1,4 @@
-"""Artifacts and gates for the first private Hosted Connected deployment."""
+"""Artifacts and gates for private Hosted Connected deployments."""
 
 from datetime import timedelta
 import os
@@ -20,6 +20,22 @@ ORIGIN = f"https://{HOST}"
 PRODUCT_QC_ID = "70ed9d37-b851-43c2-a37a-e3f77eaa77a8"
 WORKFLOW = "gt2-hosted-connected.yml"
 JOB = "Publish Hosted Connected Alpha"
+UPDATE_JOB = "Update Hosted Connected Alpha PR 92"
+UPDATE_CANDIDATE = "e5945d1d177ac06ba6b55a34cc75d03ff0b68507"
+UPDATE_MANIFEST = "e15fc2a758403f95508de242b8f000068a7452f95edc3062ac45327e7197bf49"
+PREDECESSOR = "8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a"
+PREDECESSOR_COMMIT = "02e228b09e67011e88b7322ef3d8ccaba842cef1"
+PREDECESSOR_MANIFEST = "17447775a6dd5cc6af55b75f6305623f113a3a97ff2f413915eea7e965f1d699"
+PREDECESSOR_ENTRIES = {
+    "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
+    "_headers": "000a18a148b04a3d907bf3b007c2d0de44164c67b79887e8812553afd9c75d55",
+    "assets/hosted-app-BO93X1bU.css": "279b5ee3222d64b10add828d008a240a9c013348dd3867b216d5f68824ba61f9",
+    "assets/hosted-app-Ds3P5V2s.js": "899a26159b8c5df12dfdfb7c8a72be0437917bc6bd65be801de1619d89dca121",
+    "assets/index-BF85EbnU.css": "5e62f381787cba267581ac01201a0f06bc6de4b01dbe334523f296c231b2c46f",
+    "assets/index-D125eLvX.js": "86de8321e797044b9bee15c438b8270b3355c327d312d9d80c616bb4af5632b8",
+    "index.html": "8be616eb231dfdcbd6af97bee2413684e906df419856aa944009cbfb226c714a",
+    "licenses/THIRD-PARTY.txt": "f68fb41c743192a94777fffe19577fb88d0e42454f26d10808303a770e72f272",
+}
 # This exact job failed parsing the review note before any Cloudflare request or upload.
 PREWRITE_REJECTIONS = {
     47452715559: ("37c96f0b6e4ff8bbe61d726d0aeeeb3347602eee", 145458476851),
@@ -50,14 +66,20 @@ def manifest(directory):
     return {name: common.hash_bytes(path.read_bytes()) for name, path in files.items()}
 
 
-def authorize(token, commit, digest):
+def authorize(token, commit, digest, *, update=False):
     owner = daily.owner_comment(token, qc.input_id("GT2_HOSTED_AUTHORIZATION"))
-    record = daily.record(owner, "GT2 Hosted Connected Alpha authorization")
+    heading = "GT2 Hosted Connected Alpha update authorization" if update else "GT2 Hosted Connected Alpha authorization"
+    record = daily.record(owner, heading)
     pr_number = qc.input_id("GT2_HOSTED_REVIEW_PR")
     review_id = qc.input_id("GT2_HOSTED_REVIEW")
-    require(record == {"project": PROJECT, "branch": BRANCH, "origin": ORIGIN, "candidate": commit,
-                       "manifestSha256": digest, "candidatePosts": 1, "googleSmokeRuns": 1,
-                       "scope": "drive.file", "data": "fictional", "additionalCostIdr": 0} and
+    expected = {"project": PROJECT, "branch": BRANCH, "origin": ORIGIN, "candidate": commit,
+                "manifestSha256": digest, "candidatePosts": 1, "googleSmokeRuns": 0 if update else 1,
+                "scope": "drive.file", "data": "fictional", "additionalCostIdr": 0}
+    if update:
+        require((pr_number, commit, digest) == (92, UPDATE_CANDIDATE, UPDATE_MANIFEST),
+                "Jalur update hanya untuk kandidat PR #92.")
+        expected.update(previousDeployment=PREDECESSOR, previousManifestSha256=PREDECESSOR_MANIFEST)
+    require(record == expected and
             all(type(record[key]) is int for key in ("candidatePosts", "googleSmokeRuns", "additionalCostIdr")),
             "Otorisasi Hosted Connected tidak cocok dengan kandidat.")
     note = daily.issue_comment(token, pr_number, review_id)
@@ -118,7 +140,7 @@ class Target(daily.Target):
         return project.get("canonical_deployment")
 
     def deployments(self):
-        items = self.pages("/deployments?per_page=2")
+        items = self.pages("/deployments?per_page=3")
         require(isinstance(items, list), "Daftar deployment Connected tidak sah.")
         return items
 
@@ -127,12 +149,16 @@ class Target(daily.Target):
                 "Proyek Connected sudah memiliki deployment. Unggahan dihentikan.")
 
     def observe(self, baseline, commit, message):
-        require(not baseline, "Proyek Connected harus kosong sebelum unggah.")
+        require(not baseline or baseline == {PREDECESSOR} and commit == UPDATE_CANDIDATE,
+                "Acuan unggahan Connected di luar otorisasi.")
         for attempt in range(7):
             items = self.deployments()
-            require(len(items) <= 1, "Proyek Connected memiliki deployment tambahan.")
-            if items:
-                item = items[0]
+            ids = {item["id"] for item in items}
+            require(baseline <= ids and len(items) == len(ids) <= len(baseline) + 1,
+                    "Daftar deployment Connected berubah di luar kandidat.")
+            candidates = [item for item in items if item["id"] not in baseline]
+            if candidates:
+                item = candidates[0]
                 require(item.get("environment") == "production" and
                         all(daily.deployment_info(item).get(key) == value for key, value in
                             (("branch", BRANCH), ("commit_hash", commit), ("commit_message", message))),
@@ -167,11 +193,14 @@ def verify_empty_origin(host, auth):
             f"Service Auth atau origin kosong belum terverifikasi pada {host} (HTTP {status}).")
 
 
-def live(token, gate_commit, entries):
+def live(token, gate_commit, entries, *, update=False):
     require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate_commit, "Main berubah.")
     daily.cost_sources(token, {"freePlanEvidence": daily.FREE_PLAN, "githubBudgetEvidence": daily.GITHUB_BUDGET})
     service = Target(*common.pages_credentials(), common.access_credentials())
-    service.unused()
+    if update:
+        verify_predecessor(service)
+    else:
+        service.unused()
     window = qc.input_id("GT2_HOSTED_ACCESS_WINDOW") if os.environ.get("GT2_HOSTED_ACCESS_WINDOW") else None
     require(min(service.pages_expiry(), service.access_expiry(token, window)) >= daily.now() + daily.WINDOW,
             "Jendela kredensial tidak cukup.")
@@ -180,12 +209,13 @@ def live(token, gate_commit, entries):
     for host in (HOST, wildcard):
         for path in qc.access_paths(entries):
             verify_private(host, path)
-        verify_empty_origin(host, service.auth)
-    print("Proyek kosong Direct Upload, Access, deployment lama dan bukti Rp0 terverifikasi.", flush=True)
+        if host == wildcard or not update:
+            verify_empty_origin(host, service.auth)
+    print("Target Direct Upload, Access, deployment lama dan bukti Rp0 terverifikasi.", flush=True)
     return service
 
 
-def verify_live(service, deployment, entries):
+def deployment_host(deployment):
     location = urlsplit(deployment.get("url") or "")
     immutable = location.netloc
     require(common.matches(common.ID, deployment.get("id")) and location.scheme == "https" and
@@ -193,8 +223,12 @@ def verify_live(service, deployment, entries):
             qc.aliases(deployment) <= {HOST} and deployment.get("environment") == "production" and
             (deployment.get("latest_stage") or {}).get("status") == "success",
             "Identitas deployment Hosted Connected tidak sah.")
+    return immutable
+
+
+def verify_content(service, hosts, entries):
     expected_headers = dict(line.strip().split(": ", 1) for line in HEADERS_PATH.read_text().splitlines()[1:])
-    for host in (HOST, immutable):
+    for host in hosts:
         for path in qc.access_paths(entries):
             verify_private(host, path)
             # Pages may canonicalize /index.html to /. Check its protection separately from the served bytes.
@@ -206,11 +240,44 @@ def verify_live(service, deployment, entries):
             require(status == (404 if file_name == "404.html" else 200) and common.hash_bytes(contents) == entries[file_name] and
                     (path == "/_headers" or all(headers.get(key) == value for key, value in expected_headers.items())),
                     f"Byte, respons atau header berbeda pada {host}{path}.")
+
+
+
+def predecessor_host(service, *, still_active=True):
+    items = service.deployments()
+    previous = [item for item in items if item["id"] == PREDECESSOR]
+    require(len(previous) == 1 and common.manifest_digest(PREDECESSOR_ENTRIES) == PREDECESSOR_MANIFEST,
+            "Bukti artefak deployment pendahulu tidak cocok.")
+    previous = previous[0]
+    meta = daily.deployment_info(previous)
+    require((meta.get("branch"), meta.get("commit_hash"), meta.get("commit_message")) ==
+            (BRANCH, PREDECESSOR_COMMIT, "GT2 Hosted Connected 47453053757"),
+            "Metadata deployment pendahulu tidak cocok.")
+    immutable = deployment_host(previous)
+    if still_active:
+        require(len(items) == 1 and (service.production() or {}).get("id") == PREDECESSOR,
+                "Deployment aktif bukan pendahulu yang diotorisasi.")
+    return immutable
+
+
+def verify_predecessor(service, *, still_active=True):
+    immutable = predecessor_host(service, still_active=still_active)
+    verify_content(service, (HOST, immutable) if still_active else (immutable,), PREDECESSOR_ENTRIES)
+
+
+def verify_live(service, deployment, entries, *, update=False):
+    immutable = deployment_host(deployment)
+    verify_content(service, (HOST, immutable), entries)
     active = service.production() or {}
-    require(active.get("id") == deployment["id"] and
-            [item["id"] for item in service.deployments()] == [deployment["id"]], "Deployment aktif Connected berubah.")
+    ids = [item["id"] for item in service.deployments()]
+    expected = {deployment["id"], PREDECESSOR} if update else {deployment["id"]}
+    require(active.get("id") == deployment["id"] and len(ids) == len(expected) and set(ids) == expected,
+            "Deployment aktif Connected berubah.")
+    if update:
+        verify_predecessor(service, still_active=False)
+        require((service.production() or {}).get("id") == deployment["id"], "Deployment aktif berubah selama postflight.")
     check_legacy(service)
-    print(f"Hosted Connected terverifikasi. Deployment {deployment['id']}. {ORIGIN}/")
+    print(f"Hosted Connected terverifikasi. Deployment {deployment['id']}. {ORIGIN}/", flush=True)
 
 
 def main(mode, directory, expected=None):
@@ -219,27 +286,35 @@ def main(mode, directory, expected=None):
     if mode == "manifest":
         print(digest)
         return
-    require(mode in ("preflight", "publish") and digest == expected, "Mode atau hash artefak tidak sah.")
+    require(mode in ("preflight", "publish", "update-preflight", "update") and digest == expected,
+            "Mode atau hash artefak tidak sah.")
+    update = mode in ("update-preflight", "update")
+    publish = mode in ("publish", "update")
     gate_commit = common.dispatch_commit()
     commit = os.environ.get("GT2_HOSTED_CANDIDATE")
     require(common.matches(common.SHA, commit), "SHA kandidat Hosted Connected tidak sah.")
     token = os.environ.get("GITHUB_TOKEN")
     require(token, "Token GitHub Actions diperlukan.")
-    if mode == "publish":
-        review_deadline = authorize(token, commit, digest)
+    if update:
+        require((commit, digest) == (UPDATE_CANDIDATE, UPDATE_MANIFEST), "Jalur update hanya untuk kandidat PR #92.")
+    if publish:
+        review_deadline = authorize(token, commit, digest, update=True) if update else authorize(token, commit, digest)
         require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")
         run = os.environ.get("GITHUB_RUN_ID")
         require(common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
                 "Publish memerlukan dispatch baru.")
-        daily.once(token, commit, run, workflow=WORKFLOW, job=JOB, all_commits=True,
-                   prewrite_rejections=PREWRITE_REJECTIONS)
-    service = live(token, gate_commit, entries)
-    if mode == "publish":
+        daily.once(token, commit, run, workflow=WORKFLOW, job=UPDATE_JOB if update else JOB, all_commits=True,
+                   prewrite_rejections=None if update else PREWRITE_REJECTIONS)
+    service = live(token, gate_commit, entries, update=True) if update else live(token, gate_commit, entries)
+    if publish:
         require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")
         require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate_commit, "Main berubah selama preflight.")
-        service.unused()
-        deployment = service.upload(directory, set(), commit, f"GT2 Hosted Connected {run}")
-        verify_live(service, deployment, entries)
+        if update:
+            predecessor_host(service)
+        else:
+            service.unused()
+        deployment = service.upload(directory, {PREDECESSOR} if update else set(), commit, f"GT2 Hosted Connected {run}")
+        verify_live(service, deployment, entries, update=update)
 
 
 if __name__ == "__main__":

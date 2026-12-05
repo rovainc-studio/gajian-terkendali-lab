@@ -37,3 +37,12 @@ GT2 Hosted Connected Alpha authorization
 }
 ```
 ````
+
+
+## Update privat PR #92
+
+Issue #41 komentar [7431540141](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7431540141) mengotorisasi satu unggahan kandidat `e5945d1d177ac06ba6b55a34cc75d03ff0b68507` dengan manifest `e15fc2a758403f95508de242b8f000068a7452f95edc3062ac45327e7197bf49`. Proyek, branch, URL, Access, OAuth, dan biaya Rp0 tetap sama.
+
+1. Jalankan `update-preflight`. Gate memerlukan satu deployment pendahulu aktif `8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a` dan memeriksa byte serta header pada hostname utama dan hostname immutable.
+2. Gunakan catatan JSON dengan heading `GT2 Hosted Connected Alpha update authorization`, format rilis di atas, `googleSmokeRuns: 0`, `previousDeployment: "8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a"` dan `previousManifestSha256: "17447775a6dd5cc6af55b75f6305623f113a3a97ff2f413915eea7e965f1d699"`. Jalankan mode `update` satu kali. Otorisasi publikasi pertama tidak berlaku untuk mode ini.
+3. Postflight memverifikasi byte, header dan Access kandidat, deployment aktif yang baru, serta pendahulu pada hostname immutable. Jika gagal, periksa posisi aktif tanpa upload ulang atau rollback. Gunakan hanya workbook fiktif untuk pengujian selanjutnya. Build lama tidak dapat memutar ulang intent baru PR #92.

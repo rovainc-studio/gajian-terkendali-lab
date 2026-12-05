@@ -143,3 +143,41 @@ class HostedConnectedReleaseTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(gate.GateError, "sudah memiliki percobaan"):
                         gate.daily.once("fixture", "b" * 40, str(run_id + 1), **options)
+
+
+    def test_update_binds_predecessor_and_uses_separate_one_shot_job(self):
+        target = Mock()
+        with (patch.object(gate, "manifest", return_value={"index.html": "dummy"}),
+              patch.object(gate.common, "manifest_digest", return_value=gate.UPDATE_MANIFEST),
+              patch.object(gate.common, "dispatch_commit", return_value="a" * 40),
+              patch.dict(gate.os.environ, {"GITHUB_TOKEN": "fixture", "GT2_HOSTED_CANDIDATE": gate.UPDATE_CANDIDATE,
+                                         "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"}),
+              patch.object(gate, "authorize", return_value=gate.daily.now() + gate.timedelta(hours=1)) as authorize,
+              patch.object(gate.daily, "once") as once, patch.object(gate, "live", return_value=target),
+              patch.object(gate.common, "github", return_value={"object": {"sha": "a" * 40}}),
+              patch.object(gate, "predecessor_host") as previous, patch.object(gate, "verify_live") as postflight):
+            gate.main("update", Path("fixture"), gate.UPDATE_MANIFEST)
+        authorize.assert_called_once_with("fixture", gate.UPDATE_CANDIDATE, gate.UPDATE_MANIFEST, update=True)
+        self.assertEqual(once.call_args.kwargs["job"], gate.UPDATE_JOB)
+        self.assertIsNone(once.call_args.kwargs["prewrite_rejections"])
+        previous.assert_called_once_with(target)
+        target.unused.assert_not_called()
+        target.upload.assert_called_once_with(Path("fixture"), {gate.PREDECESSOR}, gate.UPDATE_CANDIDATE, "GT2 Hosted Connected 123")
+        self.assertTrue(postflight.call_args.kwargs["update"])
+
+    def test_predecessor_must_match_current_project_and_verified_identity(self):
+        previous = {"id": gate.PREDECESSOR, "url": f"https://8110d0d9.{gate.HOST}", "environment": "production",
+                    "latest_stage": {"status": "success"}, "deployment_trigger": {"metadata": {
+                        "branch": "main", "commit_hash": gate.PREDECESSOR_COMMIT, "commit_message": "GT2 Hosted Connected 47453053757",
+                    }}}
+        service = Mock()
+        service.deployments.return_value = [previous]
+        service.production.return_value = previous
+        self.assertEqual(gate.predecessor_host(service), f"8110d0d9.{gate.HOST}")
+        service.production.return_value = {"id": "unrelated"}
+        with self.assertRaisesRegex(gate.GateError, "bukan pendahulu"):
+            gate.predecessor_host(service)
+        service.production.return_value = previous
+        service.deployments.return_value = [previous, {"id": "other"}]
+        with self.assertRaisesRegex(gate.GateError, "bukan pendahulu"):
+            gate.predecessor_host(service)
