@@ -957,7 +957,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             <div className="product-metric">
               <span className="product-metric-icon"><ProductGlyph name="plan" /></span>
               <dl><div><dt>Tabungan</dt><dd>{money(report.savings)}</dd></div></dl>
-              <p className="product-metric-note">Total kas <strong>{money(report.tracked)}</strong></p>
+              <dl className="product-total-cash"><div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div></dl>
             </div>
           </div>
           {!readOnly && <div className="product-quick-actions" aria-label="Catat cepat">
@@ -995,7 +995,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
                 <dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd>
               </div>)}</dl>
             </>}
-            <dl className="product-reconciliation"><div><dt>Selisih</dt><dd>{money(report.difference)}</dd></div><div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div></dl>
+            <dl className="product-reconciliation"><div><dt>Selisih</dt><dd>{money(report.difference)}</dd></div></dl>
           </div>
         </section>
       </>)}
