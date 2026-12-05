@@ -295,9 +295,9 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
             </div>
             <Button type="submit">Catat pencairan</Button>
           </form></LoanAction>}
-        {(!mvp || remaining > 0n) && <LoanAction title={mvp ? 'Bayar cicilan' : 'Catat cicilan aktual'} collapsed={mvp}>
+        <LoanAction title={mvp ? remaining > 0n ? 'Bayar cicilan' : 'Catat biaya utang' : 'Catat cicilan aktual'} collapsed={mvp}>
           <DebtPayment key={version} state={state} debtId={debt.id} min={min} write={write} formatted={productFixture || mvp} mvp={mvp} />
-        </LoanAction>}
+        </LoanAction>
         {pilot.unallocated.filter(row => row.debtId === debt.id).map(payment => <form key={payment.id} onSubmit={event => {
           const data = form(event);
           write(stamp => ({ ...stamp, kind: 'debt-allocate', payload: {

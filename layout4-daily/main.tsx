@@ -93,8 +93,8 @@ async function history(client: Client) {
   return activeEntries(records.map(row => decode<RecordEntry>(row)));
 }
 
-function activeEntries(records: readonly RecordEntry[]) {
-  const entries = new Map<string, Entry>();
+function activeEntries(records: readonly RecordEntry[], previous: readonly Entry[] = []) {
+  const entries = new Map([...previous].reverse().map(entry => [entry.id, entry] as const));
   for (const { intent, transaction, movement, reclassified } of records) {
     if (intent.kind === 'correct' || intent.kind === 'cancel' || intent.kind === 'reclassify') entries.delete(intent.payload.target.event.id);
     if (intent.kind === 'debt-correct' || intent.kind === 'debt-cancel') entries.delete(intent.payload.target.fact.id);
@@ -711,10 +711,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           setStatus('Histori contoh tidak cocok. Muat ulang untuk memulai sesi baru.');
           return;
         }
-        if (intent.kind === 'reclassify') {
-          setEntries(rows => [...activeEntries([receipt.record]), ...rows.filter(row => row.id !== intent.payload.target.event.id)]);
-        } else if (intent.kind === 'debt-pay') {
-          setEntries(rows => [...activeEntries([receipt.record]), ...rows]);
+        if (intent.kind === 'reclassify' || intent.kind === 'debt-pay' || intent.kind === 'debt-allocate' ||
+          intent.kind === 'debt-correct' || intent.kind === 'debt-cancel') {
+          setEntries(rows => activeEntries([receipt.record], rows));
         }
       }
       setConfirmed(next);
