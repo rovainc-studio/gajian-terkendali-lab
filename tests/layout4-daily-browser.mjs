@@ -108,6 +108,8 @@ try {
       await page.waitForFunction(() => document.activeElement?.id === 'report');
       const journal = page.locator('section[aria-labelledby="transaction"]');
       const trial = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
+      assert.equal(await trial.evaluate(nav => getComputedStyle(nav).display), 'flex');
+      assert.equal(await trial.evaluate(nav => getComputedStyle(nav).flexDirection), width < 768 ? 'row' : 'column');
       // Dashboard and Catat share a single form. Desktop exposes it inline; mobile uses the dedicated view.
       assert.equal(await journal.count(), 1);
       assert.equal(await journal.isVisible(), width >= 1120);
