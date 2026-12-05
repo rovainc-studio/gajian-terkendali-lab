@@ -73,7 +73,7 @@ export function hostedApp<Entry, History>(
     function login() {
       run(async () => {
         const signal = controller.current.signal;
-        const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal, '');
+        const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal);
         const next = await hostedConnection(token, signal);
         if (next.found) await open(next);
         else setConnection(next);
@@ -125,7 +125,7 @@ export function hostedApp<Entry, History>(
       {!supported ? <p>Gunakan alamat Hosted Connected yang disetujui.</p> : <>
         <p>Gunakan data fiktif. Jurnal tersimpan di spreadsheet privat milik akun Google Anda.</p>
         <p role="status">{busy ? 'Memverifikasi koneksi…' : message}</p>
-        {!connection ? <Button disabled={!ready || busy} variant="primary" onClick={login}>Lanjutkan dengan Google</Button> :
+        {!connection ? <Button disabled={!ready || busy} variant="primary" onClick={login}>Masuk dengan Google</Button> :
           <form onSubmit={setup}>
             <fieldset disabled={busy}>
               <legend>Saldo awal jurnal</legend>
