@@ -457,7 +457,7 @@ function DashboardTrend({ source, period, today, monthly }: {
     <div className="product-chart-label"><small>Pengeluaran terklasifikasi · maks. 12 titik</small><strong>{amount(String(active[1]))}</strong></div>
     <div className="product-mini-bars" role="group" aria-label="Grafik pengeluaran">
       {rows.map(([key, value]) => <button type="button" key={key} aria-pressed={key === active[0]}
-        aria-label={(monthly ? key : calendarLabel(key)) + ' ' + amount(String(value))}
+        aria-label={`${monthly ? key.slice(5) : key.slice(8)} · ${monthly ? key : calendarLabel(key)} · ${amount(String(value))}`}
         onClick={() => setSelected(key)}><span className="product-mini-track"><span style={{ height: Number(value * 10000n / max) / 100 + '%' }} /></span><small>{monthly ? key.slice(5) : key.slice(8)}</small></button>)}
     </div>
   </div>;

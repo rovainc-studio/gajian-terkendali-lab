@@ -35,9 +35,10 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 
 try {
   const sizes = [[320, 'light'], [390, 'dark'], [768, 'light'], [1440, 'dark']];
-  if (hostedQc) sizes.splice(1, 0, [375, 'dark'], [430, 'light']);
-  for (const [width, colorScheme] of sizes) {
-    const context = await browser.newContext({ viewport: { width, height: 780 }, colorScheme, reducedMotion: 'reduce', hasTouch: width <= 390 });
+  if (hostedQc) sizes.push([375, 'dark'], [430, 'light'], [390, 'light'], [768, 'dark'], [1440, 'light']);
+  const visualEvidence = hostedQc && process.argv.includes('--visual-evidence');
+  for (const [width, colorScheme] of sizes.filter(([width]) => !visualEvidence || [390, 768, 1440].includes(width))) {
+    const context = await browser.newContext({ viewport: { width, height: width >= 1120 ? 1000 : 844 }, locale: 'id-ID', colorScheme, reducedMotion: 'reduce', hasTouch: width <= 390 });
     const outbound = [], errors = [], paths = [];
     await context.addInitScript(() => {
       for (const name of ['localStorage', 'sessionStorage', 'indexedDB', 'caches']) {
@@ -89,7 +90,7 @@ try {
     }
     const accessible = async () => {
       const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-      assert.deepEqual(result.violations.map(row => row.id), []);
+      assert.deepEqual(result.violations.map(row => ({ id: row.id, targets: row.nodes.map(node => node.target) })), []);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     };
     const report = page.getByRole('region', { name: 'Laporan terverifikasi', includeHidden: hostedQc });
@@ -386,6 +387,63 @@ try {
       await go('Ringkasan');
       await report.getByText('Selisih', { exact: true }).locator('..').getByText('Rp0', { exact: true }).waitFor();
       await accessible();
+      const dashboard = page.locator('.product-overview');
+      for (const area of ['metrics', 'income-card', 'debt-card', 'recent']) {
+        assert(await dashboard.locator('.product-' + area).evaluate(node => {
+          const rect = node.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= 0 && rect.right <= document.documentElement.clientWidth + 1;
+        }), area + ' melampaui viewport');
+      }
+      if (width >= 1120) {
+        const metrics = await dashboard.locator('.product-metrics').boundingBox();
+        const debt = await dashboard.locator('.product-debt-card').boundingBox();
+        const recent = await dashboard.locator('.product-recent').boundingBox();
+        const compose = await journal.boundingBox();
+        assert(Math.abs(metrics.y - compose.y) <= 1, 'Catat tidak sejajar dengan KPI');
+        assert(compose.x >= metrics.x + metrics.width, 'Catat tidak berada di kolom kanan');
+        assert(Math.abs(debt.y + debt.height - recent.y - recent.height) <= 1, 'Utang dan transaksi tidak sejajar');
+        assert(Math.abs(debt.y + debt.height - compose.y - compose.height) <= 1, 'Catat tidak sejajar dengan baris utang dan transaksi');
+      }
+      if (process.env.GT_SCREENSHOTS && [390, 768, 1440].includes(width)) {
+        // Enter fictional examples through the same screens used in the regression above.
+        if (width !== 390) {
+          await go('Catat');
+          await journal.getByRole('radio', { name: 'Masuk' }).check();
+          await journal.getByLabel('Nominal (Rp)', { exact: true }).fill('250000');
+          await submit.click();
+          await version(++current);
+          await go('Utang');
+          const debts = page.getByRole('region', { name: 'Daftar utang' });
+          const registration = debts.getByText('Daftarkan utang baru', { exact: true });
+          if (!(await registration.evaluate(summary => summary.parentElement.open))) await registration.click();
+          const oldOpening = debts.getByLabel('Tanggal mulai utang lama', { exact: true });
+          if (await oldOpening.isVisible()) await oldOpening.fill('');
+          await debts.getByLabel('Nama utang').fill('Cicilan perangkat');
+          await debts.getByLabel('Pokok terdaftar (Rp)').fill('400000');
+          await debts.getByRole('button', { name: 'Daftarkan utang', exact: true }).click();
+          await version(++current);
+          await go('Catat');
+          await journal.getByRole('radio', { name: 'Keluar' }).check();
+        }
+        await page.getByLabel('Tema', { exact: true }).selectOption(colorScheme);
+        await go('Ringkasan');
+        await accessible();
+        const capture = async (name, resizeTarget) => {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          if (resizeTarget) {
+            const bounds = await resizeTarget.boundingBox();
+            await page.setViewportSize({ width, height: Math.max(page.viewportSize().height, Math.ceil(bounds.y + bounds.height + 80)) });
+          }
+          await page.screenshot({ path: resolve(process.env.GT_SCREENSHOTS, `${name}-${width}-${colorScheme}.png`), animations: 'disabled' });
+        };
+        const lowerPanel = width >= 1120 ? journal : width >= 768 ? dashboard.locator('.product-debt-card') : undefined;
+        await capture('dashboard', lowerPanel);
+        if (width === 390) {
+          await go('Catat');
+          await capture('catat', journal);
+          await go('Ringkasan');
+        }
+      }
       assert.equal(await page.getByRole('button', { name: /Unduh arsip|Pulihkan dari arsip|Simpan checkpoint/ }).count(), 0);
       const other = await context.newPage();
       await other.goto(origin);

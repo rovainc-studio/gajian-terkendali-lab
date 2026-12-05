@@ -110,7 +110,7 @@ body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
   background: transparent; border: 0; padding: 2px; margin: 0; border-radius: 8px;
 }
 .product-shell .product-mini-track { display: flex; align-items: flex-end; width: 100%; height: 72px; }
-.product-shell .product-mini-track > span { width: 100%; min-height: 2px; border-radius: 5px 5px 2px 2px; background: repeating-linear-gradient(135deg,var(--control) 0 1px,transparent 1px 4px); }
+.product-shell .product-mini-track > span { width: 100%; max-width: 34px; margin-inline: auto; min-height: 2px; border-radius: 5px 5px 2px 2px; background: repeating-linear-gradient(135deg,var(--control) 0 1px,transparent 1px 4px); }
 .product-shell .product-mini-bars button[aria-pressed="true"] .product-mini-track > span { background: var(--action); }
 .product-shell .product-mini-bars small { font-size: 10px; color: var(--muted); }
 .product-shell .product-debt-card .product-debt-total { display: block; margin: 8px 0 16px; }
@@ -137,7 +137,11 @@ body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
 .product-shell .product-entry-amount input { font-size: clamp(25px,2.6vw,36px); font-weight: 650; }
 .product-shell .product-entry .field label { font-size: 12px; font-weight: 550; }
 .product-shell .product-entry :is(input,select,textarea):not([type="radio"]):not([type="checkbox"]) { border-radius: 12px; min-height: 44px; font-size: 14px; }
-.product-shell .product-entry-amount input:not([type="radio"]) { font-size: clamp(25px,2.6vw,36px); min-height: 48px; }
+.product-shell .product-entry .product-entry-amount input[name="amount"] {
+  font-size: clamp(25px, 2.6vw, 36px);
+  min-block-size: 48px;
+}
+.product-shell .product-entry-amount input::placeholder { color: var(--muted); opacity: 1; }
 .product-shell .product-entry-kinds legend { font-size: 12px; font-weight: 550; }
 .product-shell .product-entry .product-segments { border: 0; border-radius: 12px; padding: 4px; gap: 4px; }
 .product-shell .product-entry .product-segments span { font-size: 12px; font-weight: 600; min-height: 40px; border-radius: 8px; }
@@ -197,7 +201,7 @@ body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
    Budget and detailed accounts are a separate lower group. */
 @media (min-width: 1120px) {
   @supports (grid-template-rows: subgrid) {
-    .product-shell .product-dashboard-layout.is-summary:not(.is-readonly) { grid-template-rows: repeat(5, auto); }
+    .product-shell .product-dashboard-layout.is-summary:not(.is-readonly) { grid-template-rows: max-content auto auto max-content max-content; }
     .product-shell .product-dashboard-layout.is-summary:not(.is-readonly) > .product-view {
       grid-column: 1; grid-row: 1 / 6; grid-template-rows: subgrid; row-gap: var(--grid-gap);
     }
