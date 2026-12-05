@@ -168,9 +168,11 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
   const [reason, setReason] = useState('');
   const [debtId, setDebtId] = useState('');
   const [paymentMode, setPaymentMode] = useState<Parameters<typeof paymentPayload>[0]>('');
-  const categories = state.categories.filter(row => row.kind === kind && (!row.archived || row.id === edit?.entry.draft.categoryId));
-  const categoryId = mvpShell && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
-  const installment = !!submitPayment && !edit && !historical && kind === 'expense' && categoryId === installmentId;
+  // Catat's explicit debt action stays attached to the loan even if its ordinary category was archived.
+  const installment = !!submitPayment && !edit && !historical && kind === 'expense' && category === installmentId;
+  const categories = state.categories.filter(row => row.kind === kind &&
+    (!row.archived || row.id === edit?.entry.draft.categoryId || installment && row.id === installmentId));
+  const categoryId = mvpShell && !installment && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
   const debts = state.pilot?.debts.filter(debt => remainingPrincipal(debt) > 0n) ?? [];
   const debt = debts.find(item => item.id === debtId);
   const nominal = parseIdr(amount, 'positive');
@@ -260,6 +262,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
       </details> : <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />)}
       {(!mvpShell || kind !== 'transfer') && <Select label="Kategori transaksi" value={categoryId} disabled={kind === 'transfer'}
         onChange={event => { setCategory(event.target.value); setDebtId(''); setPaymentMode(''); }}>
+        {installment && !categories.some(row => row.id === installmentId) && <option value={installmentId}>Cicilan</option>}
         {categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </Select>}
       {!installment && <Input label={mvpShell ? 'Catatan (opsional)' : 'Catatan contoh'} value={note} maxLength={120} onChange={event => setNote(event.target.value)} />}

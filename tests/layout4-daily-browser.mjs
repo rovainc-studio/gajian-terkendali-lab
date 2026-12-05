@@ -221,7 +221,13 @@ try {
         await principal.fill('400');
         await activate('Daftarkan utang');
         await version(++current);
+        await go('Kelola');
+        const installmentCategory = page.getByText('Cicilan · Pengeluaran', { exact: true });
+        await installmentCategory.click();
+        await installmentCategory.locator('..').getByRole('button', { name: 'Arsipkan kategori', exact: true }).click();
+        await version(++current);
         await go('Catat');
+        assert.equal(await journal.getByRole('option', { name: 'Cicilan', exact: true }).count(), 0);
         await journal.getByLabel('Nominal (Rp)', { exact: true }).fill('100');
         await journal.getByRole('button', { name: 'Bayar cicilan', exact: true }).click();
         assert.equal(await journal.getByLabel('Total terdebit (Rp)', { exact: true }).inputValue(), '100');
