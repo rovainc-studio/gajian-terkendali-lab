@@ -1,0 +1,37 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { hostedConnection, HostedAuthorizationExpired } from '../../layout4-connected/hosted-session';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it('surfaces an expired Google session and permits discovery after a fresh login', async () => {
+  vi.useFakeTimers();
+  const now = Date.now();
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ user: { permissionId: 'test', emailAddress: 'test@example.invalid' } }))
+    .mockResolvedValueOnce(Response.json({ files: [] }));
+  vi.stubGlobal('fetch', fetcher);
+
+  await expect(hostedConnection({ token: 'old', expiresAt: now }, new AbortController().signal))
+    .rejects.toBeInstanceOf(HostedAuthorizationExpired);
+  expect(fetcher).not.toHaveBeenCalled();
+
+  await expect(hostedConnection({ token: 'old', expiresAt: now + 10_000 }, new AbortController().signal))
+    .rejects.toBeInstanceOf(HostedAuthorizationExpired);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  const reopened = hostedConnection({ token: 'fresh', expiresAt: now + 10_000 }, new AbortController().signal);
+  const result = expect(reopened).resolves.toMatchObject({ found: false });
+  await vi.advanceTimersByTimeAsync(1200);
+  await result;
+  expect(fetcher.mock.calls.map(([, init]) => init.method)).toEqual(['GET', 'GET', 'GET']);
+});
+
+it('preserves an access refusal as distinct from expired authorization', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 403 })));
+  await expect(hostedConnection({ token: 'test', expiresAt: Date.now() + 10_000 }, new AbortController().signal))
+    .rejects.toMatchObject({ status: 403 });
+});

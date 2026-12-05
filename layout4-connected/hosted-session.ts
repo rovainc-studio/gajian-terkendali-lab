@@ -1,7 +1,7 @@
 import { Layout4 } from '../engineering/layout4/client';
 import type { Setup } from '../engineering/layout4/finance';
 import { openIndexedDevice } from '../engineering/layout4/indexed-device';
-import { ProofHttp } from '../engineering/layout4/sheets-proof/http';
+import { ProofHttp, ProofHttpError } from '../engineering/layout4/sheets-proof/http';
 import { findHostedWorkbook, googleOwner, maxVersion } from '../engineering/layout4/sheets-proof/protocol';
 import type { Send } from '../engineering/layout4/sheets-proof/protocol';
 import { RestProofWorkbook } from '../engineering/layout4/sheets-proof/workbook';
@@ -15,15 +15,30 @@ export class HostedOwnershipError extends Error {
   constructor() { super('Workbook GT2 harus tetap privat, dimiliki akun ini, dan terdaftar satu kali. Penulisan ditahan.'); }
 }
 
+export class HostedAuthorizationExpired extends Error {
+  constructor() {
+    super('Izin Google berakhir. Tutup sesi jika masih terbuka, lalu masuk lagi. Periksa riwayat dan status simpan sebelum mencatat kembali.');
+  }
+}
+
 export async function hostedConnection(token: GoogleSession, signal: AbortSignal) {
   const http = new ProofHttp(token, token.expiresAt, signal, (input, init) => fetch(input, init), Date.now, undefined,
     { drive: 360, reads: 600, writes: 180 }, 1100, true);
-  const { ownerId, account } = await googleOwner(http.send);
+  const request: Send = async call => {
+    if (Date.now() >= token.expiresAt) throw new HostedAuthorizationExpired();
+    try {
+      return await http.send(call);
+    } catch (error) {
+      if (error instanceof ProofHttpError && error.status === 401) throw new HostedAuthorizationExpired();
+      throw error;
+    }
+  };
+  const { ownerId, account } = await googleOwner(request);
   const identity = hash('gt2-hosted-alpha:' + ownerId);
   const run = [identity.slice(0, 8), identity.slice(8, 12), identity.slice(12, 16),
     identity.slice(16, 20), identity.slice(20, 32)].join('-');
   const marker = 'gt2-hosted-create-' + identity;
-  let fileId = await findHostedWorkbook(http.send, run);
+  let fileId = await findHostedWorkbook(request, run);
   let pinned: RestProofWorkbook | undefined;
   const send: Send = async call => {
     if (call.channel === 'drive' && call.body && new URL(call.url).pathname === '/drive/v3/files') {
@@ -31,13 +46,14 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
     }
     if (call.channel === 'writes' && fileId && pinned) {
       try {
-        check(await findHostedWorkbook(http.send, run) === fileId, 'Workbook GT2 berubah.');
+        check(await findHostedWorkbook(request, run) === fileId, 'Workbook GT2 berubah.');
         await pinned.recheckOwner();
-      } catch {
+      } catch (error) {
+        if (error instanceof HostedAuthorizationExpired) throw error;
         throw new HostedOwnershipError();
       }
     }
-    return http.send(call);
+    return request(call);
   };
 
   async function open(setup?: Setup) {
@@ -45,13 +61,13 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       check(navigator.locks, 'Browser ini belum mendukung penguncian pembuatan workbook.');
       pinned = await navigator.locks.request(marker, async () => {
         signal.throwIfAborted();
-        fileId = await findHostedWorkbook(http.send, run);
+        fileId = await findHostedWorkbook(request, run);
         if (fileId) return RestProofWorkbook.openHosted(fileId, run, send, account);
         check(!localStorage.getItem(marker), 'Pembuatan sebelumnya belum terkonfirmasi. Hubungkan ulang untuk mencari workbook.');
         const created = await RestProofWorkbook.create(run, setup, send, account, undefined, async id => {
           fileId = id;
         }, profile);
-        check(await findHostedWorkbook(http.send, run) === created.invitation.fileId,
+        check(await findHostedWorkbook(request, run) === created.invitation.fileId,
           'Workbook baru belum dapat ditemukan secara pasti. Hubungkan ulang sebelum mencatat.');
         localStorage.removeItem(marker);
         return created.workbook;

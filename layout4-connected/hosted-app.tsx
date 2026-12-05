@@ -8,7 +8,7 @@ import { resolveBusinessDate } from '../engineering/m3_1-native/business-date';
 import { authorize, loadIdentity } from '../src/google/oauth';
 import { Button, Input } from '../src/m2/ui';
 import { RupiahField } from '../layout4-daily/rupiah-field';
-import { hostedConnection, HostedOwnershipError, hostedVersionCap } from './hosted-session';
+import { hostedConnection, HostedAuthorizationExpired, HostedOwnershipError, hostedVersionCap } from './hosted-session';
 import './style.css';
 
 declare const __GT2_HOSTED_CONNECTED_ORIGIN__: string;
@@ -116,7 +116,8 @@ export function hostedApp<Entry, History>(
       <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
         hosted: { limit: hostedVersionCap, notice: active.session.outcome === 'conflict'
           ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined },
-        ownershipFailure: error => error instanceof HostedOwnershipError ? error.message : undefined }} />
+        ownershipFailure: error => error instanceof HostedOwnershipError || error instanceof HostedAuthorizationExpired
+          ? error.message : undefined }} />
     </>;
 
     const today = resolveBusinessDate(new Date().toISOString());
