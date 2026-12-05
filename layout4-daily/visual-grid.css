@@ -192,3 +192,21 @@ body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
 @media (prefers-reduced-motion: no-preference) {
   .product-shell .product-mini-track > span, .product-shell .product-debt-track span { transition: height .22s ease, width .22s ease, background-color .18s; }
 }
+
+/* Align the compose panel with the bottom of the debt/recent row.
+   Budget and detailed accounts are a separate lower group. */
+@media (min-width: 1120px) {
+  @supports (grid-template-rows: subgrid) {
+    .product-shell .product-dashboard-layout.is-summary:not(.is-readonly) { grid-template-rows: repeat(5, auto); }
+    .product-shell .product-dashboard-layout.is-summary:not(.is-readonly) > .product-view {
+      grid-column: 1; grid-row: 1 / 6; grid-template-rows: subgrid; row-gap: var(--grid-gap);
+    }
+    .product-shell .product-dashboard-layout.is-summary:not(.is-readonly) .product-overview {
+      grid-row: 1 / 6; grid-template-rows: subgrid;
+    }
+    .product-shell .product-dashboard-layout.is-summary .product-entry-slot { grid-column: 2; grid-row: 1 / 4; }
+  }
+}
+.product-shell .product-metric-balance dd { color: var(--card-light); }
+.product-shell .product-metric-balance .product-metric-note { color: #d0ded3; }
+.product-shell .product-debt-bars li small { display: block; margin-top: 4px; }
