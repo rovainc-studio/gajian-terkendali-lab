@@ -455,7 +455,7 @@ function DashboardTrend({ source, period, today, monthly }: {
   const active = rows.find(([key]) => key === selected) ?? rows[rows.length - 1];
   return <div className="product-mini-chart">
     <div className="product-chart-label"><small>Pengeluaran terklasifikasi · maks. 12 titik</small><strong>{amount(String(active[1]))}</strong></div>
-    <div className="product-mini-bars" aria-label="Grafik pengeluaran">
+    <div className="product-mini-bars" role="group" aria-label="Grafik pengeluaran">
       {rows.map(([key, value]) => <button type="button" key={key} aria-pressed={key === active[0]}
         aria-label={(monthly ? key : calendarLabel(key)) + ' ' + amount(String(value))}
         onClick={() => setSelected(key)}><span className="product-mini-track"><span style={{ height: Number(value * 10000n / max) / 100 + '%' }} /></span><small>{monthly ? key.slice(5) : key.slice(8)}</small></button>)}
@@ -515,9 +515,10 @@ export function ProductInsights({ state, records, openReports, openDebts, openBu
       <div className="product-section-head"><h3>Utang aktif</h3>{openDebts && <Button variant="quiet" onClick={openDebts}>Lihat utang</Button>}</div>
       {active.length ? <>
         {!!visibleDebts.length && <dl className="product-debt-total"><div><dt>Sisa pokok utang yang ditampilkan</dt><dd>{amount(String(shownPrincipal))}</dd></div></dl>}
+        <p>Porsi sisa pokok per utang</p>
         <ul className="product-debt-bars">{visibleDebts.slice(0, 3).map(debt => <li key={debt.id}>
           <div><span>{debt.label}</span><strong>{amount(String(remainingPrincipal(debt)))}</strong></div>
-          <div className="product-debt-track" aria-hidden="true"><span style={{ width: (shownPrincipal > 0n ? Number(remainingPrincipal(debt) * 10000n / shownPrincipal) / 100 : 0) + '%' }} /></div>
+          <div className="product-debt-track" aria-hidden="true"><span style={{ width: (shownPrincipal > 0n ? Number((remainingPrincipal(debt) > 0n ? remainingPrincipal(debt) : 0n) * 10000n / shownPrincipal) / 100 : 0) + '%' }} /></div>
           <small>{debtStatus(debt, state.today, state.pilot?.unallocated.some(row => row.debtId === debt.id) ?? false)} · {calendarLabel(debt.dueOn)}</small>
         </li>)}</ul>
         {!visibleDebts.length && <p>Utang aktif disembunyikan dari Ringkasan.</p>}
