@@ -1,7 +1,7 @@
 import { Layout4 } from '../engineering/layout4/client';
 import type { Setup } from '../engineering/layout4/finance';
 import { openIndexedDevice } from '../engineering/layout4/indexed-device';
-import { ProofHttp, ProofHttpError } from '../engineering/layout4/sheets-proof/http';
+import { ProofHttp, ProofHttpAuthorizationExpired, ProofHttpError } from '../engineering/layout4/sheets-proof/http';
 import { findHostedWorkbook, googleOwner, maxVersion } from '../engineering/layout4/sheets-proof/protocol';
 import type { Send } from '../engineering/layout4/sheets-proof/protocol';
 import { RestProofWorkbook } from '../engineering/layout4/sheets-proof/workbook';
@@ -25,11 +25,12 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
   const http = new ProofHttp(token, token.expiresAt, signal, (input, init) => fetch(input, init), Date.now, undefined,
     { drive: 360, reads: 600, writes: 180 }, 1100, true);
   const request: Send = async call => {
-    if (Date.now() >= token.expiresAt) throw new HostedAuthorizationExpired();
     try {
       return await http.send(call);
     } catch (error) {
-      if (error instanceof ProofHttpError && error.status === 401) throw new HostedAuthorizationExpired();
+      if (error instanceof ProofHttpAuthorizationExpired || (error instanceof ProofHttpError && error.status === 401)) {
+        throw new HostedAuthorizationExpired();
+      }
       throw error;
     }
   };

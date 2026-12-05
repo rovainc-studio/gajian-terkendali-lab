@@ -9,6 +9,10 @@ export class ProofHttpError extends Error {
   }
 }
 
+export class ProofHttpAuthorizationExpired extends Error {
+  constructor() { super('Jendela pengujian atau otorisasi dummy berakhir.'); }
+}
+
 const permitted = /^https:\/\/(?:www\.googleapis\.com\/drive\/v3\/(?:about|files(?:\/[A-Za-z0-9_-]+(?:\/permissions)?)?)|sheets\.googleapis\.com\/v4\/spreadsheets\/[A-Za-z0-9_-]+(?::(?:getByDataFilter|batchUpdate))?)(?:\?[^#\s]*)?$/;
 
 async function boundedJson(response: Response, limit: number, count: (length: number) => void) {
@@ -49,8 +53,11 @@ export class ProofHttp {
     private readonly allowFileListing = false) {}
 
   private checkWindow(extraMs = 0) {
+    const sendAt = this.clock() + extraMs;
+    if (!this.stopped && this.session.token && !this.signal.aborted && this.session.expiresAt <= this.deadline &&
+      sendAt >= this.session.expiresAt) throw new ProofHttpAuthorizationExpired();
     check(!this.stopped && this.session.token && !this.signal.aborted &&
-      this.clock() + extraMs < Math.min(this.deadline, this.session.expiresAt), 'Jendela pengujian atau otorisasi dummy berakhir.');
+      sendAt < Math.min(this.deadline, this.session.expiresAt), 'Jendela pengujian atau otorisasi dummy berakhir.');
   }
 
   readonly send: Send = async call => {

@@ -35,3 +35,14 @@ it('preserves an access refusal as distinct from expired authorization', async (
   await expect(hostedConnection({ token: 'test', expiresAt: Date.now() + 10_000 }, new AbortController().signal))
     .rejects.toMatchObject({ status: 403 });
 });
+
+it('stops before dispatch when pacing would overrun the Google token lifetime', async () => {
+  vi.useFakeTimers();
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({
+    user: { permissionId: 'test', emailAddress: 'test@example.invalid' },
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  await expect(hostedConnection({ token: 'test', expiresAt: Date.now() + 500 }, new AbortController().signal))
+    .rejects.toBeInstanceOf(HostedAuthorizationExpired);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
