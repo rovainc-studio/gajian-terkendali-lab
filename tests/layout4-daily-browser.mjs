@@ -108,6 +108,19 @@ try {
       await page.waitForFunction(() => document.activeElement?.id === 'report');
       const journal = page.locator('section[aria-labelledby="transaction"]');
       const trial = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
+      // Dashboard and Catat share a single form. Desktop exposes it inline; mobile uses the dedicated view.
+      assert.equal(await journal.count(), 1);
+      assert.equal(await journal.isVisible(), width >= 1120);
+      assert.equal(await page.locator('.product-metrics > .product-metric').count(), 3);
+      if (width < 1120) {
+        // The group is a layout container; use scoped selectors rather than duplicate global labels.
+        const actions = page.locator('.product-quick-actions');
+        await actions.getByRole('button', { name: 'Masuk', exact: true }).click();
+        assert(await journal.getByRole('radio', { name: 'Masuk' }).isChecked());
+        await trial.getByRole('button', { name: 'Ringkasan', exact: true }).click();
+        await actions.getByRole('button', { name: 'Keluar', exact: true }).click();
+        assert(await journal.getByRole('radio', { name: 'Keluar' }).isChecked());
+      }
       const go = async name => {
         if (width < 768 && ['Kelola', 'Laporan'].includes(name)) {
           await activate('Pengaturan');
