@@ -198,6 +198,10 @@ it('denies the remaining practice-only changes before pending or writes on the b
     ['prior-debt', { kind: 'debt-prior', payload: { debtId: 'open-loan', account: 'ops', date: '2026-10-20',
       observedDebit: '100', split: { principal: '100', interest: '0', admin: '0', penalty: '0' },
       source: 'Bukti cicilan lama' } }, /prabaseline/],
+    ['debt-settings', { kind: 'debt-details', payload: { debtId: 'open-loan', monthlyPayment: '50', dashboard: false } }, /hanya tersedia di Hosted Connected/],
+    ['open-with-settings', { kind: 'debt-open', payload: {
+      label: 'Utang uji', obligation: '500', dueOn: '2026-12-30', monthlyPayment: '50',
+    } }, /hanya tersedia di Hosted Connected/],
     ['cancel-debt', { kind: 'debt-cancel', payload: { target, reason: 'Latihan' } }, /batas proof/],
     ['correct-debt', { kind: 'debt-correct', payload: { target, reason: 'Latihan', replacement: {
       account: 'ops', date: '2026-12-01', observedDebit: '99',

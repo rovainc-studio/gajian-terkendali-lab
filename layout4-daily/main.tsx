@@ -27,7 +27,9 @@ import type { Category, CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './style.css';
 import './editorial.css';
-import { PilotCash, PilotReports } from './pilot-finance';
+import { PaymentBreakdown, PilotCash, PilotReports, ProductInsights, paymentPayload, remainingPrincipal } from './pilot-finance';
+import type { DebtPaymentPayload } from './pilot-finance';
+import type { Payment } from '../engineering/layout4/pilot-finance';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
 declare const __GT2_DAILY_REST__: boolean;
@@ -41,14 +43,17 @@ const hostedQc = __GT2_DAILY_HOSTED__ && __GT2_HOSTED_QC__;
 const productFixture = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_PRODUCT_COMPLETION__;
 const mvpShell = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_MVP__;
 const DailyAmount = mvpShell ? RupiahInput : CurrencyInput;
+const refinableDebt = hostedQc || __GT2_HOSTED_CONNECTED__ || productFixture && mvpShell;
 const pilot = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_PILOT__;
 
 const clock = () => new Date(time);
 const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
+const shortKinds = { income: 'Masuk', expense: 'Keluar', transfer: 'Pindah' } as const;
+const installmentId = 'expense-installment';
 const format = new Intl.NumberFormat('id-ID');
 const money = (value: string) => 'Rp' + format.format(BigInt(value));
 type Client = Layout4<WorkbookTransport, CheckpointDevice>;
-type Entry = Readonly<{ id: string; draft: Draft; category?: Category }>;
+type Entry = Readonly<{ id: string; draft: Draft; category?: Category; payment?: Payment }>;
 type Edit = Readonly<{ entry: Entry; review: Review }>;
 const productViews = {
   summary: 'Ringkasan', history: 'Riwayat', entry: 'Catat', plan: 'Rencana', debt: 'Utang', manage: 'Kelola', reports: 'Laporan', settings: 'Pengaturan',
@@ -88,10 +93,16 @@ async function history(client: Client) {
   return activeEntries(records.map(row => decode<RecordEntry>(row)));
 }
 
-function activeEntries(records: readonly RecordEntry[]) {
-  const entries = new Map<string, Entry>();
-  for (const { intent, transaction } of records) {
+function activeEntries(records: readonly RecordEntry[], previous: readonly Entry[] = []) {
+  const entries = new Map([...previous].reverse().map(entry => [entry.id, entry] as const));
+  for (const { intent, transaction, movement, reclassified } of records) {
     if (intent.kind === 'correct' || intent.kind === 'cancel' || intent.kind === 'reclassify') entries.delete(intent.payload.target.event.id);
+    if (intent.kind === 'debt-correct' || intent.kind === 'debt-cancel') entries.delete(intent.payload.target.fact.id);
+    const payment = reclassified ?? (movement?.kind === 'observed_repayment' ? movement : undefined);
+    if (payment) entries.set(payment.id, { id: payment.id, payment, draft: {
+      kind: 'expense', date: payment.date, account: payment.account, amount: payment.observedDebit,
+      categoryId: installmentId, fee: '0', note: '',
+    } });
     if (transaction && (intent.kind === 'post' || intent.kind === 'correct')) {
       const id = transaction.event.id;
       entries.set(id, { id, category: transaction.details.category,
@@ -135,8 +146,9 @@ async function newDurableClient(enabled: boolean) {
   return new Layout4(sessionWorkbook, await openIndexedDevice(binding, enabled), clock);
 }
 
-function TransactionFields({ state, edit, submit, close, historical = false }: {
+function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, historical = false }: {
   state: State; edit?: Edit; submit: (draft: Draft, reason: string) => void; close?: () => void; historical?: boolean;
+  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void;
 }) {
   const previous = historical ? addCalendarDays(state.baseline.date, -1) : undefined;
   const lastDate = previous?.ok ? previous.value : state.today;
@@ -154,6 +166,15 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
   const [fee, setFee] = useState(edit?.entry.draft.fee ?? '0');
   const [note, setNote] = useState(edit?.entry.draft.note ?? '');
   const [reason, setReason] = useState('');
+  const [debtId, setDebtId] = useState('');
+  const [paymentMode, setPaymentMode] = useState<Parameters<typeof paymentPayload>[0]>('');
+  // Catat's explicit debt action stays attached to the loan even if its ordinary category was archived.
+  const installment = !!submitPayment && !edit && !historical && kind === 'expense' && category === installmentId;
+  const categories = state.categories.filter(row => row.kind === kind &&
+    (!row.archived || row.id === edit?.entry.draft.categoryId || installment && row.id === installmentId));
+  const categoryId = mvpShell && !installment && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
+  const debts = state.pilot?.debts.filter(debt => remainingPrincipal(debt) > 0n) ?? [];
+  const debt = debts.find(item => item.id === debtId);
   const nominal = parseIdr(amount, 'positive');
   const receipt = parseIdr(received, 'nonnegative');
   const debit = parseIdr(observedDebit, 'positive');
@@ -163,18 +184,21 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
     ? !receipt.ok ? 'Masukkan nominal diterima dalam rupiah bulat.' :
       nominal.ok && BigInt(receipt.value) > BigInt(nominal.value) ? 'Nominal diterima tidak boleh melebihi nominal kirim.' : undefined
     : undefined;
-  const feeError = mvpShell && kind !== 'income' && !zeroReceipt
+  const feeError = mvpShell && kind !== 'income' && !zeroReceipt && !installment
     ? !charges.ok ? 'Masukkan biaya dalam rupiah bulat.' :
       nominal.ok && !calculateDebit(nominal.value, charges.value).ok ? 'Jumlah nominal dan biaya melampaui batas rupiah.' : undefined
     : undefined;
   const debitError = mvpShell && zeroReceipt && observedDebit && !debit.ok ? 'Masukkan debit positif dalam rupiah bulat.' : undefined;
   const canSave = !amountError && !receiptError && !feeError &&
-    (!zeroReceipt || reviewed && (mvpShell ? debit.ok : /^[1-9][0-9]*$/.test(observedDebit)));
-  const categories = state.categories.filter(row => row.kind === kind && (!row.archived || row.id === edit?.entry.draft.categoryId));
-  const categoryId = mvpShell && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
-  function save(event: FormEvent) {
+    (!zeroReceipt || reviewed && (mvpShell ? debit.ok : /^[1-9][0-9]*$/.test(observedDebit))) &&
+    (!installment || !!debt && date >= debt.openedOn && !!paymentMode && nominal.ok);
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSave) return;
+    if (installment) {
+      submitPayment(paymentPayload(paymentMode, new FormData(event.currentTarget), { debtId, date, account, observedDebit: amount }));
+      return;
+    }
     const common = { kind, date, account, amount, categoryId, note: note.trim() };
     submit(kind === 'income' ? common : kind === 'expense' ? { ...common, fee: fee || '0' }
       : { ...common, fee: zeroReceipt ? '0' : fee || '0', destination, ...(pilot && received ? { received } : {}),
@@ -195,14 +219,28 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
   const eligible = eligibleOn(date);
   const options = (except?: string) => eligible.filter(row => row.id !== except)
     .map(row => <option key={row.id} value={row.id}>{row.label}</option>);
-  return <form onSubmit={save}>
+  function changeKind(next: Draft['kind']) {
+    setKind(next);
+    setReviewed(false);
+    setCategory(defaultCategory(next));
+    setDebtId('');
+    setPaymentMode('');
+  }
+
+  const amountInput = <DailyAmount label={installment ? 'Total terdebit (Rp)' : 'Nominal (Rp)'} name="amount" required placeholder={mvpShell ? '0' : undefined} value={amount}
+    error={amountError} onValueChange={value => { setAmount(value); setReviewed(false); setPaymentMode(''); }} />;
+  return <form onSubmit={save} className={mvpShell ? 'product-entry' : undefined}>
+    {mvpShell && !historical && <div className="product-entry-amount">{amountInput}</div>}
     <div className="fields">
-      <Select label="Jenis transaksi" value={kind} disabled={!!edit} onChange={event => {
-        const next = event.target.value as Draft['kind'];
-        setKind(next);
-        setReviewed(false);
-        setCategory(defaultCategory(next));
-      }}>{Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>
+      {mvpShell && !edit && !historical ? <fieldset className="product-entry-kinds">
+        <legend>Jenis transaksi</legend>
+        <div className="product-segments">{Object.entries(shortKinds).map(([key, label]) =>
+          <label key={key} data-kind={key}><input type="radio" name="transaction-kind" checked={kind === key}
+            onChange={() => changeKind(key as Draft['kind'])} /><span>{label}</span></label>)}</div>
+      </fieldset> : <Select label="Jenis transaksi" value={kind} disabled={!!edit}
+        onChange={event => changeKind(event.target.value as Draft['kind'])}>
+        {Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </Select>}
       <Input label="Tanggal transaksi" required type="date" min={historical ? undefined : state.baseline.date} max={lastDate} value={date} onChange={event => changeDate(event.target.value)} />
       <Select label="Rekening asal" required value={account} onChange={event => {
         setAccount(event.target.value);
@@ -214,19 +252,37 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
       {kind === 'transfer' && <Select label="Rekening tujuan" required value={destination} onChange={event => { setDestination(event.target.value); setReviewed(false); }}>
         <option value="">Pilih rekening</option>{options(account)}
       </Select>}
-      <DailyAmount label="Nominal (Rp)" name="amount" required value={amount} error={amountError}
-        onValueChange={value => { setAmount(value); setReviewed(false); }} />
+      {(!mvpShell || historical) && amountInput}
       {pilot && kind === 'transfer' && <DailyAmount label="Nominal diterima (Rp)" value={received}
         error={receiptError}
         onValueChange={value => { setReceived(value); setReviewed(false); }} />}
-      {kind !== 'income' && !zeroReceipt && <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />}
-      <Select label="Kategori transaksi" value={categoryId} disabled={kind === 'transfer'} onChange={event => setCategory(event.target.value)}>
+      {kind !== 'income' && !zeroReceipt && !installment && (mvpShell ? <details className="product-entry-details" open={!!edit && fee !== '0'}>
+        <summary>Biaya tambahan{charges.ok && BigInt(charges.value) > 0n ? ' · ' + money(charges.value) : ''}</summary>
+        <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />
+      </details> : <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />)}
+      {(!mvpShell || kind !== 'transfer') && <Select label="Kategori transaksi" value={categoryId} disabled={kind === 'transfer'}
+        onChange={event => { setCategory(event.target.value); setDebtId(''); setPaymentMode(''); }}>
+        {installment && !categories.some(row => row.id === installmentId) && <option value={installmentId}>Cicilan</option>}
         {categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </Select>
-      <Input label={mvpShell ? 'Catatan (opsional)' : 'Catatan contoh'} value={note} maxLength={120} onChange={event => setNote(event.target.value)} />
+      </Select>}
+      {!installment && <Input label={mvpShell ? 'Catatan (opsional)' : 'Catatan contoh'} value={note} maxLength={120} onChange={event => setNote(event.target.value)} />}
       {edit && <Input label="Alasan koreksi" value={reason} required maxLength={120} onChange={event => setReason(event.target.value)} />}
       {historical && <Input label="Rujukan transaksi lama" value={reason} required maxLength={120} onChange={event => setReason(event.target.value)} />}
     </div>
+    {!!submitPayment && !edit && !installment && <Button variant="quiet" onClick={() => {
+      changeKind('expense');
+      setCategory(installmentId);
+    }}>Bayar cicilan</Button>}
+    {installment && <div className="product-installment">
+      {debts.length > 0 && <Select label="Utang aktif" value={debtId} required
+        error={debt && date < debt.openedOn ? 'Tanggal pembayaran mendahului pendaftaran utang.' : undefined}
+        onChange={event => { setDebtId(event.target.value); setPaymentMode(''); }}>
+        <option value="">Pilih utang</option>
+        {debts.map(item => <option key={item.id} value={item.id}>{item.label} · {money(String(remainingPrincipal(item)))}</option>)}
+      </Select>}
+      {!debts.length && <p>Belum ada utang aktif. <Button variant="quiet" onClick={openDebts}>Buka daftar utang</Button></p>}
+      {debt && <PaymentBreakdown mode={paymentMode} setMode={setPaymentMode} formatted explicit />}
+    </div>}
     {kind === 'transfer' && <p>{pilot
       ? 'Kosongkan nominal diterima bila sama dengan nominal kirim. Selisih dan biaya tambahan dihitung sekali.' +
         (productFixture ? '' : ' Pembayaran dengan penerimaan Rp0 perlu ditinjau di luar alur pilot.')
@@ -244,7 +300,7 @@ function TransactionFields({ state, edit, submit, close, historical = false }: {
       /^\d+$/.test(amount) && /^\d*$/.test(received) && /^\d*$/.test(fee) &&
       <p>Debit {money(String(BigInt(amount) + BigInt(fee || '0')))} · Kredit {money(received || amount)} · Biaya {
         money(String(BigInt(amount) - BigInt(received || amount) + BigInt(fee || '0')))}</p>}
-    <Button type="submit" variant="primary" disabled={!canSave}>{historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : 'Simpan transaksi'}</Button>
+    <Button type="submit" variant="primary" disabled={!canSave}>{historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : installment ? 'Simpan pembayaran' : 'Simpan transaksi'}</Button>
     {edit && <Button onClick={close}>Kembali ke transaksi baru</Button>}
   </form>;
 }
@@ -655,8 +711,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           setStatus('Histori contoh tidak cocok. Muat ulang untuk memulai sesi baru.');
           return;
         }
-        if (intent.kind === 'reclassify') {
-          setEntries(rows => [...activeEntries([receipt.record]), ...rows.filter(row => row.id !== intent.payload.target.event.id)]);
+        if (intent.kind === 'reclassify' || intent.kind === 'debt-pay' || intent.kind === 'debt-allocate' ||
+          intent.kind === 'debt-correct' || intent.kind === 'debt-cancel') {
+          setEntries(rows => activeEntries([receipt.record], rows));
         }
       }
       setConfirmed(next);
@@ -735,7 +792,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const liveDate = initial?.hosted && resolveBusinessDate(new Date().toISOString());
   const state = confirmed && liveDate && liveDate.ok && liveDate.value > confirmed.state.today
     ? { ...confirmed.state, today: liveDate.value } : confirmed?.state;
-  const reportRecords = verifiedHistory?.hasOlder === false ? verifiedHistory.records : undefined;
+  const reportRecords = verifiedHistory?.hasOlder === false && verifiedHistory.proofDigest === confirmed?.digest
+    ? verifiedHistory.records : undefined;
   const report = state && projection(state);
   const totals: [string, string][] = report ? [
     ['Saldo tercatat', report.tracked], ['Pemasukan', report.income], ['Pengeluaran', report.expenses],
@@ -758,6 +816,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 
   function entryActions(entry: Entry, state: State, client: Client) {
     if (initial?.readOnly) return null;
+    if (entry.payment) return <Button onClick={() => { setSheetId(undefined); openView('debt'); }}>Lihat utang</Button>;
     const cancel = <form onSubmit={event => registrySubmit(event, data => write(async stamp => ({
       ...stamp, kind: 'cancel',
       payload: { target: await client.review(entry.id), reason: String(data.get('reason')).trim() },
@@ -820,10 +879,13 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     const currentEntry = entries.find(entry => entry.id === sheetId);
     const amendments = reportRecords?.filter(({ intent }) => ['correct', 'cancel', 'reclassify'].includes(intent.kind));
     const accountName = (id: string) => state.accounts.find(account => account.id === id)?.label ?? id;
-    const entryLabel = (entry: Entry) => entry.draft.observedDebit ? 'Debit belum terklasifikasi' : entry.category?.name ??
+    const entryLabel = (entry: Entry) => entry.payment
+      ? 'Cicilan · ' + (state.pilot?.debts.find(row => row.id === entry.payment?.debtId)?.label ?? 'Utang') : entry.draft.observedDebit ? 'Debit belum terklasifikasi' : entry.category?.name ??
       state.categories.find(category => category.id === entry.draft.categoryId)?.name ??
       kinds[entry.draft.kind];
     const entrySign = (entry: Entry) => entry.draft.kind === 'income' ? '+' : entry.draft.kind === 'expense' || entry.draft.observedDebit ? '−' : '';
+    const accountBalances = (type: 'operational' | 'savings') => report.accounts.filter(row =>
+      state.accounts.some(account => account.id === row.id && account.type === type));
     const entryDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
     const dateLabel = (date: string) => entryDate.format(new Date(date + 'T00:00:00Z'));
     const cycle = state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
@@ -870,7 +932,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             <p>Sampai {dateLabel(state.today)} · versi {version}</p>
             {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
             <dl className="product-cash">
-              <div><dt>Saldo tercatat</dt><dd>{money(report.tracked)}</dd></div>
+              <div><dt>Kas tersedia</dt><dd>{money(report.operational)}</dd></div>
+            </dl>
+            <dl className="product-cash-breakdown">
+              <div><dt>Tabungan</dt><dd>{money(report.savings)}</dd></div>
+              <div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div>
             </dl>
           </div>
           <div className="product-cycle">
@@ -888,6 +954,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             <div><dt>Pengeluaran</dt><dd>{money(report.expenses)}</dd></div>
             <div><dt>Biaya</dt><dd>{money(report.fees)}</dd></div>
           </dl>
+          <ProductInsights state={state} records={reportRecords} openReports={() => openView('reports')}
+            openDebts={readOnly ? undefined : () => openView('debt')} />
           <section className="product-recent" aria-labelledby="recent-transactions">
             <div className="product-section-head"><h3 id="recent-transactions">Transaksi terbaru</h3>
               {entries.length > 0 && <Button variant="quiet" onClick={() => openView('history')}>Lihat riwayat</Button>}
@@ -896,7 +964,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           </section>
           <div className="product-accounts">
             <h3>Saldo rekening</h3>
-            <dl>{report.accounts.map(row => <div key={row.id}><dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd></div>)}</dl>
+            <dl className="product-account-list">{accountBalances('operational').map(row => <div key={row.id}>
+              <dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd>
+            </div>)}</dl>
+            {!!accountBalances('savings').length && <>
+              <h3>Kantong tabungan</h3>
+              <dl className="product-account-list">{accountBalances('savings').map(row => <div key={row.id}>
+                <dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd>
+              </div>)}</dl>
+            </>}
             <dl className="product-reconciliation"><div><dt>Selisih</dt><dd>{money(report.difference)}</dd></div></dl>
           </div>
         </section>
@@ -931,10 +1007,13 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {!readOnly && viewPanel('entry', editable(<section aria-labelledby="transaction">
         <div className="product-section-head">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
-          {!edit && <Button variant="quiet" onClick={() => openView('debt')}>Bayar cicilan</Button>}
         </div>
         <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
-          submit={submitTransaction} />
+          submit={submitTransaction} openDebts={() => openView('debt')}
+          submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
+            setEntryForm(value => value + 1);
+            focusNominal();
+          })} />
       </section>))}
       {viewPanel('history', <section aria-labelledby="history">
         <div className="product-section-head">
@@ -972,7 +1051,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
       </>))}
       {!readOnly && viewPanel('debt', editable(
-        <PilotCash mvp section="debt" state={state} write={write} records={reportRecords} version={version} productFixture={productFixture} />
+        <PilotCash mvp debtRefinement={refinableDebt} section="debt" state={state} write={write} records={reportRecords} version={version} productFixture={productFixture} />
       ))}
       {!readOnly && viewPanel('manage', editable(<>
         <Accounts state={state} write={write} />
@@ -993,6 +1072,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           {currentEntry.draft.observedDebit && <div><dt>Debit teramati</dt><dd>{money(currentEntry.draft.observedDebit)}</dd></div>}
           {!!currentEntry.draft.fee && currentEntry.draft.fee !== '0' && <div><dt>Biaya tambahan</dt><dd>{money(currentEntry.draft.fee)}</dd></div>}
         </dl>
+        {currentEntry.payment && (currentEntry.payment.allocation ? <p>
+          Pokok {money(currentEntry.payment.allocation.principal)} · Biaya {money(String(
+            BigInt(currentEntry.payment.observedDebit) - BigInt(currentEntry.payment.allocation.principal)))}
+        </p> : <p>Pembagian pokok dan biaya belum dikonfirmasi.</p>)}
         {currentEntry.draft.note && <p>{currentEntry.draft.note}</p>}
         {editable(entryActions(currentEntry, state, client))}
         {pending && <Button onClick={() => { setSheetId(undefined); retry(); }} disabled={busy || unavailable}>Periksa ulang simpan</Button>}

@@ -151,3 +151,79 @@ it('requires authenticated zero closing balance to archive a fixture account and
   expect(verifyArchive(workbook.binding, await client.exportArchive(), client.witness()).projection)
     .toMatchObject({ tracked: '980000', difference: '0', accounts: expect.arrayContaining([{ id: 'park', amount: '0' }]) });
 });
+
+it('removes only unlinked debts and preserves the tombstone and cash through replay', async () => {
+  const provider = new SheetsProvider('pilot-fixture');
+  const { invitation, workbook } = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, undefined, undefined, 'pilot-fixture');
+  const client = new Layout4(workbook, new MemoryDevice(), clock);
+  await client.pair(invitation.witness);
+  const date = '2026-12-01';
+  const openDebt = (id: string) => client.commit({ ...client.stamp(id), kind: 'debt-open',
+    payload: { label: id, obligation: '1200000', dueOn: date, monthlyPayment: '500000', dashboard: false } });
+  const remove = (debtId: string) => client.commit({ ...client.stamp('remove-' + debtId), kind: 'debt-remove', payload: { debtId } });
+  await openDebt('mistake');
+  const removed = await remove('mistake');
+  expect(removed.record.intent).toMatchObject({ kind: 'debt-remove', payload: { debtId: 'mistake' } });
+  expect(removed.projection).toMatchObject({ tracked: '980000', difference: '0' });
+
+  await openDebt('cancelled');
+  const paid = await client.commit({ ...client.stamp('cancelled-payment'), kind: 'debt-pay',
+    payload: { debtId: 'cancelled', account: 'ops', date, observedDebit: '500000',
+      split: { principal: '500000', interest: '0', admin: '0', penalty: '0' } } });
+  expect(paid.projection).toMatchObject({ tracked: '480000', difference: '0' });
+  if (paid.record.movement?.kind !== 'observed_repayment') throw Error('Fixture lacks payment');
+  await client.commit({ ...client.stamp('cancel-payment'), kind: 'debt-cancel',
+    payload: { target: { fact: paid.record.movement, version: paid.record.version }, reason: 'Bukti dikembalikan' } });
+
+  await openDebt('pending');
+  await client.commit({ ...client.stamp('pending-payment'), kind: 'debt-pay',
+    payload: { debtId: 'pending', account: 'ops', date, observedDebit: '100' } });
+  await openDebt('disbursed');
+  await client.commit({ ...client.stamp('disburse'), kind: 'debt-disburse',
+    payload: { debtId: 'disbursed', account: 'ops', date, net: '1200000', fee: '0' } });
+  await client.commit({ ...client.stamp('old-debt'), kind: 'debt-open',
+    payload: { label: 'Utang lama', obligation: '1000', dueOn: date, priorOpenedOn: '2026-10-01' } });
+  await client.commit({ ...client.stamp('old-payment'), kind: 'debt-prior',
+    payload: { debtId: 'old-debt', account: 'ops', date: '2026-10-31', observedDebit: '10', source: 'Bukti lama',
+      split: { principal: '10', interest: '0', admin: '0', penalty: '0' } } });
+  const writes = provider.calls.filter(call => call.channel === 'writes').length;
+  for (const key of ['cancelled', 'pending', 'disbursed', 'old-debt']) await expect(remove(key)).rejects.toThrow(/histori|riwayat/);
+  expect(provider.calls.filter(call => call.channel === 'writes')).toHaveLength(writes);
+  const witness = client.witness();
+  const replayed = verifyArchive(workbook.binding, await client.exportArchive(), witness);
+  const state = decode<State>(replayed.checkpoint);
+  expect(state.pilot?.debts.find(debt => debt.id === 'mistake')).toBeUndefined();
+  expect(state.pilot?.debts.find(debt => debt.id === 'cancelled')).toMatchObject({ principalPaid: '0', monthlyPayment: '500000', dashboard: false });
+  expect(replayed.projection).toMatchObject({ tracked: '2179900', difference: '0' });
+});
+
+it('keeps hosted debt payments, metadata and mistaken removal on the current Sheets contract', async () => {
+  const provider = new SheetsProvider('hosted-alpha');
+  const { invitation, workbook } = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, undefined, undefined, 'hosted-alpha');
+  const client = new Layout4(workbook, new MemoryDevice(), clock);
+  await client.pair(invitation.witness);
+  const date = '2026-12-01';
+  const open = async (id: string) => client.commit({ ...client.stamp(id), kind: 'debt-open',
+    payload: { label: id, obligation: '1000000', dueOn: date, monthlyPayment: '500000' } });
+  await open('fee-loan');
+  await open('mistaken-loan');
+  await client.commit({ ...client.stamp('hide-loan'), kind: 'debt-details',
+    payload: { debtId: 'fee-loan', monthlyPayment: '500000', dashboard: false } });
+
+  provider.failAck = true;
+  await expect(client.commit({ ...client.stamp('remove-mistake'), kind: 'debt-remove',
+    payload: { debtId: 'mistaken-loan' } })).rejects.toThrow();
+  const writes = provider.calls.filter(call => call.channel === 'writes').length;
+  expect((await client.retry()).projection).toMatchObject({ tracked: '980000', difference: '0' });
+  expect(provider.calls.filter(call => call.channel === 'writes')).toHaveLength(writes);
+
+  const result = await client.commit({ ...client.stamp('installment-with-fee'), kind: 'debt-pay',
+    payload: { debtId: 'fee-loan', account: 'ops', date, observedDebit: '500000',
+      split: { principal: '450000', interest: '50000', admin: '0', penalty: '0' } } });
+  expect(result.projection).toMatchObject({ tracked: '480000', difference: '0' });
+  const replayed = verifyArchive(workbook.binding, await client.exportArchive(), result.proof);
+  expect(decode<State>(replayed.checkpoint).pilot).toMatchObject({
+    principal: '450000', financingCosts: '50000',
+    debts: [{ id: 'fee-loan', principalPaid: '450000', monthlyPayment: '500000', dashboard: false }],
+  });
+});

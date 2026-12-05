@@ -1,15 +1,17 @@
 # Gajian Terkendali 2.0 · Panduan penggunaan MVP
 
-Gunakan nominal dan nama fiktif saat uji. [Product QC](https://product-qc-private.gt2-native-alpha.pages.dev/) adalah jurnal latihan dalam satu tab. Pilih **Mulai sesi latihan** untuk melihat contoh Rp980.000. Memuat ulang halaman memulai latihan baru. Untuk sesi Connected bersama pengawas, gunakan [paket acceptance](GT2_MVP_ACCEPTANCE.md).
+Gunakan nominal dan nama fiktif saat uji. [Product QC](https://product-qc-private.gt2-native-alpha.pages.dev/) adalah jurnal latihan dalam satu tab. Pilih **Mulai sesi latihan** untuk melihat contoh Rp980.000. Memuat ulang halaman memulai latihan baru. Untuk penggunaan Hosted Connected dari HP, masuk dengan Google dan buka workbook privat yang sama dari perangkat mana pun. [Panduan Hosted Connected Alpha](GT2_HOSTED_CONNECTED_ALPHA.md)
 
 ## Mencatat dan memeriksa saldo
 
-- **Ringkasan** memperlihatkan saldo terverifikasi, kas operasional, simpanan, arus dan selisih. Selama verifikasi simpan berlangsung, angka yang terlihat adalah saldo terakhir yang sudah diperiksa.
-- **Catat** menyediakan pemasukan, pengeluaran, dan transfer. Pilih tanggal, rekening sumber dan kategori, lalu periksa nominal serta biaya. Tulis rupiah bulat. Kolom yang menerima saldo negatif menyediakan kontrol tanda **Negatif**. Untuk transfer, kosongkan nominal diterima jika sama dengan kirim; isi nominal aktual jika ada selisih.
+- **Ringkasan** memperlihatkan kas tersedia, tabungan, total kas, arus minggu/bulan/tahun, utang aktif, dan rekonsiliasi. Selama verifikasi simpan berlangsung, angka yang terlihat adalah saldo terakhir yang sudah diperiksa.
+- **Catat** dimulai dari nominal. Pilih **Masuk**, **Keluar**, atau **Pindah**, lalu periksa tanggal, rekening, kategori, dan biaya tambahan bila ada. Tulis rupiah bulat. Kolom yang menerima saldo negatif menyediakan kontrol tanda **Negatif**. Untuk transfer, kosongkan nominal diterima jika sama dengan kirim; isi nominal aktual jika ada selisih.
 - **Riwayat** mengelompokkan transaksi berdasarkan tanggal. Gunakan **Saring jenis transaksi** untuk melihat jenis tertentu, lalu buka detail transaksi. Pilih **Tinjau untuk koreksi** bila fakta perlu diubah. Untuk membatalkan, buka **Batalkan transaksi** dan isi alasannya. Periksa kembali saldo dan jejak perubahan.
-- **Rencana** mengatur hari gajian, perkiraan gaji dan alokasi. **Utang** menampilkan sisa pokok dan tombol **Bayar cicilan**, yang juga bisa dijangkau dari **Catat**. Pilih utang yang tepat, catat debit sekali, dan isi pembagian ketika diketahui. **Kelola** menampilkan rekening, kategori, saldo awal dan penyesuaian yang didukung mode sesi. Pada iPhone, buka **Pengaturan** di bagian atas untuk menuju **Kelola** atau **Laporan**. **Laporan** menampilkan angka per periode, grafik pengeluaran terklasifikasi, dan unduhan CSV setelah histori terverifikasi.
+- **Rencana** mengatur hari gajian, perkiraan gaji dan alokasi. Di **Catat → Keluar → Cicilan**, pilih utang aktif dan konfirmasi seluruh debit sebagai pokok, isi rincian biaya, atau tunda pembagian. GT2 mencatat debit sekali. Di **Utang**, buka **Pengaturan utang** untuk mengatur cicilan bulanan, visibilitas Ringkasan, atau menghapus salah input yang belum punya riwayat terkait. **Kelola** menampilkan rekening, kategori, saldo awal dan penyesuaian yang didukung mode sesi. Pada iPhone, buka **Pengaturan** di bagian atas untuk menuju **Kelola** atau **Laporan**. **Laporan** menyediakan minggu berjalan, bulan atau tahun pilihan, siklus gajian, dan rentang tanggal. Grafik memakai pengeluaran terklasifikasi dan mencatat pokok terbayar secara terpisah. CSV tersedia setelah histori terverifikasi.
 
-## Memulai Connected di dua perangkat
+Setelah versi refinement dipublikasikan, buka ulang tab Connected lama sebelum menulis. Metadata dan entri penghapusan baru memerlukan versi aplikasi yang memahami format jurnal tersebut.
+
+## Pilot lama dengan pengawas
 
 1. Pada perangkat A, buka origin lokal yang disiapkan pengawas, isi kode perangkat yang diberikan secara privat, dan pilih **Siapkan koneksi**. Gunakan akun uji M1 yang sudah disetujui. Aktifkan checkpoint lokal pada perangkat uji sesuai arahan pengawas.
 2. Periksa **Tanggal dan saldo awal workbook baru**. Pilih **Buat satu workbook dummy** sekali. Spreadsheet dibuat di My Drive milik akun uji. Pertahankan izin privat dan lakukan perubahan lewat aplikasi selama sesi.

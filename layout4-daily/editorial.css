@@ -105,7 +105,7 @@ body:has(.product-shell) { background: light-dark(#f6f5ee, #181c19); }
 .product-shell .product-overview {
   display: grid;
   gap: .85rem;
-  grid-template-areas: "hero" "cycle" "flow" "recent" "accounts";
+  grid-template-areas: "hero" "cycle" "flow" "insights" "recent" "accounts";
   padding: 0;
   border: 0;
   background: transparent;
@@ -149,8 +149,8 @@ body:has(.product-shell) { background: light-dark(#f6f5ee, #181c19); }
 }
 .product-shell .product-flow dt { font-size: clamp(.72rem, 2.3vw, .85rem); }
 .product-shell .product-flow dd { font-size: clamp(1rem, 2.7vw, 1.3rem); }
-.product-shell .product-accounts dl:first-of-type { grid-template-columns: minmax(0, 1fr); gap: 0; }
-.product-shell .product-accounts dl:first-of-type > div {
+.product-shell .product-accounts .product-account-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.product-shell .product-accounts .product-account-list > div {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -181,7 +181,7 @@ body:has(.product-shell) { background: light-dark(#f6f5ee, #181c19); }
 @media (min-width: 44rem) {
   .product-shell .product-overview {
     grid-template-columns: minmax(0, 1.54fr) minmax(0, 1fr);
-    grid-template-areas: "hero cycle" "flow flow" "recent accounts";
+    grid-template-areas: "hero cycle" "flow flow" "insights insights" "recent accounts";
     gap: 1rem;
   }
 }
@@ -253,4 +253,61 @@ body:has(.product-shell) { background: light-dark(#f6f5ee, #181c19); }
   .product-shell .product-nav button { transition: background-color 160ms ease, color 160ms ease; }
   .product-shell .product-nav svg { transition: transform 160ms ease; }
   .product-shell .product-nav button[aria-current] svg { transform: translateY(-1px); }
+}
+
+.product-shell .product-entry { gap: .9rem; }
+.product-shell .product-entry-amount { padding: .85rem; border-radius: .9rem; background: var(--tint); }
+.product-shell .product-entry-amount input { font-size: clamp(1.45rem, 5vw, 2.25rem); font-weight: 650; }
+.product-shell .product-entry-kinds,
+.product-shell .product-entry-details { grid-column: 1 / -1; }
+.product-shell .product-entry-kinds { padding: 0; min-inline-size: 0; border: 0; }
+.product-shell .product-entry-kinds legend { margin-block-end: .4rem; font-weight: 600; }
+.product-shell .product-segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .25rem;
+  padding: .25rem;
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+  background: var(--rail);
+}
+.product-shell .product-segments label { position: relative; min-inline-size: 0; cursor: pointer; }
+.product-shell .product-segments input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.product-shell .product-segments span {
+  display: grid;
+  place-items: center;
+  min-block-size: 2.75rem;
+  padding-inline: .2rem;
+  border-radius: .55rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.product-shell .product-segments input:checked + span { background: var(--surface); color: var(--action); }
+.product-shell .product-segments label[data-kind="expense"] input:checked + span { color: var(--clay-ink); background: var(--clay); }
+.product-shell .product-segments input:focus-visible + span { outline: 2px solid var(--action); outline-offset: -2px; }
+.product-shell .product-installment { padding: .85rem; border: 1px solid var(--line); border-radius: .9rem; }
+.product-shell .product-installment > * + * { margin-block-start: .7rem; }
+.product-shell .product-cash-breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; margin: 0; }
+.product-shell .product-cash-breakdown dd { margin: .2rem 0 0; font-size: clamp(1rem, 3.3vw, 1.25rem); }
+.product-shell .product-overview .product-insights {
+  grid-area: insights;
+  display: grid;
+  gap: .85rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.product-shell .product-insights > div { padding: 1rem; border: 1px solid var(--line); border-radius: .85rem; min-inline-size: 0; }
+.product-shell .product-insights ul { padding-inline-start: 1.2rem; }
+.product-shell .product-insight-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.product-shell .product-insight-totals dd { margin-inline-start: 0; overflow-wrap: anywhere; }
+@media (min-width: 44rem) {
+  .product-shell .product-insights { grid-template-columns: 1fr 1fr; }
 }
