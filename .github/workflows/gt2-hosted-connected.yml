@@ -9,7 +9,7 @@ on:
         options: [verify, preflight, publish]
         default: verify
       reviewed_sha:
-        description: Exact reviewed merge SHA on main
+        description: Exact reviewed candidate merge SHA
         required: true
         type: string
       candidate_manifest:
@@ -38,12 +38,17 @@ concurrency:
 
 jobs:
   verify:
-    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      - name: Validate the candidate commit identifier
+        env:
+          CANDIDATE_SHA: ${{ inputs.reviewed_sha }}
+        run: '[[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.reviewed_sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -53,7 +58,9 @@ jobs:
         env:
           GT_ALPHA_ORIGIN: https://gt2-connected-alpha.pages.dev
           CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
+          CANDIDATE_SHA: ${{ inputs.reviewed_sha }}
         run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           export GT_ALPHA_GOOGLE_CLIENT_ID="$(awk '/^[0-9]+-.*\.apps\.googleusercontent\.com$/ { print; exit }' docs/INFRASTRUCTURE.md)"
           npm run typecheck
           for build in 1 2; do
@@ -98,7 +105,8 @@ jobs:
       - name: Apply the Hosted Connected release gate
         env:
           GT2_HOSTED_MODE: ${{ inputs.mode }}
-          GT2_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          GT2_REVIEWED_SHA: ${{ github.sha }}
+          GT2_HOSTED_CANDIDATE: ${{ inputs.reviewed_sha }}
           GT2_HOSTED_MANIFEST: ${{ inputs.candidate_manifest }}
           GT2_HOSTED_AUTHORIZATION: ${{ inputs.authorization }}
           GT2_HOSTED_ACCESS_WINDOW: ${{ inputs.access_window }}
