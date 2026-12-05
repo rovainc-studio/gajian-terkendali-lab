@@ -10,6 +10,7 @@ import type { ReadPlan } from './journal';
 import { LIMIT, bytes, check, decode, encode, encodeEqual, keys, validId } from './wire';
 import type { Binding, Proof } from './wire';
 import { verifyHistorySegment } from './history';
+import { checkDebtRemoval } from './pilot-finance';
 import type { HistorySegment } from './history';
 import type { Active } from './wire';
 
@@ -170,6 +171,20 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     return result;
   }
 
+  private async verifyDebtRemoval(debtId: string, proof: Proof, revision: number) {
+    const records: RecordEntry[] = [];
+    if (this.workbook.readHistorySegment) {
+      for await (const page of this.verifiedHistory(proof, revision)) records.push(...page.records);
+    } else {
+      const raw = await this.workbook.exportRaw();
+      verifyArchive(this.workbook.binding, raw, proof);
+      records.push(...readArchive(raw).records.map(row => decode<RecordEntry>(row)));
+    }
+    await this.requireCurrentRevision(revision);
+    checkDebtRemoval(debtId, records);
+    return true;
+  }
+
   async commit(intent: Intent, fault?: Fault) {
     if (this.device.refresh) await this.device.refresh();
     const candidate = decode<Intent>(encode(intent));
@@ -179,7 +194,8 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     const request = readPlan(state.proof, decode<State>(state.checkpoint), candidate);
     const raw = await this.workbook.read(request);
     const verified = verifyView(this.workbook.binding, state.proof, request, raw);
-    const batch = prepare(state.proof, verified.state, verified.active, verified.cells, verified.view.row, candidate);
+    const removalChecked = candidate.kind === 'debt-remove' && await this.verifyDebtRemoval(candidate.payload.debtId, state.proof, revision);
+    const batch = prepare(state.proof, verified.state, verified.active, verified.cells, verified.view.row, candidate, removalChecked);
     const payload = encode(batch);
     check(bytes(payload) <= LIMIT.batchBytes && bytes(raw) + bytes(expectedReadback(this.workbook.binding, batch, verified.view)) <= LIMIT.routineBytes,
       'Anggaran byte simpan rutin terlampaui. Perubahan belum dikirim.');
@@ -217,7 +233,8 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     const { intent } = decode<RecordEntry>(batch.record);
     const plan = readPlan(state.proof, decode<State>(state.checkpoint), intent);
     const view = verifyView(this.workbook.binding, state.proof, plan, await this.workbook.read(plan));
-    const computed = prepare(state.proof, view.state, view.active, view.cells, view.view.row, intent);
+    const removalChecked = intent.kind === 'debt-remove' && await this.verifyDebtRemoval(intent.payload.debtId, state.proof, revision);
+    const computed = prepare(state.proof, view.state, view.active, view.cells, view.view.row, intent, removalChecked);
     check(encode(computed) === state.pending, 'Kandidat pending berbeda dari batch semula.');
     const staged = this.workbook.restorePending?.(plan, state.pending);
     if (staged) await staged;
@@ -240,7 +257,10 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     if (this.device.refresh) await this.device.refresh();
     const { revision, state } = this.local();
     check(!state.pending, 'Selesaikan pending sebelum membaca histori.');
-    const { proof } = state;
+    yield* this.verifiedHistory(state.proof, revision);
+  }
+
+  private async *verifiedHistory(proof: Proof, revision: number) {
     let range = proof.head.active;
     let manifest = proof.head.manifest;
     check(this.workbook.readHistorySegment, 'Transport histori bersegmen tidak tersedia.');
@@ -294,7 +314,11 @@ function replayArchive(binding: Binding, archive: Archive, target: Proof, grid?:
     const { intent } = decode<RecordEntry>(record);
     const plan = readPlan(proof, decode<State>(checkpoint), intent);
     const view = verifyView(binding, proof, plan, workbook.read(plan, false));
-    const batch = prepare(proof, view.state, view.active, view.cells, view.view.row, intent);
+    const removalChecked = intent.kind === 'debt-remove';
+    if (intent.kind === 'debt-remove') {
+      checkDebtRemoval(intent.payload.debtId, archive.records.slice(0, index).map(row => decode<RecordEntry>(row)));
+    }
+    const batch = prepare(proof, view.state, view.active, view.cells, view.view.row, intent, removalChecked);
     check(batch.record === record && archive.guards[index + 1] === encode(batch.guard) &&
       (!batch.closed || archive.manifests[batch.closed.closed.segment] === encode(batch.closed)),
     'Arsip tidak cocok dengan replay transaksi, receipt, guard atau manifest.');

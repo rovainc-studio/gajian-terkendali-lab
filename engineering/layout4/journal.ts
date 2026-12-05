@@ -5,7 +5,7 @@ import { isPilotIntent, paymentTarget } from './pilot-finance';
 import type { PaymentReference } from './pilot-finance';
 import { timelineAddresses, updateTimeline } from './timeline';
 import { Cells, LIMIT, bind, bytes, check, checkProof, decode, describeSegment, digest, emptyManifest, encode,
-  encodeEqual, guardFor, hash, hashEntry, orderedCells, proofFor } from './wire';
+  encodeEqual, guardFor, hash, hashEntry, keys, orderedCells, proofFor } from './wire';
 import type { Active, Binding, Cell, Guard, Manifest, Proof } from './wire';
 
 export type ReadPlan = Readonly<{
@@ -129,19 +129,24 @@ export function lookupReview(proof: Proof, cells: Cells, id: string, source?: st
   return { version: identity.version, entry: identity.entry, originalId: identity.originalId, event: original.event };
 }
 
-export function prepare(proof: Proof, state: State, active: readonly string[], cells: Cells, row: string | null, intent: Intent): Batch {
+export function prepare(proof: Proof, state: State, active: readonly string[], cells: Cells, row: string | null, intent: Intent, removalChecked = false): Batch {
   const { binding, head } = proof;
   const version = head.version + 1;
   check(version < LIMIT.versions, 'Batas guard Layout 4 tercapai.');
   const pilot = binding.datasetId.startsWith('dummy-pilot-');
   const productFixture = pilot && !binding.datasetId.startsWith('dummy-pilot-actual-');
+  const debtRefinement = productFixture || binding.datasetId.startsWith('dummy-pilot-actual-hosted-');
   const payment = paymentTarget(intent);
   const source = sourceKey(intent);
   check(productFixture || !payment && !source && !['reclassify', 'opening-revise'].includes(intent.kind) &&
     (intent.kind !== 'debt-open' || intent.payload.priorOpenedOn === undefined), 'Perubahan khusus fixture produk.');
+  check(debtRefinement || !['debt-remove', 'debt-details'].includes(intent.kind) &&
+    (intent.kind !== 'debt-open' || keys(intent.payload, ['label', 'obligation', 'dueOn'])),
+  'Pengaturan utang ini hanya tersedia di Hosted Connected dan latihan produk.');
   const received = intent.kind === 'post' ? intent.payload.received : intent.kind === 'correct' ? intent.payload.replacement.received : undefined;
   check(pilot || !isPilotIntent(intent) && received === undefined, 'Operasi hanya tersedia di pilot sintetis.');
   check(received !== '0' || productFixture, 'Tinjauan penerimaan Rp0 khusus fixture produk.');
+  check(intent.kind !== 'debt-remove' || removalChecked, 'Histori lengkap wajib diverifikasi sebelum menghapus utang.');
   const plan = planFinance(state, intent, head.version);
   check(!identityAt(cells, head.index, intent.id), 'ID operasi sudah dipakai.');
   check(!source || source !== intent.id && !identityAt(cells, head.index, source), 'Rujukan histori sudah pernah dicatat.');

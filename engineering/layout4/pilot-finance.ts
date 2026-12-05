@@ -3,12 +3,13 @@ import { classifyFlows, validateLedgerEvent } from '../m3_1-native/ledger-events
 import type { LedgerEvent } from '../m3_1-native/ledger-events';
 import { allocate, budgetPresets, budgetTotals, cycleAt, requireIdr } from '../m3_1-native/payday-plan';
 import type { BudgetPlan } from '../m3_1-native/payday-plan';
-import type { Intent, Stamp, State } from './finance';
+import type { Intent, RecordEntry, Stamp, State } from './finance';
 import { check, encodeEqual, keys, validId } from './wire';
 
 type Split = Readonly<{ principal: string; interest: string; admin: string; penalty: string }>;
-type Debt = Readonly<{ id: string; label: string; openedOn: string; dueOn: string; obligation: string;
-  principalPaid: string; disbursed: boolean; priorPrincipal?: string; currentPaymentStarted?: true }>;
+export type Debt = Readonly<{ id: string; label: string; openedOn: string; dueOn: string; obligation: string;
+  principalPaid: string; disbursed: boolean; priorPrincipal?: string; currentPaymentStarted?: true;
+  monthlyPayment?: string; dashboard?: boolean; note?: string }>;
 export type Payment = Extract<LedgerEvent, { kind: 'observed_repayment' }>;
 type PaymentDraft = { account: string; date: string; observedDebit: string; split?: Split };
 export type PaymentReference = Readonly<{ fact: Payment; version: number; allocation?: { id: string; version: number } }>;
@@ -16,7 +17,10 @@ type Movement = Extract<LedgerEvent, { kind: 'adjustment' | 'disbursement' | 'ob
 
 export type PilotIntent = Stamp & (
   | { kind: 'adjustment'; payload: { account: string; date: string; delta: string; reason: string } }
-  | { kind: 'debt-open'; payload: { label: string; obligation: string; dueOn: string; priorOpenedOn?: string } }
+  | { kind: 'debt-open'; payload: { label: string; obligation: string; dueOn: string; priorOpenedOn?: string;
+      openedOn?: string; monthlyPayment?: string; dashboard?: boolean; note?: string } }
+  | { kind: 'debt-details'; payload: { debtId: string; monthlyPayment: string | null; dashboard: boolean } }
+  | { kind: 'debt-remove'; payload: { debtId: string } }
   | { kind: 'debt-disburse'; payload: { debtId: string; account: string; date: string; net: string; fee: string } }
   | { kind: 'debt-pay'; payload: PaymentDraft & { debtId: string } }
   | { kind: 'debt-allocate'; payload: { paymentId: string; split: Split; reason: string } }
@@ -27,7 +31,7 @@ export type PilotIntent = Stamp & (
 );
 
 export const pilotKinds = ['adjustment', 'debt-open', 'debt-disburse', 'debt-pay', 'debt-allocate',
-  'debt-correct', 'debt-cancel', 'debt-prior', 'budget'] as const;
+  'debt-correct', 'debt-cancel', 'debt-prior', 'budget', 'debt-details', 'debt-remove'] as const;
 export type PilotState = Readonly<{
   debts: readonly Debt[]; unallocated: readonly Payment[]; budgets: readonly BudgetPlan[];
   adjustments: string; financed: string; financingCosts: string; principal: string; unknown: string;
@@ -96,15 +100,41 @@ export function planPilot(state: State, intent: PilotIntent, today: string) {
       break;
     }
     case 'debt-open': {
-      const { label, obligation, dueOn, priorOpenedOn } = intent.payload;
-      check(keys(intent.payload, ['label', 'obligation', 'dueOn', ...(priorOpenedOn === undefined ? [] : ['priorOpenedOn'])]) &&
-        text(label, 60) && parseBusinessDate(dueOn).ok && (priorOpenedOn === undefined ? dueOn >= today :
-          parseBusinessDate(priorOpenedOn).ok && priorOpenedOn < state.baseline.date && dueOn >= priorOpenedOn),
-      'Nama atau tanggal cicilan tidak sah.');
+      const { label, obligation, dueOn, priorOpenedOn, openedOn, monthlyPayment, dashboard, note } = intent.payload;
+      const optional = { priorOpenedOn, openedOn, monthlyPayment, dashboard, note };
+      const start = priorOpenedOn ?? openedOn ?? today;
+      check(keys(intent.payload, ['label', 'obligation', 'dueOn',
+        ...Object.keys(optional).filter(key => optional[key as keyof typeof optional] !== undefined)]) &&
+        text(label, 60) && parseBusinessDate(dueOn).ok && parseBusinessDate(start).ok && dueOn >= start &&
+        (priorOpenedOn === undefined ? start >= state.baseline.date && start <= today
+          : openedOn === undefined && start < state.baseline.date) &&
+        (dashboard === undefined || typeof dashboard === 'boolean') && (note === undefined || text(note, 120)),
+      'Nama, tanggal atau pengaturan cicilan tidak sah.');
       requireIdr(obligation, 'positive');
-      check(debts.length < 32, 'Batas utang pilot tercapai.');
-      debts = [...debts, { id: intent.id, label, obligation, openedOn: priorOpenedOn ?? today, dueOn, principalPaid: '0',
-        disbursed: false, ...(priorOpenedOn === undefined ? {} : { priorPrincipal: '0' }) }];
+      if (monthlyPayment !== undefined) requireIdr(monthlyPayment, 'positive');
+      check(debts.length < 32, 'Batas utang tercapai.');
+      debts = [...debts, { id: intent.id, label, obligation, openedOn: start, dueOn, principalPaid: '0',
+        disbursed: false, ...(priorOpenedOn === undefined ? {} : { priorPrincipal: '0' }),
+        ...(monthlyPayment === undefined ? {} : { monthlyPayment }),
+        ...(dashboard === undefined ? {} : { dashboard }), ...(note === undefined ? {} : { note }) }];
+      break;
+    }
+    case 'debt-details': {
+      const { debtId, monthlyPayment, dashboard } = intent.payload;
+      check(keys(intent.payload, ['debtId', 'monthlyPayment', 'dashboard']) &&
+        debts.some(row => row.id === debtId) && typeof dashboard === 'boolean', 'Pengaturan utang tidak sah.');
+      if (monthlyPayment !== null) requireIdr(monthlyPayment, 'positive');
+      debts = debts.map(row => {
+        if (row.id !== debtId) return row;
+        const { monthlyPayment: previous, ...rest } = row;
+        return { ...rest, dashboard, ...(monthlyPayment === null ? {} : { monthlyPayment }) };
+      });
+      break;
+    }
+    case 'debt-remove': {
+      const { debtId } = intent.payload;
+      check(keys(intent.payload, ['debtId']) && debts.some(row => row.id === debtId), 'Utang tidak ditemukan.');
+      debts = debts.filter(row => row.id !== debtId);
       break;
     }
     case 'debt-disburse': {
@@ -204,4 +234,16 @@ export function planPilot(state: State, intent: PilotIntent, today: string) {
   return { movement, reclassified, reverse, priorPayment, state: { debts, unallocated, budgets, adjustments: String(totals.adjustments),
     financed: String(totals.financed), financingCosts: String(totals.financingCosts), principal: String(totals.principal),
     unknown: String(totals.unknown) } satisfies PilotState };
+}
+
+
+export function debtHasHistory(debtId: string, records: readonly RecordEntry[]) {
+  return records.some(({ movement, priorPayment, reclassified, intent }) =>
+    (movement?.kind === 'disbursement' || movement?.kind === 'observed_repayment') && movement.debtId === debtId ||
+    priorPayment?.debtId === debtId || reclassified?.debtId === debtId || paymentTarget(intent)?.fact.debtId === debtId);
+}
+
+export function checkDebtRemoval(debtId: string, records: readonly RecordEntry[]) {
+  check(records.some(({ intent }) => intent.kind === 'debt-open' && intent.id === debtId) &&
+    !debtHasHistory(debtId, records), 'Utang memiliki riwayat terkait atau pendaftarannya belum terverifikasi.');
 }
