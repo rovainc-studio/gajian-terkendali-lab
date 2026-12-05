@@ -20,20 +20,22 @@ ORIGIN = f"https://{HOST}"
 PRODUCT_QC_ID = "70ed9d37-b851-43c2-a37a-e3f77eaa77a8"
 WORKFLOW = "gt2-hosted-connected.yml"
 JOB = "Publish Hosted Connected Alpha"
-UPDATE_JOB = "Update Hosted Connected Alpha PR 92"
-UPDATE_CANDIDATE = "e5945d1d177ac06ba6b55a34cc75d03ff0b68507"
-UPDATE_MANIFEST = "e15fc2a758403f95508de242b8f000068a7452f95edc3062ac45327e7197bf49"
-PREDECESSOR = "8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a"
-PREDECESSOR_COMMIT = "02e228b09e67011e88b7322ef3d8ccaba842cef1"
-PREDECESSOR_MANIFEST = "17447775a6dd5cc6af55b75f6305623f113a3a97ff2f413915eea7e965f1d699"
+UPDATE_JOB = "Update Hosted Connected Alpha PR 94"
+UPDATE_CANDIDATE = "dd3f5d4e3fcd596165327096fe15f295166127dc"
+UPDATE_MANIFEST = "45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87"
+PREDECESSOR = "50db98ee-5291-422e-95ab-80c5802964a3"
+PREDECESSOR_COMMIT = "e5945d1d177ac06ba6b55a34cc75d03ff0b68507"
+PREDECESSOR_RUN = "47477339933"
+PREDECESSOR_MANIFEST = "e15fc2a758403f95508de242b8f000068a7452f95edc3062ac45327e7197bf49"
+RETAINED_DEPLOYMENTS = frozenset({PREDECESSOR, "8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a"})
 PREDECESSOR_ENTRIES = {
     "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
     "_headers": "000a18a148b04a3d907bf3b007c2d0de44164c67b79887e8812553afd9c75d55",
     "assets/hosted-app-BO93X1bU.css": "279b5ee3222d64b10add828d008a240a9c013348dd3867b216d5f68824ba61f9",
-    "assets/hosted-app-Ds3P5V2s.js": "899a26159b8c5df12dfdfb7c8a72be0437917bc6bd65be801de1619d89dca121",
-    "assets/index-BF85EbnU.css": "5e62f381787cba267581ac01201a0f06bc6de4b01dbe334523f296c231b2c46f",
-    "assets/index-D125eLvX.js": "86de8321e797044b9bee15c438b8270b3355c327d312d9d80c616bb4af5632b8",
-    "index.html": "8be616eb231dfdcbd6af97bee2413684e906df419856aa944009cbfb226c714a",
+    "assets/hosted-app-SEiPy0UO.js": "9ceaaa7e55745ae4ed9169d6abd40c2e320a6f75ba303deb824e56772b3623f9",
+    "assets/index-BgKSnlII.js": "2e5514db2dd400b2e6ab9788cb7071f742d8a02b7bb6cf6093f63320faf48173",
+    "assets/index-CKyVW_ca.css": "e73c0c0b4615f0c767c6484c97d044b41e3f8ce0a04d5862e7c251584ed71e67",
+    "index.html": "438de02c0ea6b6877fed973a5b04a2c8db9d300a1ebefc7b2be007de7e3cbbcd",
     "licenses/THIRD-PARTY.txt": "f68fb41c743192a94777fffe19577fb88d0e42454f26d10808303a770e72f272",
 }
 # This exact job failed parsing the review note before any Cloudflare request or upload.
@@ -76,8 +78,8 @@ def authorize(token, commit, digest, *, update=False):
                 "manifestSha256": digest, "candidatePosts": 1, "googleSmokeRuns": 0 if update else 1,
                 "scope": "drive.file", "data": "fictional", "additionalCostIdr": 0}
     if update:
-        require((pr_number, commit, digest) == (92, UPDATE_CANDIDATE, UPDATE_MANIFEST),
-                "Jalur update hanya untuk kandidat PR #92.")
+        require((pr_number, commit, digest) == (94, UPDATE_CANDIDATE, UPDATE_MANIFEST),
+                "Jalur update hanya untuk kandidat PR #94.")
         expected.update(previousDeployment=PREDECESSOR, previousManifestSha256=PREDECESSOR_MANIFEST)
     require(record == expected and
             all(type(record[key]) is int for key in ("candidatePosts", "googleSmokeRuns", "additionalCostIdr")),
@@ -140,7 +142,7 @@ class Target(daily.Target):
         return project.get("canonical_deployment")
 
     def deployments(self):
-        items = self.pages("/deployments?per_page=3")
+        items = self.pages("/deployments?per_page=4")
         require(isinstance(items, list), "Daftar deployment Connected tidak sah.")
         return items
 
@@ -149,7 +151,7 @@ class Target(daily.Target):
                 "Proyek Connected sudah memiliki deployment. Unggahan dihentikan.")
 
     def observe(self, baseline, commit, message):
-        require(not baseline or baseline == {PREDECESSOR} and commit == UPDATE_CANDIDATE,
+        require(not baseline or baseline == RETAINED_DEPLOYMENTS and commit == UPDATE_CANDIDATE,
                 "Acuan unggahan Connected di luar otorisasi.")
         for attempt in range(7):
             items = self.deployments()
@@ -251,11 +253,12 @@ def predecessor_host(service, *, still_active=True):
     previous = previous[0]
     meta = daily.deployment_info(previous)
     require((meta.get("branch"), meta.get("commit_hash"), meta.get("commit_message")) ==
-            (BRANCH, PREDECESSOR_COMMIT, "GT2 Hosted Connected 47453053757"),
+            (BRANCH, PREDECESSOR_COMMIT, f"GT2 Hosted Connected {PREDECESSOR_RUN}"),
             "Metadata deployment pendahulu tidak cocok.")
     immutable = deployment_host(previous)
     if still_active:
-        require(len(items) == 1 and (service.production() or {}).get("id") == PREDECESSOR,
+        require(len(items) == len(RETAINED_DEPLOYMENTS) and {item["id"] for item in items} == RETAINED_DEPLOYMENTS and
+                (service.production() or {}).get("id") == PREDECESSOR,
                 "Deployment aktif bukan pendahulu yang diotorisasi.")
     return immutable
 
@@ -270,7 +273,7 @@ def verify_live(service, deployment, entries, *, update=False):
     verify_content(service, (HOST, immutable), entries)
     active = service.production() or {}
     ids = [item["id"] for item in service.deployments()]
-    expected = {deployment["id"], PREDECESSOR} if update else {deployment["id"]}
+    expected = RETAINED_DEPLOYMENTS | {deployment["id"]} if update else {deployment["id"]}
     require(active.get("id") == deployment["id"] and len(ids) == len(expected) and set(ids) == expected,
             "Deployment aktif Connected berubah.")
     if update:
@@ -296,7 +299,7 @@ def main(mode, directory, expected=None):
     token = os.environ.get("GITHUB_TOKEN")
     require(token, "Token GitHub Actions diperlukan.")
     if update:
-        require((commit, digest) == (UPDATE_CANDIDATE, UPDATE_MANIFEST), "Jalur update hanya untuk kandidat PR #92.")
+        require((commit, digest) == (UPDATE_CANDIDATE, UPDATE_MANIFEST), "Jalur update hanya untuk kandidat PR #94.")
     if publish:
         review_deadline = authorize(token, commit, digest, update=True) if update else authorize(token, commit, digest)
         require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")
@@ -313,7 +316,7 @@ def main(mode, directory, expected=None):
             predecessor_host(service)
         else:
             service.unused()
-        deployment = service.upload(directory, {PREDECESSOR} if update else set(), commit, f"GT2 Hosted Connected {run}")
+        deployment = service.upload(directory, set(RETAINED_DEPLOYMENTS) if update else set(), commit, f"GT2 Hosted Connected {run}")
         verify_live(service, deployment, entries, update=update)
 
 

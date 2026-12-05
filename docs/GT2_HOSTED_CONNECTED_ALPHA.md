@@ -46,3 +46,10 @@ Issue #41 komentar [7431540141](https://github.com/rovainc-studio/gajian-terkend
 1. Jalankan `update-preflight`. Gate memerlukan satu deployment pendahulu aktif `8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a` dan memeriksa byte serta header pada hostname utama dan hostname immutable.
 2. Gunakan catatan JSON dengan heading `GT2 Hosted Connected Alpha update authorization`, format rilis di atas, `googleSmokeRuns: 0`, `previousDeployment: "8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a"` dan `previousManifestSha256: "17447775a6dd5cc6af55b75f6305623f113a3a97ff2f413915eea7e965f1d699"`. Jalankan mode `update` satu kali. Otorisasi publikasi pertama tidak berlaku untuk mode ini.
 3. Postflight memverifikasi byte, header dan Access kandidat, deployment aktif yang baru, serta pendahulu pada hostname immutable. Jika gagal, periksa posisi aktif tanpa upload ulang atau rollback. Gunakan hanya workbook fiktif untuk pengujian selanjutnya. Build lama tidak dapat memutar ulang intent baru PR #92.
+
+
+## Persiapan update privat PR #94
+
+PR #94, SHA `dd3f5d4e3fcd596165327096fe15f295166127dc`, memakai manifest `45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87`. Gate update sekarang mengikat kandidat ini dan deployment aktif PR #92 `50db98ee-5291-422e-95ab-80c5802964a3`, manifest `e15fc2a758403f95508de242b8f000068a7452f95edc3062ac45327e7197bf49`. Deployment PR #89 dan PR #92 harus tetap tercatat. Otorisasi PR #92 telah digunakan.
+
+Jalankan `update-preflight` dari main untuk memeriksa build ganda, Access, seluruh byte dan header pendahulu, dan Rp0. Jika pemilik memberi otorisasi publikasi tersendiri, catat satu upload dengan format `GT2 Hosted Connected Alpha update authorization` serta nilai kandidat dan pendahulu di atas. Mode `update` tetap read-only terhadap artefak lama dan memeriksa Access, byte, header, dan status aktif kandidat setelah upload. URL, kredensial, dan konfigurasi layanan tetap sama.
