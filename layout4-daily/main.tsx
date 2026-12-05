@@ -27,6 +27,7 @@ import type { Category, CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './style.css';
 import './editorial.css';
+import './visual-grid.css';
 import { PaymentBreakdown, PilotCash, PilotReports, ProductInsights, paymentPayload, remainingPrincipal } from './pilot-finance';
 import type { DebtPaymentPayload } from './pilot-finance';
 import type { Payment } from '../engineering/layout4/pilot-finance';
@@ -60,19 +61,26 @@ const productViews = {
 } as const;
 type ProductView = keyof typeof productViews;
 
-const navigationPaths: Record<ProductView, string> = {
-  summary: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
+// Original SVG paths, consistent 24px outline family; no external icon runtime.
+type ProductIcon = ProductView | 'income' | 'expense' | 'transfer' | 'wallet' | 'savings';
+const navigationPaths: Record<ProductIcon, string> = {
+  summary: 'M3 10.5 12 3l9 7.5M5 9v10a2 2 0 0 0 2 2h3v-6h4v6h3a2 2 0 0 0 2-2V9',
   entry: 'M12 5v14M5 12h14',
-  history: 'M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2',
-  plan: 'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5m-7 7h6m-6 3h3',
-  debt: 'M5 4h14v16H5zM8 9h8m-8 4h8m-8 4h4',
-  manage: 'M4 5h14v4M4 5v14h16V9H4m12 4v3h4',
-  reports: 'M5 20h14M7 16v-3m5 3V9m5 7V5',
-  settings: 'M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-5 1v4',
+  history: 'M3 12a9 9 0 1 1 3 6.7M3 5v7h7M12 7v5l3 2',
+  plan: 'M7 3v4M17 3v4M4 10h16M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 14h3m3 0h2m-8 3h3',
+  debt: 'M6 3h12a1 1 0 0 1 1 1v17l-3-2-4 2-4-2-3 2V4a1 1 0 0 1 1-1zM9 8h6M9 12h6M9 16h3',
+  manage: 'M4 7h14a2 2 0 0 1 2 2v10H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10M20 11h-4a2 2 0 0 0 0 4h4',
+  reports: 'M4 4v15a1 1 0 0 0 1 1h15M8 16v-4m5 4V7m5 9v-6',
+  settings: 'M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4h4v4H9zM14 10h4v4h-4zM7 16h4v4H7z',
+  income: 'M18 6 6 18M6 7v11h11',
+  expense: 'M6 18 18 6M7 6h11v11',
+  transfer: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
+  wallet: 'M4 7h14a2 2 0 0 1 2 2v10H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10M20 11h-4a2 2 0 0 0 0 4h4',
+  savings: 'M4 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10H4zM7 7V4h10v3M9 12h6',
 };
 
-function ProductGlyph({ name }: { name: ProductView }) {
-  return <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none"
+function ProductGlyph({ name }: { name: ProductIcon }) {
+  return <svg className="product-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
     <path d={navigationPaths[name]} />
   </svg>;
@@ -146,13 +154,13 @@ async function newDurableClient(enabled: boolean) {
   return new Layout4(sessionWorkbook, await openIndexedDevice(binding, enabled), clock);
 }
 
-function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, historical = false }: {
+function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, initialKind = 'expense', historical = false }: {
   state: State; edit?: Edit; submit: (draft: Draft, reason: string) => void; close?: () => void; historical?: boolean;
-  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void;
+  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void; initialKind?: Draft['kind'];
 }) {
   const previous = historical ? addCalendarDays(state.baseline.date, -1) : undefined;
   const lastDate = previous?.ok ? previous.value : state.today;
-  const [kind, setKind] = useState<Draft['kind']>(edit?.entry.draft.kind ?? 'expense');
+  const [kind, setKind] = useState<Draft['kind']>(edit?.entry.draft.kind ?? initialKind);
   const [date, setDate] = useState(edit?.entry.draft.date ?? lastDate);
   const [account, setAccount] = useState(edit?.entry.draft.account ?? (mvpShell && !historical
     ? state.accounts.find(row => row.type === 'operational' && statusAt(row, date) === 'active')?.id ?? '' : ''));
@@ -229,7 +237,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
 
   const amountInput = <DailyAmount label={installment ? 'Total terdebit (Rp)' : 'Nominal (Rp)'} name="amount" required placeholder={mvpShell ? '0' : undefined} value={amount}
     error={amountError} onValueChange={value => { setAmount(value); setReviewed(false); setPaymentMode(''); }} />;
-  return <form onSubmit={save} className={mvpShell ? 'product-entry' : undefined}>
+  return <form onSubmit={save} className={mvpShell ? 'product-entry' : undefined} data-kind={kind}>
     {mvpShell && !historical && <div className="product-entry-amount">{amountInput}</div>}
     <div className="fields">
       {mvpShell && !edit && !historical ? <fieldset className="product-entry-kinds">
@@ -480,6 +488,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [verifiedHistory, setVerifiedHistory] = useState(initial?.pilotHistory);
   const [edit, setEdit] = useState<Edit>();
   const [entryForm, setEntryForm] = useState(0);
+  const [entryKind, setEntryKind] = useState<Draft['kind']>('expense');
   const [view, setView] = useState<ProductView>('summary');
   const [ledgerKind, setLedgerKind] = useState<Draft['kind'] | ''>('');
   const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
@@ -896,7 +905,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {rows.map(entry => <li key={entry.id}>
         <button type="button" className="product-ledger-row" onClick={() => setSheetId(entry.id)}>
           <span className="product-ledger-icon" data-kind={entry.draft.kind} aria-hidden="true">
-            {entry.draft.kind === 'income' ? '↘' : entry.draft.kind === 'expense' ? '↗' : '⇄'}
+            <ProductGlyph name={entry.draft.kind} />
           </span>
           <span><strong>{entryLabel(entry)}</strong>
             <span className="product-ledger-meta">{showDate && dateLabel(entry.draft.date) + ' · '}{accountName(entry.draft.account)}
@@ -918,27 +927,52 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       else groups.set(date, [entry]);
     }
 
+    const transactionPanel = !readOnly && editable(<section className="product-compose" aria-labelledby="transaction">
+        <div className="product-section-head">
+          <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
+        </div>
+        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
+          submit={submitTransaction} initialKind={entryKind} openDebts={() => openView('debt')}
+          submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
+            setEntryForm(value => value + 1);
+            focusNominal();
+          })} />
+      </section>);
     return <>
-      <div className="product-page-head">
+      <div className="product-page-head" data-view={view}>
         <h2 ref={viewHeading} className="product-view-title" tabIndex={-1}>{productViews[view]}</h2>
         {view === 'summary' && !readOnly && <Button variant="primary" onClick={() => openView('entry')}>
           <ProductGlyph name="entry" /> Catat transaksi
         </Button>}
       </div>
+      <div className={'product-dashboard-layout' + (view === 'summary' ? ' is-summary' : '') + (readOnly ? ' is-readonly' : '')} hidden={view !== 'summary' && view !== 'entry'}>
       {viewPanel('summary', <>
         <section className="product-overview" aria-labelledby="report">
-          <div className="product-hero">
-            <h3 id="report" tabIndex={-1}>Laporan terverifikasi</h3>
-            <p>Sampai {dateLabel(state.today)} · versi {version}</p>
-            {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
-            <dl className="product-cash">
-              <div><dt>Kas tersedia</dt><dd>{money(report.operational)}</dd></div>
-            </dl>
-            <dl className="product-cash-breakdown">
-              <div><dt>Tabungan</dt><dd>{money(report.savings)}</dd></div>
-              <div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div>
-            </dl>
+          <div className="product-metrics">
+            <div className="product-metric product-metric-balance">
+              <span className="product-metric-icon"><ProductGlyph name="wallet" /></span>
+              <h3 id="report" className="product-sr-only" tabIndex={-1}>Laporan terverifikasi</h3>
+              <dl><div><dt>Kas tersedia</dt><dd>{money(report.operational)}</dd></div></dl>
+              <p className="product-metric-note">Sampai {dateLabel(state.today)} · versi {version}</p>
+              {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
+            </div>
+            <div className="product-metric">
+              <span className="product-metric-icon" data-kind="expense"><ProductGlyph name="expense" /></span>
+              <dl><div><dt>Pengeluaran</dt><dd>{money(report.expenses)}</dd></div></dl>
+              <p className="product-metric-note">Sejak saldo awal</p>
+            </div>
+            <div className="product-metric">
+              <span className="product-metric-icon"><ProductGlyph name="savings" /></span>
+              <dl><div><dt>Tabungan</dt><dd>{money(report.savings)}</dd></div></dl>
+              <dl className="product-total-cash"><div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div></dl>
+            </div>
           </div>
+          {!readOnly && <div className="product-quick-actions" aria-label="Catat cepat">
+            {(['income', 'expense', 'transfer'] as const).map(kind =>
+              <Button key={kind} className="product-quick-action" data-kind={kind} onClick={() => {
+                setEdit(undefined); setEntryKind(kind); setEntryForm(value => value + 1); openView('entry');
+              }}><span className="product-quick-icon"><ProductGlyph name={kind} /></span><span>{shortKinds[kind]}</span></Button>)}
+          </div>}
           <div className="product-cycle">
             <div className="product-cycle-head">
               <span className="product-ledger-icon"><ProductGlyph name="plan" /></span>
@@ -949,18 +983,13 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             {cycle && <p className="product-cycle-next">Gajian berikutnya {dateLabel(cycle.end)}</p>}
             <Button variant="quiet" onClick={() => openView('plan')}>Buka Rencana</Button>
           </div>
-          <dl className="product-flow">
-            <div><dt>Pemasukan</dt><dd>{money(report.income)}</dd></div>
-            <div><dt>Pengeluaran</dt><dd>{money(report.expenses)}</dd></div>
-            <div><dt>Biaya</dt><dd>{money(report.fees)}</dd></div>
-          </dl>
           <ProductInsights state={state} records={reportRecords} openReports={() => openView('reports')}
-            openDebts={readOnly ? undefined : () => openView('debt')} />
+            openDebts={readOnly ? undefined : () => openView('debt')} openBudget={() => openView('plan')} />
           <section className="product-recent" aria-labelledby="recent-transactions">
             <div className="product-section-head"><h3 id="recent-transactions">Transaksi terbaru</h3>
               {entries.length > 0 && <Button variant="quiet" onClick={() => openView('history')}>Lihat riwayat</Button>}
             </div>
-            {entries.length ? ledger(entries.slice(0, 3)) : <p className="product-empty">Pemasukan, pengeluaran, dan transfer akan muncul di sini.</p>}
+            {entries.length ? ledger(entries.slice(0, 5)) : <p className="product-empty">Pemasukan, pengeluaran, dan transfer akan muncul di sini.</p>}
           </section>
           <div className="product-accounts">
             <h3>Saldo rekening</h3>
@@ -977,6 +1006,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           </div>
         </section>
       </>)}
+      {!readOnly && <div className="product-entry-slot" hidden={view !== 'summary' && view !== 'entry'}>{transactionPanel}</div>}
+      </div>
       {viewPanel('settings', <>
         <section className="product-shortcuts" aria-label="Pengelolaan dan laporan">
           {!readOnly && <Button onClick={() => openView('manage')}><ProductGlyph name="manage" /> Kelola</Button>}
@@ -1004,17 +1035,6 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           </details>
         </section>
       </>)}
-      {!readOnly && viewPanel('entry', editable(<section aria-labelledby="transaction">
-        <div className="product-section-head">
-          <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
-        </div>
-        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
-          submit={submitTransaction} openDebts={() => openView('debt')}
-          submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
-            setEntryForm(value => value + 1);
-            focusNominal();
-          })} />
-      </section>))}
       {viewPanel('history', <section aria-labelledby="history">
         <div className="product-section-head">
           <h2 id="history">Riwayat transaksi aktif</h2>
@@ -1221,7 +1241,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       <nav aria-label="Bagian jurnal harian" className="product-nav">
         {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage', 'debt'].includes(name))
           .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}
-            data-view={name} onClick={() => openView(name)}><ProductGlyph name={name} /><span>{productViews[name]}</span></Button>)}
+            data-view={name} aria-label={productViews[name]} title={productViews[name]} onClick={() => openView(name)}><span className="product-nav-icon"><ProductGlyph name={name} /></span><span className="product-nav-label">{productViews[name]}</span></Button>)}
       </nav>
     </div>}
     <div className="product-workspace">{workspace}</div>
