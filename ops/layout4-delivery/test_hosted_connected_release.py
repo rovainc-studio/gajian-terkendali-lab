@@ -162,22 +162,24 @@ class HostedConnectedReleaseTests(unittest.TestCase):
         self.assertIsNone(once.call_args.kwargs["prewrite_rejections"])
         previous.assert_called_once_with(target)
         target.unused.assert_not_called()
-        target.upload.assert_called_once_with(Path("fixture"), {gate.PREDECESSOR}, gate.UPDATE_CANDIDATE, "GT2 Hosted Connected 123")
+        target.upload.assert_called_once_with(Path("fixture"), set(gate.RETAINED_DEPLOYMENTS), gate.UPDATE_CANDIDATE, "GT2 Hosted Connected 123")
         self.assertTrue(postflight.call_args.kwargs["update"])
 
     def test_predecessor_must_match_current_project_and_verified_identity(self):
-        previous = {"id": gate.PREDECESSOR, "url": f"https://8110d0d9.{gate.HOST}", "environment": "production",
+        previous = {"id": gate.PREDECESSOR, "url": f"https://{gate.PREDECESSOR[:8]}.{gate.HOST}", "environment": "production",
                     "latest_stage": {"status": "success"}, "deployment_trigger": {"metadata": {
-                        "branch": "main", "commit_hash": gate.PREDECESSOR_COMMIT, "commit_message": "GT2 Hosted Connected 47453053757",
+                        "branch": "main", "commit_hash": gate.PREDECESSOR_COMMIT, "commit_message": f"GT2 Hosted Connected {gate.PREDECESSOR_RUN}",
                     }}}
         service = Mock()
-        service.deployments.return_value = [previous]
+        retained = {"id": next(iter(gate.RETAINED_DEPLOYMENTS - {gate.PREDECESSOR}))}
+        service.deployments.return_value = [retained, previous]
         service.production.return_value = previous
-        self.assertEqual(gate.predecessor_host(service), f"8110d0d9.{gate.HOST}")
+        self.assertEqual(gate.predecessor_host(service), f"{gate.PREDECESSOR[:8]}.{gate.HOST}")
         service.production.return_value = {"id": "unrelated"}
         with self.assertRaisesRegex(gate.GateError, "bukan pendahulu"):
             gate.predecessor_host(service)
         service.production.return_value = previous
-        service.deployments.return_value = [previous, {"id": "other"}]
-        with self.assertRaisesRegex(gate.GateError, "bukan pendahulu"):
-            gate.predecessor_host(service)
+        for inventory in ([previous], [previous, {"id": "other"}], [previous, retained, {"id": "other"}]):
+            service.deployments.return_value = inventory
+            with self.assertRaisesRegex(gate.GateError, "bukan pendahulu"):
+                gate.predecessor_host(service)
