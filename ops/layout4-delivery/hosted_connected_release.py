@@ -20,6 +20,10 @@ ORIGIN = f"https://{HOST}"
 PRODUCT_QC_ID = "70ed9d37-b851-43c2-a37a-e3f77eaa77a8"
 WORKFLOW = "gt2-hosted-connected.yml"
 JOB = "Publish Hosted Connected Alpha"
+# This exact job failed parsing the review note before any Cloudflare request or upload.
+PREWRITE_REJECTIONS = {
+    47452715559: ("37c96f0b6e4ff8bbe61d726d0aeeeb3347602eee", 145458476851),
+}
 HEADERS_PATH = common.ROOT / "../../alpha/_headers"
 ASSET = r"assets/(?:index|hosted-app)-[A-Za-z0-9_-]+\.(?:css|js)"
 
@@ -227,7 +231,8 @@ def main(mode, directory, expected=None):
         run = os.environ.get("GITHUB_RUN_ID")
         require(common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
                 "Publish memerlukan dispatch baru.")
-        daily.once(token, commit, run, workflow=WORKFLOW, job=JOB, all_commits=True)
+        daily.once(token, commit, run, workflow=WORKFLOW, job=JOB, all_commits=True,
+                   prewrite_rejections=PREWRITE_REJECTIONS)
     service = live(token, gate_commit, entries)
     if mode == "publish":
         require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")

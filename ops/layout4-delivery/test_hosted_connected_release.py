@@ -120,3 +120,26 @@ class HostedConnectedReleaseTests(unittest.TestCase):
         authorize.assert_called_once_with("fixture", sha, digest)
         preflight.assert_called_once_with("fixture", "a" * 40, entries)
         target.upload.assert_called_once_with(Path("fixture"), set(), sha, "GT2 Hosted Connected 123")
+
+
+    def test_once_exempts_only_the_exact_reviewed_prewrite_job(self):
+        run_id, (head, job_id) = next(iter(gate.PREWRITE_REJECTIONS.items()))
+        rejected = {"id": run_id, "head_sha": head, "run_attempt": 1}
+        failed = {"id": job_id, "name": gate.JOB, "conclusion": "failure"}
+        for prior_run, prior_job, may_publish in [
+            (rejected, failed, True),
+            (rejected | {"run_attempt": 2}, failed, False),
+            (rejected | {"head_sha": "0" * 40}, failed, False),
+            (rejected, failed | {"id": job_id + 1}, False),
+            (rejected, failed | {"conclusion": "success"}, False),
+        ]:
+            runs = {"total_count": 2, "workflow_runs": [prior_run, {"id": run_id + 1}]}
+            jobs = {"total_count": 1, "jobs": [prior_job]}
+            with patch.object(gate.common, "github", side_effect=[runs, jobs]):
+                options = {"workflow": gate.WORKFLOW, "job": gate.JOB, "all_commits": True,
+                           "prewrite_rejections": gate.PREWRITE_REJECTIONS}
+                if may_publish:
+                    gate.daily.once("fixture", "b" * 40, str(run_id + 1), **options)
+                else:
+                    with self.assertRaisesRegex(gate.GateError, "sudah memiliki percobaan"):
+                        gate.daily.once("fixture", "b" * 40, str(run_id + 1), **options)
