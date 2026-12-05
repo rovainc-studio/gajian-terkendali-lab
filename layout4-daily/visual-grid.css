@@ -210,3 +210,63 @@ body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
 .product-shell .product-metric-balance dd { color: var(--card-light); }
 .product-shell .product-metric-balance .product-metric-note { color: #d0ded3; }
 .product-shell .product-debt-bars li small { display: block; margin-top: 4px; }
+
+/* Flex navigation: narrow desktop rail; five equally spaced mobile targets.
+   The bento content uses Grid for shared row alignment; navigation never does. */
+.product-shell .product-nav {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 0;
+}
+.product-shell .product-nav .button {
+  position: relative; flex: 1 1 0; display: flex; align-items: center; justify-content: center;
+  flex-direction: column; min-width: 0; min-height: 56px; padding: 4px 0; gap: 4px;
+  border: 0; border-radius: 12px; background: transparent; color: var(--muted);
+  font-size: 10px; line-height: 1.2; font-weight: 500;
+}
+.product-shell .product-nav .product-nav-icon {
+  display: flex; justify-content: center; align-items: center; width: 40px; height: 32px;
+  border-radius: 12px; flex: 0 0 auto; color: inherit;
+}
+.product-shell .product-nav .product-glyph { width: 21px; height: 21px; transform: none; }
+.product-shell .product-nav .button[aria-current] { color: var(--action); font-weight: 600; background: transparent; }
+.product-shell .product-nav .button[aria-current] .product-nav-icon { background: var(--tint); }
+.product-shell .product-nav .button[data-view="entry"] { background: transparent; color: var(--muted); }
+.product-shell .product-nav .button[data-view="entry"] .product-nav-icon {
+  width: 40px; height: 32px; background: var(--action); color: var(--action-ink);
+}
+.product-shell .product-nav .button[data-view="entry"][aria-current] { color: var(--action); }
+.product-shell .product-nav .button[data-view="entry"][aria-current] .product-nav-icon { background: var(--action); }
+.product-shell .product-nav .button:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+@media (max-width: 47.999rem) {
+  .product-shell .product-rail { border-radius: 0; padding: 4px max(8px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); }
+  .product-shell .product-nav .button:is([data-view="manage"],[data-view="reports"],[data-view="settings"]) { display: none; }
+  .product-shell .product-nav-label { white-space: nowrap; }
+  .product-shell .product-mobile-settings .product-glyph { width: 20px; height: 20px; }
+}
+@media (min-width: 48rem) {
+  .product-shell:has(.product-rail) { grid-template-columns: 72px minmax(0,1fr); gap: var(--gutter); }
+  .product-shell .product-rail {
+    display: flex; flex-direction: column; align-items: center; position: sticky; top: 0;
+    height: 100dvh; min-height: 0; padding: 24px 8px 16px; gap: 24px;
+    background: light-dark(#26342c,#202923); border: 0; overflow: auto;
+  }
+  .product-shell .product-rail-brand { display: flex; justify-content: center; margin: 0; flex: 0 0 auto; }
+  .product-shell .product-rail-brand strong { display: none; }
+  .product-shell .product-rail .product-mark { color: #eaf1e8; background: #405648; }
+  .product-shell .product-nav { flex: 1; width: 100%; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; min-height: min-content; }
+  .product-shell .product-nav .button {
+    flex: 0 0 44px; width: 44px; min-height: 44px; padding: 0; gap: 0; border-radius: 12px;
+    color: #bdcbc0; background: transparent;
+  }
+  .product-shell .product-nav .button[aria-current] { background: #405648; color: #e0f1d8; }
+  .product-shell .product-nav .button[data-view="entry"] { color: #bdcbc0; }
+  .product-shell .product-nav .button[data-view="entry"][aria-current] { color: #e0f1d8; }
+  .product-shell .product-nav .button .product-nav-icon { width: 44px; height: 44px; background: transparent; color: inherit; }
+  .product-shell .product-nav .button:is([aria-current],[data-view="entry"]) .product-nav-icon { background: transparent; color: inherit; }
+  .product-shell .product-nav .button[data-view="settings"] { margin-top: auto; }
+  .product-shell .product-nav-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .product-shell .product-nav .button:focus-visible { outline-color: #d0e7cc; }
+  @media (hover: hover) {
+    .product-shell .product-nav .button:hover { background: #405648; color: #f1f7ee; }
+  }
+}
+.product-shell .product-ledger-icon .product-glyph { width: 18px; height: 18px; }
