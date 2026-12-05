@@ -8,7 +8,9 @@ import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
 
 const origin = 'https://gt2-connected-alpha.pages.dev';
-const manifest = '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
+const sessionUx = process.argv.includes('--session-ux');
+const manifest = sessionUx ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
+assert.match(manifest ?? '', /^[a-f0-9]{64}$/);
 assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE to the verified PR #94 build directory.');
 const bundle = resolve(process.env.GT_ACCEPTANCE_BUNDLE);
 const python = process.env.GT_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
@@ -25,7 +27,10 @@ const runId = [dataset.slice(0, 8), dataset.slice(8, 12), dataset.slice(12, 16),
   dataset.slice(16, 20), dataset.slice(20, 32)].join('-');
 const headers = Object.fromEntries((await readFile(join(bundle, '_headers'), 'utf8')).trimEnd()
   .split(/\r?\n/).slice(1).map(line => line.trim().split(/: (.*)/).slice(0, 2)));
-const identity = 'window.google={accounts:{oauth2:{initTokenClient:opts=>({requestAccessToken:()=>opts.callback({access_token:"fixture-token",expires_in:3600,scope:opts.scope})})}}};';
+const identity = `window.google={accounts:{oauth2:{initTokenClient:opts=>({requestAccessToken:async ({prompt})=>{
+  await window.recordFixturePrompt(prompt);
+  opts.callback({access_token:'fixture-token',expires_in:3600,scope:opts.scope});
+}})}}};`;
 let browser;
 
 try {
@@ -34,6 +39,8 @@ try {
   const { FILE, SheetsProvider } = await server.ssrLoadModule('/layout4-daily-rest/provider-fixture.ts');
   const provider = new SheetsProvider('hosted-alpha', runId);
   const trace = [];
+  const prompts = [];
+  let refuseNext = false;
   const byRole = { A: { drive: 0, reads: 0, writes: 0 }, B: { drive: 0, reads: 0, writes: 0 } };
   const routeFailures = [];
   const pageErrors = [];
@@ -47,6 +54,7 @@ try {
 
   async function open(role, viewport) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+    await context.exposeBinding('recordFixturePrompt', (_source, prompt) => { prompts.push(prompt); });
     await context.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -79,6 +87,10 @@ try {
         // Measure the full fixture trace, then replay its permits through the bounded supervisor.
         trace.push({ role, permit });
         byRole[role][channel]++;
+        if (refuseNext) {
+          refuseNext = false;
+          return await route.fulfill({ status: 401, headers: cors });
+        }
         const result = await provider.send({ url: url.href, channel, body: request.postData() ?? undefined });
         if (create) assert.equal(result.id, FILE);
         return await route.fulfill({ json: result, headers: cors });
@@ -136,105 +148,147 @@ try {
     await confirmed(a);
   }
 
-  await post('Masuk', '1000');
-  await verify(a, 1, 'Rp981.000', 'Rp80.000', 'Rp901.000');
-  await post('Keluar', '400', '20');
-  await verify(a, 2, 'Rp980.580', 'Rp80.000', 'Rp900.580');
-  await post('Pindah', '250', '10');
-  await verify(a, 3, 'Rp980.570', 'Rp80.250', 'Rp900.320');
-  await metric(a, 'Pemasukan', 'Rp1.000');
-  await metric(a, 'Pengeluaran', 'Rp400');
-  await metric(a, 'Pengeluaran dan biaya', 'Rp430');
+  if (sessionUx) {
+    const before = trace.length;
+    const fixtureOwner = provider.principal;
+    await a.reload();
+    await a.getByRole('button', { name: 'Hubungkan ulang Google', exact: true }).waitFor();
+    assert.equal(trace.length, before, 'Reload never requests a provider token by itself.');
+    assert.deepEqual(prompts, ['select_account']);
+    assert.match(await a.evaluate(() => sessionStorage.getItem('gt2-hosted-tab-account')), /^[a-f0-9]{64}$/);
 
-  await click(a, 'Utang');
-  await a.getByText('Daftarkan utang baru', { exact: true }).click();
-  await a.getByLabel('Nama utang', { exact: true }).fill('Cicilan fiktif');
-  await a.getByLabel('Pokok terdaftar (Rp)', { exact: true }).fill('10000');
-  await click(a, 'Daftarkan utang');
-  await confirmed(a);
-  await verify(a, 4, 'Rp980.570', 'Rp80.250', 'Rp900.320');
+    provider.principal = 'different-fixture-account';
+    await click(a, 'Hubungkan ulang Google');
+    await a.getByRole('status').getByText('Pilih akun Google yang sebelumnya terhubung di tab ini.').waitFor();
+    assert.equal(trace.length, before + 1, 'A different account cannot search workbooks.');
+    assert.deepEqual(prompts, ['select_account', '']);
 
-  await click(a, 'Catat');
-  await click(journal(a), 'Bayar cicilan');
-  await journal(a).getByLabel('Total terdebit (Rp)').fill('500');
-  await journal(a).getByLabel('Utang aktif').selectOption({ label: 'Cicilan fiktif · Rp10.000' });
-  await journal(a).getByLabel('Rincian pembayaran').selectOption('split');
-  await journal(a).getByLabel('Pokok (Rp)', { exact: true }).fill('450');
-  await journal(a).getByLabel('Bunga (Rp)', { exact: true }).fill('50');
-  const beforePayment = byRole.A.writes;
-  await click(journal(a), 'Simpan pembayaran');
-  await confirmed(a);
-  assert.equal(byRole.A.writes, beforePayment + 1);
-  await verify(a, 5, 'Rp980.070', 'Rp80.250', 'Rp899.820');
-  await click(a, 'Utang');
-  await a.getByText(/Cicilan fiktif.*Sisa pokok Rp9\.550/).waitFor();
+    provider.principal = fixtureOwner;
+    await click(a, 'Pilih akun Google');
+    await verify(a, 0, 'Rp980.000', 'Rp80.000', 'Rp900.000');
+    assert.deepEqual(prompts, ['select_account', '', 'select_account']);
 
-  await click(a, 'Riwayat');
-  await a.getByRole('region', { name: 'Riwayat transaksi aktif' }).getByRole('button', { name: /Rp400\b/ }).click();
-  const detail = a.getByRole('dialog');
-  await detail.locator('summary').filter({ hasText: 'Batalkan transaksi' }).click();
-  await detail.getByLabel('Alasan pembatalan').fill('Batalkan transaksi fiktif');
-  await click(detail, 'Batalkan transaksi');
-  await confirmed(a);
-  await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
-  const beforeReopen = { ...byRole.A };
+    refuseNext = true;
+    await click(a, 'Catat');
+    await journal(a).getByLabel('Nominal (Rp)', { exact: true }).fill('100');
+    await click(journal(a), 'Simpan transaksi');
+    await a.getByRole('status').getByText(/Izin Google berakhir/).waitFor();
+    assert.equal(byRole.A.writes, 1, 'Only the seed was sent.');
+    await click(a, 'Hubungkan ulang Google');
+    await verify(a, 0, 'Rp980.000', 'Rp80.000', 'Rp900.000');
+    assert.deepEqual(prompts, ['select_account', '', 'select_account', '']);
+    assert.equal(byRole.A.writes, 1, 'Reconnection does not write.');
+    assert.equal(await a.evaluate(() => Object.values(sessionStorage).concat(Object.values(localStorage))
+      .some(value => value.includes('fixture-token'))), false);
 
-  await a.reload();
-  await login(a);
-  await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
-  await click(a, 'Tutup sesi Google');
-  await login(a);
-  await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
-  assert(byRole.A.drive > beforeReopen.drive);
-  assert.equal(byRole.A.writes, beforeReopen.writes);
+    await click(a, 'Tutup sesi Google');
+    assert.equal(await a.evaluate(() => sessionStorage.getItem('gt2-hosted-tab-account')), null);
+    await a.reload();
+    await a.getByRole('button', { name: 'Masuk dengan Google', exact: true }).waitFor();
+    assert.deepEqual(routeFailures, []);
+    assert.deepEqual(pageErrors, []);
+    console.log(JSON.stringify({ manifest, prompts, syntheticWriteBatches: byRole.A.writes, realProviderCalls: 0 }));
+  } else {
+    await post('Masuk', '1000');
+    await verify(a, 1, 'Rp981.000', 'Rp80.000', 'Rp901.000');
+    await post('Keluar', '400', '20');
+    await verify(a, 2, 'Rp980.580', 'Rp80.000', 'Rp900.580');
+    await post('Pindah', '250', '10');
+    await verify(a, 3, 'Rp980.570', 'Rp80.250', 'Rp900.320');
+    await metric(a, 'Pemasukan', 'Rp1.000');
+    await metric(a, 'Pengeluaran', 'Rp400');
+    await metric(a, 'Pengeluaran dan biaya', 'Rp430');
 
-  const b = await open('B', { width: 390, height: 844 });
-  await login(b);
-  await verify(b, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
-  await click(b, 'Riwayat');
-  const history = b.getByRole('region', { name: 'Riwayat transaksi aktif' });
-  assert.equal(await history.getByRole('button', { name: /Rp1\.000\b/ }).count(), 1);
-  assert.equal(await history.getByRole('button', { name: /Rp500\b/ }).count(), 1);
-  assert.equal(await history.getByRole('button', { name: /Rp400\b/ }).count(), 0);
+    await click(a, 'Utang');
+    await a.getByText('Daftarkan utang baru', { exact: true }).click();
+    await a.getByLabel('Nama utang', { exact: true }).fill('Cicilan fiktif');
+    await a.getByLabel('Pokok terdaftar (Rp)', { exact: true }).fill('10000');
+    await click(a, 'Daftarkan utang');
+    await confirmed(a);
+    await verify(a, 4, 'Rp980.570', 'Rp80.250', 'Rp900.320');
 
-  assert.equal(byRole.A.writes, 7, 'One seed and six mutations.');
-  assert.equal(byRole.B.writes, 0);
-  assert.equal(provider.calls.length, Object.values(byRole).flatMap(Object.values).reduce((sum, n) => sum + n, 0));
-  assert.deepEqual(routeFailures, []);
-  assert.deepEqual(pageErrors, []);
+    await click(a, 'Catat');
+    await click(journal(a), 'Bayar cicilan');
+    await journal(a).getByLabel('Total terdebit (Rp)').fill('500');
+    await journal(a).getByLabel('Utang aktif').selectOption({ label: 'Cicilan fiktif · Rp10.000' });
+    await journal(a).getByLabel('Rincian pembayaran').selectOption('split');
+    await journal(a).getByLabel('Pokok (Rp)', { exact: true }).fill('450');
+    await journal(a).getByLabel('Bunga (Rp)', { exact: true }).fill('50');
+    const beforePayment = byRole.A.writes;
+    await click(journal(a), 'Simpan pembayaran');
+    await confirmed(a);
+    assert.equal(byRole.A.writes, beforePayment + 1);
+    await verify(a, 5, 'Rp980.070', 'Rp80.250', 'Rp899.820');
+    await click(a, 'Utang');
+    await a.getByText(/Cicilan fiktif.*Sisa pokok Rp9\.550/).waitFor();
 
-  let now = 0;
-  const supervisor = new PilotRun(scratch, '1', codes, () => now);
-  const tickets = { A: supervisor.activate({ code: codes.A }).ticket, B: supervisor.activate({ code: codes.B }).ticket };
-  assert.throws(() => new PilotRun(scratch, '1', codes, () => now).activate({ code: codes.A }));
-  assert.throws(() => supervisor.permit(tickets.B, { kind: 'create', channel: 'drive' }));
-  assert.throws(() => supervisor.permit(tickets.A, { kind: 'file', channel: 'reads', target: hash(FILE) }));
-  const accepted = { A: { drive: 0, reads: 0, writes: 0 }, B: { drive: 0, reads: 0, writes: 0 } };
-  let stopped;
-  for (const { role, permit } of trace) {
-    now += pilotRequestGapMs;
-    try {
-      supervisor.permit(tickets[role], permit);
-    } catch (error) {
-      assert.match(error.message, /Anggaran atau laju/);
-      assert.equal(accepted[role][permit.channel], pilotBudgets[role][permit.channel]);
-      stopped = { role, channel: permit.channel, allowed: accepted[role][permit.channel] };
-      break;
+    await click(a, 'Riwayat');
+    await a.getByRole('region', { name: 'Riwayat transaksi aktif' }).getByRole('button', { name: /Rp400\b/ }).click();
+    const detail = a.getByRole('dialog');
+    await detail.locator('summary').filter({ hasText: 'Batalkan transaksi' }).click();
+    await detail.getByLabel('Alasan pembatalan').fill('Batalkan transaksi fiktif');
+    await click(detail, 'Batalkan transaksi');
+    await confirmed(a);
+    await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
+    const beforeReopen = { ...byRole.A };
+
+    await a.reload();
+    await login(a);
+    await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
+    await click(a, 'Tutup sesi Google');
+    await login(a);
+    await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
+    assert(byRole.A.drive > beforeReopen.drive);
+    assert.equal(byRole.A.writes, beforeReopen.writes);
+
+    const b = await open('B', { width: 390, height: 844 });
+    await login(b);
+    await verify(b, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
+    await click(b, 'Riwayat');
+    const history = b.getByRole('region', { name: 'Riwayat transaksi aktif' });
+    assert.equal(await history.getByRole('button', { name: /Rp1\.000\b/ }).count(), 1);
+    assert.equal(await history.getByRole('button', { name: /Rp500\b/ }).count(), 1);
+    assert.equal(await history.getByRole('button', { name: /Rp400\b/ }).count(), 0);
+
+    assert.equal(byRole.A.writes, 7, 'One seed and six mutations.');
+    assert.equal(byRole.B.writes, 0);
+    assert.equal(provider.calls.length, Object.values(byRole).flatMap(Object.values).reduce((sum, n) => sum + n, 0));
+    assert.deepEqual(routeFailures, []);
+    assert.deepEqual(pageErrors, []);
+
+    let now = 0;
+    const supervisor = new PilotRun(scratch, '1', codes, () => now);
+    const tickets = { A: supervisor.activate({ code: codes.A }).ticket, B: supervisor.activate({ code: codes.B }).ticket };
+    assert.throws(() => new PilotRun(scratch, '1', codes, () => now).activate({ code: codes.A }));
+    assert.throws(() => supervisor.permit(tickets.B, { kind: 'create', channel: 'drive' }));
+    assert.throws(() => supervisor.permit(tickets.A, { kind: 'file', channel: 'reads', target: hash(FILE) }));
+    const accepted = { A: { drive: 0, reads: 0, writes: 0 }, B: { drive: 0, reads: 0, writes: 0 } };
+    let stopped;
+    for (const { role, permit } of trace) {
+      now += pilotRequestGapMs;
+      try {
+        supervisor.permit(tickets[role], permit);
+      } catch (error) {
+        assert.match(error.message, /Anggaran atau laju/);
+        assert.equal(accepted[role][permit.channel], pilotBudgets[role][permit.channel]);
+        stopped = { role, channel: permit.channel, allowed: accepted[role][permit.channel] };
+        break;
+      }
+      accepted[role][permit.channel]++;
+      if (permit.kind === 'create') {
+        supervisor.bind(tickets.A, hash(FILE));
+        assert.throws(() => supervisor.permit(tickets.B, { kind: 'file', channel: 'writes', target: hash(FILE) }));
+        assert.throws(() => supervisor.permit(tickets.A, { kind: 'about', channel: 'drive' }), /Anggaran atau laju/);
+      }
     }
-    accepted[role][permit.channel]++;
-    if (permit.kind === 'create') {
-      supervisor.bind(tickets.A, hash(FILE));
-      assert.throws(() => supervisor.permit(tickets.B, { kind: 'file', channel: 'writes', target: hash(FILE) }));
-      assert.throws(() => supervisor.permit(tickets.A, { kind: 'about', channel: 'drive' }), /Anggaran atau laju/);
-    }
+    const overages = ['A', 'B'].flatMap(role => ['drive', 'reads', 'writes'].filter(channel =>
+      byRole[role][channel] > pilotBudgets[role][channel]).map(channel =>
+      ({ role, channel, observed: byRole[role][channel], limit: pilotBudgets[role][channel] })));
+    assert.equal(Boolean(stopped), overages.length > 0);
+    console.log(JSON.stringify({ manifest, head: 6, tracked: '980490', savings: '80250', reconciliation: '0', byRole,
+      replayClock: 'virtual; replay after fixture-only browser trace',
+      overages, boundedReplay: stopped ?? 'within caps', browserProfiles: 2, realProviderCalls: 0, physicalDevices: 0 }, null, 2));
   }
-  const overages = ['A', 'B'].flatMap(role => ['drive', 'reads', 'writes'].filter(channel =>
-    byRole[role][channel] > pilotBudgets[role][channel]).map(channel =>
-    ({ role, channel, observed: byRole[role][channel], limit: pilotBudgets[role][channel] })));
-  assert.equal(Boolean(stopped), overages.length > 0);
-  console.log(JSON.stringify({ manifest, head: 6, tracked: '980490', savings: '80250', reconciliation: '0', byRole,
-    replayClock: 'virtual; replay after fixture-only browser trace',
-    overages, boundedReplay: stopped ?? 'within caps', browserProfiles: 2, realProviderCalls: 0, physicalDevices: 0 }, null, 2));
 } finally {
   await browser?.close();
   await server.close();

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { hostedConnection, HostedAuthorizationExpired } from '../../layout4-connected/hosted-session';
+import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired } from '../../layout4-connected/hosted-session';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -34,6 +34,17 @@ it('preserves an access refusal as distinct from expired authorization', async (
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 403 })));
   await expect(hostedConnection({ token: 'test', expiresAt: Date.now() + 10_000 }, new AbortController().signal))
     .rejects.toMatchObject({ status: 403 });
+});
+
+it('rejects a different account before workbook discovery', async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({
+    user: { permissionId: 'other', emailAddress: 'other@example.invalid' },
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  await expect(hostedConnection({ token: 'test', expiresAt: Date.now() + 10_000 }, new AbortController().signal, 'a'.repeat(64)))
+    .rejects.toBeInstanceOf(HostedAccountMismatch);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0][0]).toContain('/drive/v3/about?');
 });
 
 it('stops before dispatch when pacing would overrun the Google token lifetime', async () => {

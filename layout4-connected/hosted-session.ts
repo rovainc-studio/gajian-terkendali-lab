@@ -17,11 +17,15 @@ export class HostedOwnershipError extends Error {
 
 export class HostedAuthorizationExpired extends Error {
   constructor() {
-    super('Izin Google berakhir. Tutup sesi jika masih terbuka, lalu masuk lagi. Periksa riwayat dan status simpan sebelum mencatat kembali.');
+    super('Izin Google berakhir. Hubungkan ulang, lalu periksa riwayat dan status simpan sebelum mencatat kembali.');
   }
 }
 
-export async function hostedConnection(token: GoogleSession, signal: AbortSignal) {
+export class HostedAccountMismatch extends Error {
+  constructor() { super('Pilih akun Google yang sebelumnya terhubung di tab ini.'); }
+}
+
+export async function hostedConnection(token: GoogleSession, signal: AbortSignal, expectedIdentity?: string) {
   const http = new ProofHttp(token, token.expiresAt, signal, (input, init) => fetch(input, init), Date.now, undefined,
     { drive: 360, reads: 600, writes: 180 }, 1100, true);
   const request: Send = async call => {
@@ -36,6 +40,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
   };
   const { ownerId, account } = await googleOwner(request);
   const identity = hash('gt2-hosted-alpha:' + ownerId);
+  if (expectedIdentity && identity !== expectedIdentity) throw new HostedAccountMismatch();
   const run = [identity.slice(0, 8), identity.slice(8, 12), identity.slice(12, 16),
     identity.slice(16, 20), identity.slice(20, 32)].join('-');
   const marker = 'gt2-hosted-create-' + identity;
@@ -89,5 +94,5 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
     }
   }
 
-  return { found: fileId !== undefined, open };
+  return { found: fileId !== undefined, identity, open };
 }
