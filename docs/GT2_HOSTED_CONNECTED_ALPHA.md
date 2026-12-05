@@ -53,3 +53,9 @@ Issue #41 komentar [7431540141](https://github.com/rovainc-studio/gajian-terkend
 PR #94, SHA `dd3f5d4e3fcd596165327096fe15f295166127dc`, memakai manifest `45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87`. Gate update sekarang mengikat kandidat ini dan deployment aktif PR #92 `50db98ee-5291-422e-95ab-80c5802964a3`, manifest `e15fc2a758403f95508de242b8f000068a7452f95edc3062ac45327e7197bf49`. Deployment PR #89 dan PR #92 harus tetap tercatat. Otorisasi PR #92 telah digunakan.
 
 Jalankan `update-preflight` dari main untuk memeriksa build ganda, Access, seluruh byte dan header pendahulu, dan Rp0. Jika pemilik memberi otorisasi publikasi tersendiri, catat satu upload dengan format `GT2 Hosted Connected Alpha update authorization` serta nilai kandidat dan pendahulu di atas. Mode `update` tetap read-only terhadap artefak lama dan memeriksa Access, byte, header, dan status aktif kandidat setelah upload. URL, kredensial, dan konfigurasi layanan tetap sama.
+
+## Persiapan update privat PR #96
+
+Kandidat reconnect satu klik memakai SHA merge `d531a2ca11dddf79a32f987d640bdf426d914a2f` dan manifest `1b537f220f720bcb4f4e5d1347c58c05349e608eeaa4d946cf5d8adf496119ac`. Pendahulu aktif adalah PR #94, deployment `dc59129f-c739-48c3-bd37-a25890307bc5`, manifest `45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87`. Gate mempertahankan PR #89, #92, dan #94. Gate membaca hingga lima deployment untuk mendeteksi entri ekstra saat satu kandidat membuat inventaris sah menjadi empat.
+
+Jalankan `update-preflight` dari main untuk build ganda dan pemeriksaan read-only yang sama. Job `Update Hosted Connected Alpha PR 96` hanya berlaku untuk percobaan pertama setelah otorisasi publikasi baru dengan SHA, manifest, dan ID pendahulu tersebut. Otorisasi upload PR #94 sudah digunakan. Otorisasi acceptance aktual PR #94 terpisah dari rilis PR #96. [Handoff](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7437148391)
