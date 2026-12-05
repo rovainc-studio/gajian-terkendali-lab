@@ -28,7 +28,7 @@ class HostedConnectedReleaseTests(unittest.TestCase):
         digest = gate.common.manifest_digest({"index.html": "dummy"})
         with (patch.object(gate, "manifest", return_value={"index.html": "dummy"}),
               patch.object(gate.common, "dispatch_commit", return_value="a" * 40),
-              patch.dict(gate.os.environ, {"GITHUB_TOKEN": "fixture"}),
+              patch.dict(gate.os.environ, {"GITHUB_TOKEN": "fixture", "GT2_HOSTED_CANDIDATE": "b" * 40}),
               patch.object(gate, "authorize", side_effect=gate.GateError("scope mismatch")),
               patch.object(gate, "live") as provider):
             with self.assertRaisesRegex(gate.GateError, "scope mismatch"):
@@ -88,3 +88,35 @@ class HostedConnectedReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(gate.GateError, "di luar proyek"):
                     gate.verify_private(host, "/")
                 request.assert_not_called()
+
+
+    def test_empty_origin_accepts_only_404_or_cloudflare_522_without_redirect(self):
+        cloudflare = {"Server": "cloudflare", "CF-Ray": "sample"}
+        for result in [(404, {}, b""), (522, cloudflare, b"error code: 522\n")]:
+            with patch.object(gate.common, "request", return_value=result):
+                gate.verify_empty_origin(gate.HOST, {})
+
+        for result in [(522, {}, b"error code: 522"), (522, cloudflare, b"other"),
+                       (302, {"Location": "https://access.example/"}, b""), (403, {}, b""),
+                       (404, {"Location": "https://access.example/"}, b""), (200, {}, b"")]:
+            with patch.object(gate.common, "request", return_value=result):
+                with self.assertRaisesRegex(gate.GateError, "origin kosong"):
+                    gate.verify_empty_origin(gate.HOST, {})
+
+    def test_publish_uses_the_reviewed_candidate_as_upload_commit(self):
+        sha = "b" * 40
+        entries = {"index.html": "dummy"}
+        digest = gate.common.manifest_digest(entries)
+        target = Mock()
+        with (patch.object(gate, "manifest", return_value=entries),
+              patch.object(gate.common, "dispatch_commit", return_value="a" * 40),
+              patch.dict(gate.os.environ, {"GITHUB_TOKEN": "fixture", "GT2_HOSTED_CANDIDATE": sha,
+                                         "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"}),
+              patch.object(gate, "authorize", return_value=gate.daily.now() + gate.timedelta(hours=1)) as authorize,
+              patch.object(gate.daily, "once"), patch.object(gate, "live", return_value=target) as preflight,
+              patch.object(gate.common, "github", return_value={"object": {"sha": "a" * 40}}),
+              patch.object(gate, "verify_live")):
+            gate.main("publish", Path("fixture"), digest)
+        authorize.assert_called_once_with("fixture", sha, digest)
+        preflight.assert_called_once_with("fixture", "a" * 40, entries)
+        target.upload.assert_called_once_with(Path("fixture"), set(), sha, "GT2 Hosted Connected 123")

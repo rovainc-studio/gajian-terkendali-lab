@@ -154,8 +154,17 @@ def check_legacy(service):
     legacy.reference(legacy.previews())
 
 
-def live(token, commit, entries):
-    require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == commit, "Main berubah.")
+def verify_empty_origin(host, auth):
+    status, headers, body = common.request(f"https://{host}/", auth)
+    # A newly created Pages project can have Access before a deployable origin.
+    provider_timeout = (status == 522 and headers.get("Server", "").lower() == "cloudflare" and
+                        bool(headers.get("CF-Ray")) and body.strip() == b"error code: 522")
+    require(not headers.get("Location") and (status == 404 or provider_timeout),
+            f"Service Auth atau origin kosong belum terverifikasi pada {host} (HTTP {status}).")
+
+
+def live(token, gate_commit, entries):
+    require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate_commit, "Main berubah.")
     daily.cost_sources(token, {"freePlanEvidence": daily.FREE_PLAN, "githubBudgetEvidence": daily.GITHUB_BUDGET})
     service = Target(*common.pages_credentials(), common.access_credentials())
     service.unused()
@@ -167,8 +176,7 @@ def live(token, commit, entries):
     for host in (HOST, wildcard):
         for path in qc.access_paths(entries):
             verify_private(host, path)
-        status, _, _ = common.request(f"https://{host}/", service.auth)
-        require(status == 404, f"Service Auth atau kondisi proyek kosong belum terverifikasi pada {host}.")
+        verify_empty_origin(host, service.auth)
     print("Proyek kosong Direct Upload, Access, deployment lama dan bukti Rp0 terverifikasi.", flush=True)
     return service
 
@@ -208,7 +216,9 @@ def main(mode, directory, expected=None):
         print(digest)
         return
     require(mode in ("preflight", "publish") and digest == expected, "Mode atau hash artefak tidak sah.")
-    commit = common.dispatch_commit()
+    gate_commit = common.dispatch_commit()
+    commit = os.environ.get("GT2_HOSTED_CANDIDATE")
+    require(common.matches(common.SHA, commit), "SHA kandidat Hosted Connected tidak sah.")
     token = os.environ.get("GITHUB_TOKEN")
     require(token, "Token GitHub Actions diperlukan.")
     if mode == "publish":
@@ -218,10 +228,10 @@ def main(mode, directory, expected=None):
         require(common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
                 "Publish memerlukan dispatch baru.")
         daily.once(token, commit, run, workflow=WORKFLOW, job=JOB, all_commits=True)
-    service = live(token, commit, entries)
+    service = live(token, gate_commit, entries)
     if mode == "publish":
         require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")
-        require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == commit, "Main berubah selama preflight.")
+        require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate_commit, "Main berubah selama preflight.")
         service.unused()
         deployment = service.upload(directory, set(), commit, f"GT2 Hosted Connected {run}")
         verify_live(service, deployment, entries)
