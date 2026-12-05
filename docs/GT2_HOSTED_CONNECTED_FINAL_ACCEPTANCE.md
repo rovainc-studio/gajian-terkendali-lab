@@ -30,3 +30,23 @@ Pada head 3, transfer tidak menambah pemasukan dan hanya biaya Rp10 menambah pen
 - [PR #61](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/61) punya [receipt Google aktual historis](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7370279138) untuk atomisitas, guard dan idempotensi. [PR #64](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/64) menguji kandidat Connected Daily pada fixture. Bukti tersebut memberi cakupan berbeda dari acceptance HTTPS PR #94.
 - Saat menyusun rencana ini, runner Cloud menerima HTTP 403 dari proxy sebelum koneksi ke hostname privat. Akses pengguna melalui Cloudflare dan Google belum diuji ulang. Tidak ada panggilan Google, mutasi, atau file baru pada PR #94.
 - Untuk kesiapan komersial, verifikasi acceptance HTTPS dan perangkat kedua, relogin pada browser yang dilaporkan, kapasitas aktual dan waktu replay pada histori panjang, serta jalur setelah batas Alpha 512. Batas 64 hanya berlaku pada proof historis. Kesiapan OAuth produksi dan kebijakan akses komersial membutuhkan keputusan terpisah.
+
+## Rehearsal dan prasyarat Windows
+
+`tests/layout4-hosted-acceptance-rehearsal.mjs` memeriksa manifest PR #94, melayani bundle pada URL HTTPS kanonis lewat intersepsi browser lokal, dan menjalankan dua profil Chromium dengan provider fiktif bersama. Script hanya memakai fixture. Tidak ada listener untuk perangkat lain. Trace permintaan direkam dari alur browser dan diputar ulang melalui gate pilot memakai waktu virtual; replay menguji hitungan dan titik penolakan. Bukti ini tidak menguji forwarding runtime, latensi provider, OAuth Google, atau perangkat fisik. Penanda single-use dibuat di direktori sementara dengan ID sintetis.
+
+Local Codex Windows membutuhkan checkout GT2, Node 24 dan dependensi repo, Python 3, Playwright Core untuk tes browser, serta Edge atau Chromium yang sudah terpasang. Seperti tes browser repo lain, set `GT_BROWSER_TOOLS` ke direktori paket Playwright Core bila terpisah dari checkout. Set `GT_ACCEPTANCE_BUNDLE` ke direktori build exact SHA PR #94 yang sesuai manifest. Gunakan `CHROMIUM_PATH` bila memakai browser selain Edge. Jalankan `node tests/layout4-hosted-acceptance-rehearsal.mjs` dari checkout yang memiliki script PR #96. Tidak diperlukan kredensial untuk rehearsal.
+
+Untuk sesi aktual di Windows, Local Codex harus dapat membuka URL privat melalui browser normal dan membuktikan gate sebelum meneruskan request provider. Gunakan akun uji yang sudah diizinkan. Jika prasyarat lulus, pemilik menangani Cloudflare dan Google consent langsung di browser dan membuka perangkat kedua pada sesi yang sama. Bila gate atau identitas belum terbukti, hentikan sebelum OAuth aplikasi dan jangan mengubah Access, OAuth, proxy, atau infrastruktur.
+
+## Hasil replay kuota PR #94
+
+| Profil | Drive | Baca Sheets | Tulis Sheets |
+| --- | ---: | ---: | ---: |
+| A, penulis dan buka ulang | 64 / 64 | 25 / 48 | 7 / 13 |
+| B, pembaca bersih | 14 / 12 | 6 / 16 | 0 / 0 |
+| Gabungan | 78 / 76 | 31 / 64 | 7 / 13 |
+
+Oracle fungsi lulus di fixture. Dari tujuh batch tulis sintetis, satu adalah seed dan enam adalah mutasi. Saldo akhir Rp980.490, tabungan Rp80.250, sisa pokok Rp9.550, dan rekonsiliasi Rp0. Replay membatasi profil B pada 12 panggilan Drive dan menolak panggilan berikutnya. PR #94 belum siap untuk sesi aktual dengan plafon ini. Berpindah ke Windows dapat mengatasi jangkauan, sementara jalur baca kandidat tetap membutuhkan 14 Drive pada profil bersih. Jangan mengurangi cek kepemilikan atau integritas untuk mengejar plafon. Tunda consent dan handoff perangkat sampai kandidat dan gate yang sesuai telah dibuktikan. Otorisasi aktual PR #94 tetap tersedia untuk lingkup aslinya.
+
+[Penilaian kapasitas dan kesiapan komersial](GT2_COMMERCIAL_READINESS.md)
