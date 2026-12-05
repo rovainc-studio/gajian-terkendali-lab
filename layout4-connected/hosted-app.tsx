@@ -8,7 +8,7 @@ import { resolveBusinessDate } from '../engineering/m3_1-native/business-date';
 import { authorize, loadIdentity } from '../src/google/oauth';
 import { Button, Input } from '../src/m2/ui';
 import { RupiahField } from '../layout4-daily/rupiah-field';
-import { hostedConnection, HostedOwnershipError, hostedVersionCap } from './hosted-session';
+import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError, hostedVersionCap } from './hosted-session';
 import './style.css';
 
 declare const __GT2_HOSTED_CONNECTED_ORIGIN__: string;
@@ -16,6 +16,14 @@ declare const __GT2_HOSTED_CONNECTED_CLIENT_ID__: string;
 type Client = Layout4<WorkbookTransport, CheckpointDevice>;
 type Connection = Awaited<ReturnType<typeof hostedConnection>>;
 type Active = Awaited<ReturnType<Connection['open']>>;
+const accountKey = 'gt2-hosted-tab-account';
+
+function tabAccount() {
+  try {
+    const value = sessionStorage.getItem(accountKey);
+    return value && /^[0-9a-f]{64}$/.test(value) ? value : undefined;
+  } catch { return undefined; }
+}
 
 export function hostedApp<Entry, History>(
   Daily: ComponentType<{ connected?: { client: Client; entries: Entry[]; pilotHistory?: History;
@@ -29,6 +37,10 @@ export function hostedApp<Entry, History>(
     const [busy, setBusy] = useState(false);
     const [connection, setConnection] = useState<Connection>();
     const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History }>();
+    const [account, setAccount] = useState(() => supported ? tabAccount() : undefined);
+    const [chooseAccount, setChooseAccount] = useState(false);
+    const [reconnect, setReconnect] = useState(false);
+    const [expiresAt, setExpiresAt] = useState<number>();
     const controller = useRef<AbortController>(new AbortController());
     const opened = useRef<Active | undefined>(undefined);
     const locked = useRef(false);
@@ -47,22 +59,49 @@ export function hostedApp<Entry, History>(
       };
     }, [supported]);
 
+    useEffect(() => {
+      if (expiresAt === undefined) return;
+      const signal = controller.current.signal;
+      const timer = window.setTimeout(() => {
+        if (!signal.aborted) setReconnect(true);
+      }, Math.min(2_147_483_647, Math.max(0, expiresAt - Date.now())));
+      return () => window.clearTimeout(timer);
+    }, [expiresAt]);
+
+    function rememberAccount(identity?: string) {
+      setAccount(identity);
+      try {
+        if (identity === undefined) sessionStorage.removeItem(accountKey);
+        else sessionStorage.setItem(accountKey, identity);
+      } catch { /* The account hint is optional when tab storage is unavailable. */ }
+    }
+
     function run(action: () => Promise<void>) {
       if (locked.current || !supported) return;
       locked.current = true;
       setBusy(true);
       setMessage('');
-      void action().catch((error: unknown) => setMessage(error instanceof Error ? error.message : 'Workbook belum dapat dibuka.'))
+      const pending = action();
+      const signal = controller.current.signal;
+      void pending.catch((error: unknown) => {
+        if (signal.aborted) return;
+        if (error instanceof HostedAccountMismatch) setChooseAccount(true);
+        if (error instanceof HostedAuthorizationExpired) clearConnection();
+        setMessage(error instanceof Error ? error.message : 'Workbook belum dapat dibuka.');
+      })
         .finally(() => { locked.current = false; setBusy(false); });
     }
 
     async function open(next: Connection, setup?: Setup) {
+      const signal = controller.current.signal;
       const session = await next.open(setup);
       try {
         const revision = session.client.device.read().revision;
         const list = session.outcome === 'pending' ? { entries: [] } : await history(session.client);
         check(await session.client.device.isCurrent(revision), 'Checkpoint berubah. Hubungkan ulang sebelum mencatat.');
+        signal.throwIfAborted();
         opened.current = session;
+        rememberAccount(next.identity);
         setActive({ session, ...list });
       } catch (error) {
         session.close();
@@ -72,21 +111,37 @@ export function hostedApp<Entry, History>(
 
     function login() {
       run(async () => {
+        clearConnection();
         const signal = controller.current.signal;
-        const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal);
-        const next = await hostedConnection(token, signal);
+        const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal, account && !chooseAccount ? '' : 'select_account');
+        const next = await hostedConnection(token, signal, account);
+        signal.throwIfAborted();
         if (next.found) await open(next);
-        else setConnection(next);
+        else {
+          check(!account, 'Workbook yang sebelumnya terhubung belum ditemukan. Periksa akses sebelum melanjutkan.');
+          setConnection(next);
+        }
+        signal.throwIfAborted();
+        setChooseAccount(false);
+        setExpiresAt(token.expiresAt);
       });
     }
 
-    function endSession() {
+    function clearConnection() {
       controller.current.abort();
       opened.current?.close();
       opened.current = undefined;
       controller.current = new AbortController();
       setActive(undefined);
       setConnection(undefined);
+      setReconnect(false);
+      setExpiresAt(undefined);
+    }
+
+    function endSession() {
+      clearConnection();
+      rememberAccount(undefined);
+      setChooseAccount(false);
       setMessage('');
     }
 
@@ -111,12 +166,16 @@ export function hostedApp<Entry, History>(
 
     if (active) return <>
       <section className="connected-session" aria-label="Sesi Google">
+        {reconnect && <Button onClick={login} disabled={busy}>Hubungkan ulang Google</Button>}
         <Button onClick={endSession}>Tutup sesi Google</Button>
       </section>
       <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
         hosted: { limit: hostedVersionCap, notice: active.session.outcome === 'conflict'
           ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined },
-        ownershipFailure: error => error instanceof HostedOwnershipError ? error.message : undefined }} />
+        ownershipFailure: error => {
+          if (error instanceof HostedAuthorizationExpired && opened.current === active.session) setReconnect(true);
+          return error instanceof HostedOwnershipError || error instanceof HostedAuthorizationExpired ? error.message : undefined;
+        } }} />
     </>;
 
     const today = resolveBusinessDate(new Date().toISOString());
@@ -125,7 +184,12 @@ export function hostedApp<Entry, History>(
       {!supported ? <p>Gunakan alamat Hosted Connected yang disetujui.</p> : <>
         <p>Gunakan data fiktif. Jurnal tersimpan di spreadsheet privat milik akun Google Anda.</p>
         <p role="status">{busy ? 'Memverifikasi koneksi…' : message}</p>
-        {!connection ? <Button disabled={!ready || busy} variant="primary" onClick={login}>Masuk dengan Google</Button> :
+        {!connection ? <>
+          <Button disabled={!ready || busy} variant="primary" onClick={login}>
+            {account ? chooseAccount ? 'Pilih akun Google' : 'Hubungkan ulang Google' : 'Masuk dengan Google'}
+          </Button>
+          {account && <Button disabled={busy} onClick={endSession}>Tutup sesi Google</Button>}
+        </> :
           <form onSubmit={setup}>
             <fieldset disabled={busy}>
               <legend>Saldo awal jurnal</legend>
@@ -137,7 +201,8 @@ export function hostedApp<Entry, History>(
                 <Input name="save" label="Rekening simpanan" required maxLength={60} defaultValue="Dana simpanan" />
                 <RupiahField name="saveBalance" label="Saldo simpanan (Rp)" required signed defaultValue="0" />
               </div>
-              <Button type="submit" variant="primary">Buat spreadsheet pribadi</Button>
+              {reconnect ? <Button onClick={login}>Hubungkan ulang Google</Button> :
+                <Button type="submit" variant="primary">Buat spreadsheet pribadi</Button>}
               <Button onClick={endSession}>Tutup sesi Google</Button>
             </fieldset>
           </form>}

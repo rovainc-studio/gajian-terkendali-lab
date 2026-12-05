@@ -1,0 +1,62 @@
+# Final Functional Acceptance Hosted Connected Alpha
+
+Rencana perubahan gate untuk [otorisasi #7436529104](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7436529104). Berlaku untuk URL `https://gt2-connected-alpha.pages.dev/`, SHA `dd3f5d4e3fcd596165327096fe15f295166127dc`, manifest `45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87`, deployment `dc59129f-c739-48c3-bd37-a25890307bc5`. [Postflight](https://github.com/rovainc-studio/gajian-terkendali-lab/actions/runs/47509622096/job/145641756044) membuktikan artefak aktif dan Access.
+
+## Gate sebelum OAuth aktual
+
+- Periksa ulang deployment aktif pada hostname kanonis, manifest, dan Access secara read-only tepat sebelum OAuth. Pertahankan build aktif dan OAuth M1 `drive.file`. Mode aktual dari PR #61 dan #64 hanya berlaku untuk kandidat dan alur asal. Pilot aktual juga terikat ke build, origin, dan marker loopback. Hosted Alpha memakai anggaran baru pada tiap login. Anggaran itu tidak membatasi satu run yang melintasi refresh, login ulang, atau perangkat.
+- Adaptasi penghitung dan gate one-run dari pilot di sisi pengawas HTTPS. Hitung semua permintaan provider sebelum dikirim, termasuk percobaan gagal, batas waktu, dan pembacaan setup dan snapshot. Gunakan satu pencatatan bersama untuk profil penulis dan pembaca. Tolak request yang melampaui batas sebelum diteruskan. Pertahankan OAuth browser langsung dan jangan menyimpan token, surel, URL provider lengkap, payload, atau ID workbook di log. Tidak perlu mengubah deployment atau menambah infrastruktur.
+- Plafon yang diusulkan mengikuti [pilot aktual terdokumentasi](GT2_ACTUAL_PILOT_CANDIDATE.md), yaitu 60 menit, 76 Drive, 64 baca Sheets, 13 tulis Sheets, maksimal 55 percobaan provider gabungan per 60 detik dan jeda minimal 2.100 ms per profil. Dari total itu, penulis maksimal 64 Drive, 48 baca, dan 13 tulis. Pembaca maksimal 12 Drive, 16 baca, dan 0 tulis. Skenario membatasi diri pada enam mutasi berhasil, satu pembuatan bila perlu dan satu seed bila workbook baru, sehingga maksimal tujuh batch tulis yang direncanakan. Sebelum menyalakan transport aktual, buat trace sintetis rute ini termasuk verifikasi tiap head, pembatalan, refresh, login ulang, dan perangkat kedua. Buktikan jumlah panggilan dalam batas, penghitung tetap sama lintas login, pembaca tidak bisa menulis, dan satu run tidak bisa dikonsumsi ulang. Gunakan batas yang lebih ketat jika berlaku. Berhenti jika runtime fisik tidak dapat dipantau dengan batas yang sama.
+- Baca receipt sebelumnya serta penanda konsumsi dan pembuatan secara read-only. Setelah akun uji yang dikenal menyelesaikan Access dan consent, lakukan discovery terbatas melalui appProperties. Sebelum mutasi, cocokkan identitas workbook privat owner-only dengan bukti fiktif yang diketahui dan verifikasi head. Jika kosong dan tidak ada penanda pembuatan yang belum pasti, buat satu workbook. Jika ada satu file yang status fiktifnya tidak diketahui, beberapa hasil, atau penanda tanpa hasil pasti, hentikan. Jangan memakai workbook proof lama, menimpa file, mereset penanda, atau mengulang tulis yang meragukan.
+
+## Oracle independen untuk satu sesi
+
+Gunakan dua rekening fiktif, ops Rp900.000 dan tabungan Rp80.000. Pilih tanggal yang sama dalam periode laporan. Cocokkan ID/head, saldo per rekening, rekonsiliasi Rp0, dan perubahan laporan setelah tiap langkah. Untuk input `900000`, amati `900.000` sebelum konfirmasi.
+
+| Head | Tindakan | Ops | Tabungan | Total |
+| --- | --- | ---: | ---: | ---: |
+| 0 | Saldo awal | Rp900.000 | Rp80.000 | Rp980.000 |
+| 1 | Pemasukan Rp1.000 | Rp901.000 | Rp80.000 | Rp981.000 |
+| 2 | Pengeluaran Rp400 dan biaya Rp20 | Rp900.580 | Rp80.000 | Rp980.580 |
+| 3 | Transfer ke tabungan Rp250 dan biaya Rp10 | Rp900.320 | Rp80.250 | Rp980.570 |
+| 4 | Catat utang awal Rp10.000 tanpa pencairan | Rp900.320 | Rp80.250 | Rp980.570 |
+| 5 | Bayar lewat Catat Rp500, pokok Rp450 dan bunga Rp50 | Rp899.820 | Rp80.250 | Rp980.070 |
+| 6 | Batalkan pengeluaran pada head 2 | Rp900.240 | Rp80.250 | Rp980.490 |
+
+Pada head 3, transfer tidak menambah pemasukan dan hanya biaya Rp10 menambah pengeluaran. Pada head 5, verifikasi satu debit Rp500, pokok terbayar Rp450 dan sisa pokok Rp9.550. Pada head 6, cek pembatalan tetap di histori dan utang konsisten. Buka kembali head 6 setelah refresh, tutup sesi dan masuk lagi, lalu buka dari perangkat lain dengan akun yang sama. Satu penulis saja. Laporkan perangkat fisik hanya jika ada bukti dari perangkat tersebut. Selisih, penolakan autentikasi tak terduga, atau tulis yang tidak pasti menghentikan sesi tanpa pengiriman ulang maupun restore.
+
+## Bukti dan status
+
+- [PR #61](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/61) punya [receipt Google aktual historis](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7370279138) untuk atomisitas, guard dan idempotensi. [PR #64](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/64) menguji kandidat Connected Daily pada fixture. Bukti tersebut memberi cakupan berbeda dari acceptance HTTPS PR #94.
+- Saat menyusun rencana ini, runner Cloud menerima HTTP 403 dari proxy sebelum koneksi ke hostname privat. Akses pengguna melalui Cloudflare dan Google belum diuji ulang. Tidak ada panggilan Google, mutasi, atau file baru pada PR #94.
+- Untuk kesiapan komersial, verifikasi acceptance HTTPS dan perangkat kedua, relogin pada browser yang dilaporkan, kapasitas aktual dan waktu replay pada histori panjang, serta jalur setelah batas Alpha 512. Batas 64 hanya berlaku pada proof historis. Kesiapan OAuth produksi dan kebijakan akses komersial membutuhkan keputusan terpisah.
+
+## Rehearsal dan prasyarat Windows
+
+`tests/layout4-hosted-acceptance-rehearsal.mjs` memeriksa manifest PR #94, melayani bundle pada URL HTTPS kanonis lewat intersepsi browser lokal, dan menjalankan dua profil Chromium dengan provider fiktif bersama. Script hanya memakai fixture. Tidak ada listener untuk perangkat lain. Trace permintaan direkam dari alur browser dan diputar ulang melalui gate pilot memakai waktu virtual; replay menguji hitungan dan titik penolakan. Bukti ini tidak menguji forwarding runtime, latensi provider, OAuth Google, atau perangkat fisik. Penanda single-use dibuat di direktori sementara dengan ID sintetis.
+
+Local Codex Windows membutuhkan checkout GT2, Node 24 dan dependensi repo, Python 3, Playwright Core untuk tes browser, serta Edge atau Chromium yang sudah terpasang. Seperti tes browser repo lain, set `GT_BROWSER_TOOLS` ke direktori paket Playwright Core bila terpisah dari checkout. Set `GT_ACCEPTANCE_BUNDLE` ke direktori build exact SHA PR #94 yang sesuai manifest. Gunakan `CHROMIUM_PATH` bila memakai browser selain Edge. Jalankan `node tests/layout4-hosted-acceptance-rehearsal.mjs` dari checkout yang memiliki script PR #96. Tidak diperlukan kredensial untuk rehearsal.
+
+Untuk sesi aktual di Windows, Local Codex harus dapat membuka URL privat melalui browser normal dan membuktikan gate sebelum meneruskan request provider. Gunakan akun uji yang sudah diizinkan. Jika prasyarat lulus, pemilik menangani Cloudflare dan Google consent langsung di browser dan membuka perangkat kedua pada sesi yang sama. Bila gate atau identitas belum terbukti, hentikan sebelum OAuth aplikasi dan jangan mengubah Access, OAuth, proxy, atau infrastruktur.
+
+## Hasil replay kuota PR #94
+
+| Profil | Drive | Baca Sheets | Tulis Sheets |
+| --- | ---: | ---: | ---: |
+| A, penulis dan buka ulang | 64 / 64 | 25 / 48 | 7 / 13 |
+| B, pembaca bersih | 14 / 12 | 6 / 16 | 0 / 0 |
+| Gabungan | 78 / 76 | 31 / 64 | 7 / 13 |
+
+Oracle fungsi lulus di fixture. Dari tujuh batch tulis sintetis, satu adalah seed dan enam adalah mutasi. Saldo akhir Rp980.490, tabungan Rp80.250, sisa pokok Rp9.550, dan rekonsiliasi Rp0. Replay membatasi profil B pada 12 panggilan Drive dan menolak panggilan berikutnya. PR #94 belum siap untuk sesi aktual dengan plafon ini. Berpindah ke Windows dapat mengatasi jangkauan, sementara jalur baca kandidat tetap membutuhkan 14 Drive pada profil bersih. Jangan mengurangi cek kepemilikan atau integritas untuk mengejar plafon. Tunda consent dan handoff perangkat sampai kandidat dan gate yang sesuai telah dibuktikan. Otorisasi aktual PR #94 tetap tersedia untuk lingkup aslinya.
+
+[Penilaian kapasitas dan kesiapan komersial](GT2_COMMERCIAL_READINESS.md)
+
+## PR #96 dan keputusan kontinuitas sesi
+
+Pemilik mengonfirmasi bahwa transaksi pada PR #94 masih ada setelah reload dan login ulang. Ini bukti persistensi yang diamati pemilik. [Laporan pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/96#issuecomment-7436865205)
+
+PR #96 meminta satu tindakan pengguna untuk menghubungkan ulang. Untuk tab yang telah membuka workbook terverifikasi, GIS menerima `prompt: ''`, sehingga Google dapat menggunakan grant yang masih berlaku dan meminta interaksi hanya bila diperlukan. Login baru dan pemulihan setelah salah akun memakai pemilih akun tanpa consent paksa. Sebelum discovery, akun hasil OAuth dibandingkan dengan hash di sesi tab. Logout menghapus petunjuk dan menutup akses aplikasi. Grant Google tetap dikelola di Google. Reconnect membaca dan memverifikasi ulang jurnal, dengan status pending tetap mengikuti mekanisme yang ada. Reconnect tidak memicu tulis atau retry.
+
+Satu hash identitas pemilik tersimpan di `sessionStorage` sebagai petunjuk UX. Hash ini bukan bukti autentikasi. Aplikasi mengikatnya ke identitas provider yang diverifikasi kembali. Token hanya berada di memori halaman dan hilang saat reload. Menaruh bearer di storage browser, termasuk mengenkripsi token dengan kunci yang dapat diakses origin yang sama, memperluas peluang penyalahgunaan token oleh skrip origin dan mempertahankan kredensial setelah dokumen berakhir. Worker berbasis memori juga tidak memberi jaminan bertahan saat reload. CSP Alpha saat ini melarang worker.
+
+Pemulihan tanpa klik masih menjadi blocker rilis. Bila persyaratan tersebut tetap berlaku, keputusan terkecil yang perlu ditinjau adalah sesi same-origin yang menukar OAuth authorization code di server, menyimpan token di sisi server, dan mengikat sesi browser ke cookie `HttpOnly`, `Secure`, serta validasi sesi dan CSRF. Rancangan perlu review pemisahan akun, batas token dan sesi, revokasi/logout, serta biaya Rp0 yang terbukti. Pilihan jika tetap memakai hosting statis adalah menerima satu klik reconnect setelah reload. Perubahan infrastruktur, OAuth aktual, dan deployment kandidat baru menunggu persetujuan terpisah. [GIS token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [GIS JavaScript API](https://developers.google.com/identity/oauth2/web/reference/js-reference) · [GIS code model](https://developers.google.com/identity/oauth2/web/guides/use-code-model)

@@ -53,7 +53,8 @@ export function loadIdentity(): Promise<void> {
   return loading;
 }
 
-export function authorize(clientId: string, signal: AbortSignal): Promise<GoogleSession> {
+export function authorize(clientId: string, signal: AbortSignal,
+  prompt: '' | 'select_account' | 'select_account consent' = 'select_account consent'): Promise<GoogleSession> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const oauth = getOAuth();
@@ -89,7 +90,7 @@ export function authorize(clientId: string, signal: AbortSignal): Promise<Google
             : 'Jendela izin gagal dibuka. Izinkan pop-up Google dan coba lagi.'));
         },
       });
-      client.requestAccessToken({ prompt: 'select_account consent' });
+      client.requestAccessToken({ prompt });
     } catch {
       finish();
       reject(new Error('Izin Google gagal dimulai. Periksa konfigurasi klien dan origin.'));

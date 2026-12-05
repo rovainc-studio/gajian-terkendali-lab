@@ -39,6 +39,14 @@ test('denied consent, pop-up tertutup dan scope yang lebih luas ditolak', async 
   await expect(broad).rejects.toThrow('drive.file');
 });
 
+test.each(['', 'select_account'] as const)('GIS memakai prompt Hosted yang diminta (%j)', async prompt => {
+  const { init, popup } = stubGoogle();
+  const result = authorize('dummy-client', new AbortController().signal, prompt);
+  expect(popup).toHaveBeenCalledExactlyOnceWith({ prompt });
+  init.mock.calls[0][0].callback({ scope: DRIVE_FILE_SCOPE, access_token: 'mock-token', expires_in: 60 });
+  await expect(result).resolves.toMatchObject({ token: 'mock-token' });
+});
+
 test('disconnect membatalkan otorisasi tertunda dan menyediakan pencabutan izin', async () => {
   const { init, revoke } = stubGoogle();
   const controller = new AbortController();
