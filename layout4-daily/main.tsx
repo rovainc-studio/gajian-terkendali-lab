@@ -61,19 +61,26 @@ const productViews = {
 } as const;
 type ProductView = keyof typeof productViews;
 
-const navigationPaths: Record<ProductView, string> = {
-  summary: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
+// Original SVG paths, consistent 24px outline family; no external icon runtime.
+type ProductIcon = ProductView | 'income' | 'expense' | 'transfer' | 'wallet' | 'savings';
+const navigationPaths: Record<ProductIcon, string> = {
+  summary: 'M3 10.5 12 3l9 7.5M5 9v10a2 2 0 0 0 2 2h3v-6h4v6h3a2 2 0 0 0 2-2V9',
   entry: 'M12 5v14M5 12h14',
-  history: 'M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2',
-  plan: 'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5m-7 7h6m-6 3h3',
-  debt: 'M5 4h14v16H5zM8 9h8m-8 4h8m-8 4h4',
-  manage: 'M4 5h14v4M4 5v14h16V9H4m12 4v3h4',
-  reports: 'M5 20h14M7 16v-3m5 3V9m5 7V5',
-  settings: 'M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-5 1v4',
+  history: 'M3 12a9 9 0 1 1 3 6.7M3 5v7h7M12 7v5l3 2',
+  plan: 'M7 3v4M17 3v4M4 10h16M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 14h3m3 0h2m-8 3h3',
+  debt: 'M6 3h12a1 1 0 0 1 1 1v17l-3-2-4 2-4-2-3 2V4a1 1 0 0 1 1-1zM9 8h6M9 12h6M9 16h3',
+  manage: 'M4 7h14a2 2 0 0 1 2 2v10H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10M20 11h-4a2 2 0 0 0 0 4h4',
+  reports: 'M4 4v15a1 1 0 0 0 1 1h15M8 16v-4m5 4V7m5 9v-6',
+  settings: 'M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4h4v4H9zM14 10h4v4h-4zM7 16h4v4H7z',
+  income: 'M18 6 6 18M6 7v11h11',
+  expense: 'M6 18 18 6M7 6h11v11',
+  transfer: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
+  wallet: 'M4 7h14a2 2 0 0 1 2 2v10H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10M20 11h-4a2 2 0 0 0 0 4h4',
+  savings: 'M4 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10H4zM7 7V4h10v3M9 12h6',
 };
 
-function ProductGlyph({ name }: { name: ProductView }) {
-  return <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none"
+function ProductGlyph({ name }: { name: ProductIcon }) {
+  return <svg className="product-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
     <path d={navigationPaths[name]} />
   </svg>;
@@ -898,7 +905,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {rows.map(entry => <li key={entry.id}>
         <button type="button" className="product-ledger-row" onClick={() => setSheetId(entry.id)}>
           <span className="product-ledger-icon" data-kind={entry.draft.kind} aria-hidden="true">
-            {entry.draft.kind === 'income' ? '↘' : entry.draft.kind === 'expense' ? '↗' : '⇄'}
+            <ProductGlyph name={entry.draft.kind} />
           </span>
           <span><strong>{entryLabel(entry)}</strong>
             <span className="product-ledger-meta">{showDate && dateLabel(entry.draft.date) + ' · '}{accountName(entry.draft.account)}
@@ -943,28 +950,28 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <section className="product-overview" aria-labelledby="report">
           <div className="product-metrics">
             <div className="product-metric product-metric-balance">
-              <span className="product-metric-icon"><ProductGlyph name="manage" /></span>
+              <span className="product-metric-icon"><ProductGlyph name="wallet" /></span>
               <h3 id="report" className="product-sr-only" tabIndex={-1}>Laporan terverifikasi</h3>
               <dl><div><dt>Kas tersedia</dt><dd>{money(report.operational)}</dd></div></dl>
               <p className="product-metric-note">Sampai {dateLabel(state.today)} · versi {version}</p>
               {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
             </div>
             <div className="product-metric">
-              <span className="product-metric-icon" data-kind="expense"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="M6 18 18 6M7 6h11v11" /></svg></span>
+              <span className="product-metric-icon" data-kind="expense"><ProductGlyph name="expense" /></span>
               <dl><div><dt>Pengeluaran</dt><dd>{money(report.expenses)}</dd></div></dl>
               <p className="product-metric-note">Sejak saldo awal</p>
             </div>
             <div className="product-metric">
-              <span className="product-metric-icon"><ProductGlyph name="plan" /></span>
+              <span className="product-metric-icon"><ProductGlyph name="savings" /></span>
               <dl><div><dt>Tabungan</dt><dd>{money(report.savings)}</dd></div></dl>
               <dl className="product-total-cash"><div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div></dl>
             </div>
           </div>
           {!readOnly && <div className="product-quick-actions" aria-label="Catat cepat">
-            {([['income', 'M18 6 6 18M6 7v11h11'], ['expense', 'M6 18 18 6M7 6h11v11'], ['transfer', 'M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4']] as const).map(([kind, path]) =>
+            {(['income', 'expense', 'transfer'] as const).map(kind =>
               <Button key={kind} className="product-quick-action" data-kind={kind} onClick={() => {
                 setEdit(undefined); setEntryKind(kind); setEntryForm(value => value + 1); openView('entry');
-              }}><span className="product-quick-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg></span><span>{shortKinds[kind]}</span></Button>)}
+              }}><span className="product-quick-icon"><ProductGlyph name={kind} /></span><span>{shortKinds[kind]}</span></Button>)}
           </div>}
           <div className="product-cycle">
             <div className="product-cycle-head">
@@ -1234,7 +1241,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       <nav aria-label="Bagian jurnal harian" className="product-nav">
         {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage', 'debt'].includes(name))
           .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}
-            data-view={name} onClick={() => openView(name)}><ProductGlyph name={name} /><span>{productViews[name]}</span></Button>)}
+            data-view={name} aria-label={productViews[name]} title={productViews[name]} onClick={() => openView(name)}><span className="product-nav-icon"><ProductGlyph name={name} /></span><span className="product-nav-label">{productViews[name]}</span></Button>)}
       </nav>
     </div>}
     <div className="product-workspace">{workspace}</div>
