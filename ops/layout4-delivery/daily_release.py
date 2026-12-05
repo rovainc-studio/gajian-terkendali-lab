@@ -168,7 +168,7 @@ def access_window_from_owner(token, evidence_id, client_id):
 
 
 
-def once(token, commit, run, *, workflow=WORKFLOW, job=JOB, all_commits=False):
+def once(token, commit, run, *, workflow=WORKFLOW, job=JOB, all_commits=False, prewrite_rejections=None):
     filters = {"event": "workflow_dispatch", "per_page": 100}
     if not all_commits:
         filters["head_sha"] = commit
@@ -182,9 +182,13 @@ def once(token, commit, run, *, workflow=WORKFLOW, job=JOB, all_commits=False):
         attempt = "/attempts/1" if all_commits else ""
         response = common.github(token, f"/actions/runs/{item['id']}{attempt}/jobs?per_page=100")
         jobs = response["jobs"]
-        require(response["total_count"] == len(jobs) < 100 and
-                not any(item_job["name"] == job and item_job.get("conclusion") != "skipped" for item_job in jobs),
-                "Commit review ini sudah memiliki percobaan publish. Periksa hasil sebelum release lain.")
+        require(response["total_count"] == len(jobs) < 100, "Riwayat job publish belum dapat dipastikan.")
+        attempted = [item_job for item_job in jobs if item_job["name"] == job and item_job.get("conclusion") != "skipped"]
+        if (prewrite_rejections and len(attempted) == 1 and item.get("run_attempt") == 1 and
+                attempted[0].get("conclusion") == "failure" and
+                prewrite_rejections.get(item["id"]) == (item.get("head_sha"), attempted[0].get("id"))):
+            continue
+        require(not attempted, "Commit review ini sudah memiliki percobaan publish. Periksa hasil sebelum release lain.")
 
 
 def candidate_manifest(path):
