@@ -156,6 +156,33 @@ class DailyRelease(unittest.TestCase):
             with self.assertRaisesRegex(daily.GateError, "Scope token Pages"):
                 service.access_expiry()
 
+    def test_access_metadata_can_match_filtered_token_on_second_page(self):
+        service = daily.Target("account", "pages-token", {"CF-Access-Client-Id": "access-client"})
+        expires = NOW + timedelta(hours=1)
+        expected = {"client_id": "access-client", "name": "GT2 GitHub Actions", "enabled": True,
+                    "expires_at": expires.isoformat(), "previous_client_secret_expires_at": NOW.isoformat()}
+        unrelated = [{"client_id": f"fixture-{index}"} for index in range(10)]
+        first_page = (200, {}, json.dumps({"success": True, "result": unrelated}).encode())
+        second_page = (200, {}, json.dumps({"success": True, "result": [expected]}).encode())
+        with (patch.object(common, "request", side_effect=[first_page, second_page]) as network,
+              patch.object(daily, "now", return_value=NOW)):
+            self.assertEqual(service.access_expiry(), expires)
+        self.assertEqual([call.args[0].split("?")[1] for call in network.call_args_list], [
+            "name=GT2+GitHub+Actions&per_page=10&page=1", "name=GT2+GitHub+Actions&per_page=10&page=2",
+        ])
+
+    def test_access_metadata_distinguishes_failure_without_disclosing_client_id(self):
+        service = daily.Target("account", "pages-token", {"CF-Access-Client-Id": "access-client"})
+        expected = {"client_id": "access-client", "name": "GT2 GitHub Actions"}
+        for items, reason in (([], "tidak ditemukan"), ([expected, expected], "tidak unik"),
+                              ([expected | {"enabled": False}], "dinonaktifkan"),
+                              ([expected], "tidak menyertakan waktu kedaluwarsa")):
+            response = (200, {}, json.dumps({"success": True, "result": items}).encode())
+            with self.subTest(reason=reason), patch.object(common, "request", return_value=response):
+                with self.assertRaisesRegex(daily.GateError, reason) as failure:
+                    service.access_expiry()
+                self.assertNotIn("access-client", str(failure.exception))
+
     def test_existing_access_token_expiry_evidence_is_bound_to_its_client(self):
         service = daily.Target("account", "pages-token", {"CF-Access-Client-Id": "access-client"})
         expires = NOW + timedelta(hours=1)
