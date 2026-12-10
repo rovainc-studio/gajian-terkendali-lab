@@ -313,7 +313,8 @@ try {
     const beforeReopen = { ...byRole.A };
 
     await a.reload();
-    await login(a);
+    if (candidate) await click(a, 'Hubungkan ulang Google');
+    else await login(a);
     await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
     await click(a, 'Tutup sesi Google');
     await login(a);
