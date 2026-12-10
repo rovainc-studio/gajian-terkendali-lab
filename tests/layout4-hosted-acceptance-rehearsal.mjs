@@ -151,6 +151,11 @@ try {
   if (sessionUx) {
     const before = trace.length;
     const fixtureOwner = provider.principal;
+    await click(a, 'Pengaturan');
+    const workbook = a.getByRole('link', { name: 'Buka spreadsheet', exact: true });
+    assert.equal(await workbook.getAttribute('href'), 'https://docs.google.com/spreadsheets/d/' + FILE + '/edit');
+    assert.equal(await workbook.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(trace.length, before, 'Displaying the workbook link does not make a provider request.');
     await a.reload();
     await a.getByRole('button', { name: 'Hubungkan ulang Google', exact: true }).waitFor();
     assert.equal(trace.length, before, 'Reload never requests a provider token by itself.');
@@ -172,7 +177,7 @@ try {
     await click(a, 'Catat');
     await journal(a).getByLabel('Nominal (Rp)', { exact: true }).fill('100');
     await click(journal(a), 'Simpan transaksi');
-    await a.getByRole('status').getByText(/Izin Google berakhir/).waitFor();
+    await a.getByText(/Izin Google berakhir/).waitFor();
     assert.equal(byRole.A.writes, 1, 'Only the seed was sent.');
     await click(a, 'Hubungkan ulang Google');
     await verify(a, 0, 'Rp980.000', 'Rp80.000', 'Rp900.000');

@@ -27,7 +27,7 @@ function tabAccount() {
 
 export function hostedApp<Entry, History>(
   Daily: ComponentType<{ connected?: { client: Client; entries: Entry[]; pilotHistory?: History;
-    hosted?: { limit: number; notice?: string }; ownershipFailure: (error: unknown) => string | undefined } }>,
+    hosted?: { limit: number; notice?: string; spreadsheetUrl: string }; ownershipFailure: (error: unknown) => string | undefined } }>,
   history: (client: Client) => Promise<{ entries: Entry[]; pilotHistory: History }>,
 ) {
   function Hosted() {
@@ -170,7 +170,7 @@ export function hostedApp<Entry, History>(
         <Button onClick={endSession}>Tutup sesi Google</Button>
       </section>
       <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
-        hosted: { limit: hostedVersionCap, notice: active.session.outcome === 'conflict'
+        hosted: { limit: hostedVersionCap, spreadsheetUrl: active.session.spreadsheetUrl, notice: active.session.outcome === 'conflict'
           ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined },
         ownershipFailure: error => {
           if (error instanceof HostedAuthorizationExpired && opened.current === active.session) setReconnect(true);

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useId, useRef } from 'react';
 import type {
-  ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes,
+  ButtonHTMLAttributes, InputHTMLAttributes, PointerEvent, ReactNode, SelectHTMLAttributes,
 } from 'react';
 
 export function Icon({ name }: { name: string }) {
@@ -42,10 +42,12 @@ export function Select({ label, error, children, 'aria-describedby': describedBy
   </div>;
 }
 
-export function Dialog({ title, children, onClose, drawer = false, busy = false, open = true, initialFocus, className, closeText }: {
+export function Dialog({ title, children, onClose, drawer = false, busy = false, open = true, initialFocus, className, closeText, dragToClose }: {
   title: string; children: ReactNode; onClose: () => void; drawer?: boolean; busy?: boolean; open?: boolean; initialFocus?: string; className?: string; closeText?: string;
+  dragToClose?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const drag = useRef<{ id: number; start: number }>(undefined);
   const titleId = useId();
   useLayoutEffect(() => {
     if (!open) return;
@@ -89,8 +91,27 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
       }
     };
   }, [open, drawer, initialFocus]);
+  function finishDrag(event: PointerEvent<HTMLDivElement>, completed: boolean) {
+    const gesture = drag.current;
+    if (gesture?.id !== event.pointerId) return;
+    drag.current = undefined;
+    ref.current?.style.removeProperty('--sheet-drag');
+    if (completed && !busy && event.clientY - gesture.start >= 72) onClose();
+  }
   return <dialog ref={ref} className={[drawer ? 'modal drawer' : 'modal', className].filter(Boolean).join(' ')} aria-labelledby={titleId} inert={!open}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    {drawer && dragToClose && <div className="product-sheet-grip" aria-hidden="true"
+      onPointerDown={event => {
+        if (busy || !event.isPrimary || event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { id: event.pointerId, start: event.clientY };
+      }}
+      onPointerMove={event => {
+        if (drag.current?.id !== event.pointerId || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        ref.current?.style.setProperty('--sheet-drag', Math.max(0, event.clientY - drag.current.start) + 'px');
+      }}
+      onPointerUp={event => finishDrag(event, true)} onPointerCancel={event => finishDrag(event, false)}
+      onLostPointerCapture={event => finishDrag(event, false)} />}
     <div className="modal-head">
       <h2 id={titleId}>{title}</h2>
       <Button variant="quiet" aria-label="Tutup" disabled={busy} onClick={onClose}>

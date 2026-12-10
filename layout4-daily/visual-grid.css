@@ -3,18 +3,19 @@
    Tablet/mobile: reflow, never duplicate the transaction form.
    Tokens use a 4px base; visual rules stay scoped to the product shell. */
 .product-shell {
-  --canvas: light-dark(#f2f4f1, #171b18);
+  --canvas: light-dark(#f1f3ef, #171b18);
   --surface: light-dark(#ffffff, #232a25);
   --rail: light-dark(#e8ede7, #202722);
-  --ink: light-dark(#202823, #edf2ec);
+  --ink: light-dark(#202a25, #edf2ec);
   --muted: light-dark(#59675e, #b5c1b7);
-  --line: light-dark(#dfe5de, #354239);
+  --line: light-dark(#e0e6df, #354239);
   --control: light-dark(#cdd9ce, #53655a);
-  --tint: light-dark(#e5eee4, #314338);
-  --action: light-dark(#35644e, #b8d8bd);
+  --tint: light-dark(#e4ece2, #314338);
+  --action: light-dark(#365e49, #b8d8bd);
   --action-ink: light-dark(#fff, #1a3024);
-  --in: light-dark(#326b4e, #b8dfc1);
-  --out: light-dark(#a13e4d, #f1a7b2);
+  --in: light-dark(#39765b, #b8dfc1);
+  --out: light-dark(#b54444, #f1a7b2);
+  --warn: light-dark(#956b17, #efd39d);
   --move: light-dark(#365b91, #aecafa);
   --in-tint: light-dark(#e5efe4, #304537);
   --out-tint: light-dark(#f4e7e9, #482d35);
@@ -30,7 +31,7 @@
   line-height: 1.5;
   letter-spacing: -.01em;
 }
-body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
+body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-workspace { max-inline-size: 1440px; }
 .product-shell .product-header { min-height: 64px; }
 .product-shell .product-header h1 { font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
@@ -93,7 +94,7 @@ body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
 .product-shell .product-accounts { grid-area: accounts; }
 .product-shell .product-income-card p, .product-shell .product-debt-card p, .product-shell .product-budget-card p { font-size: 12px; color: var(--muted); margin-block: 8px; }
 .product-shell .product-income-card .product-entry-kinds legend { font-size: 11px; font-weight: 500; color: var(--muted); }
-.product-shell .product-income-card .product-segments { border: 0; border-radius: 12px; padding: 4px; }
+.product-shell .product-income-card .product-segments { grid-template-columns: repeat(4, minmax(0, 1fr)); border: 0; border-radius: 12px; padding: 4px; }
 .product-shell .product-income-card .product-segments span { min-height: 32px; font-size: 11px; font-weight: 550; border-radius: 8px; }
 .product-shell .product-insight-totals { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 12px 0 0; }
 .product-shell .product-insight-totals .product-income-primary { grid-column: 1/-1; }
@@ -104,23 +105,49 @@ body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
 .product-shell .product-chart-label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; }
 .product-shell .product-chart-label small { color: var(--muted); font-size: 10px; }
 .product-shell .product-chart-label strong { font-size: 11px; font-weight: 600; }
-.product-shell .product-mini-bars { display: flex; gap: 4px; margin-top: 8px; align-items: end; }
+.product-shell .product-mini-bars { display: flex; gap: 4px; margin-top: 8px; align-items: end; overflow-x: auto; padding: 1px; }
 .product-shell .product-mini-bars button {
-  flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  flex: 1 1 0; min-width: 24px; display: flex; flex-direction: column; align-items: center; gap: 4px;
   background: transparent; border: 0; padding: 2px; margin: 0; border-radius: 8px;
 }
-.product-shell .product-mini-track { display: flex; align-items: flex-end; width: 100%; height: 72px; }
-.product-shell .product-mini-track > span { width: 100%; max-width: 34px; margin-inline: auto; min-height: 2px; border-radius: 5px 5px 2px 2px; background: repeating-linear-gradient(135deg,var(--control) 0 1px,transparent 1px 4px); }
-.product-shell .product-mini-bars button[aria-pressed="true"] .product-mini-track > span { background: var(--action); }
+.product-shell .product-mini-track { display: flex; justify-content: center; align-items: flex-end; gap: 2px; width: 100%; height: 72px; }
+.product-shell .product-mini-track > span { width: 44%; max-width: 24px; border-radius: 4px 4px 1px 1px; background: var(--in); }
+.product-shell .product-mini-track > [data-flow="expense"] { background: var(--out); }
+.product-shell .product-mini-bars button[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--control); }
 .product-shell .product-mini-bars small { font-size: 10px; color: var(--muted); }
+.product-shell .product-balance-trend { margin: 16px 0 0; }
+.product-shell .product-balance-trend figcaption { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; }
+.product-shell .product-balance-trend svg { display: block; width: 100%; height: 68px; color: var(--action); }
+.product-shell .product-distribution { margin: 16px 0; display: grid; gap: 8px; grid-template-columns: minmax(72px, 100px) minmax(0, 1fr); align-items: center; }
+.product-shell .product-distribution figcaption { grid-column: 1 / -1; font-weight: 600; }
+.product-shell .product-distribution svg { width: 100%; font-size: 10px; }
+.product-shell .product-distribution ul { margin: 0; padding: 0; list-style: none; }
+.product-shell .product-distribution li { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 2px 6px; align-items: center; overflow-wrap: anywhere; }
+.product-shell .product-distribution li + li { margin-top: 7px; }
+.product-shell .product-distribution li strong { grid-column: 2; }
+.product-shell .product-chart-key { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.product-shell :is(.product-chart-key, .product-donut-segment) { color: var(--in); }
+.product-shell :is(.product-chart-key, .product-donut-segment)[data-color="1"] { color: var(--move); }
+.product-shell :is(.product-chart-key, .product-donut-segment)[data-color="2"] { color: var(--warn); }
+.product-shell :is(.product-chart-key, .product-donut-segment)[data-color="3"] { color: var(--out); }
+.product-shell :is(.product-chart-key, .product-donut-segment)[data-color="4"] { color: var(--muted); }
+.product-shell .product-payoff progress { margin: 6px 0 2px; }
+.product-shell :is(.product-health, .product-status)[data-tone="danger"] { color: var(--out); }
+.product-shell :is(.product-health, .product-status)[data-tone="warning"] { color: var(--warn); }
+.product-shell :is(.product-health, .product-status)[data-tone="success"] { color: var(--in); }
+.product-shell .product-payoff progress[data-tone="danger"] { accent-color: var(--out); }
+.product-shell .product-payoff progress[data-tone="warning"] { accent-color: var(--warn); }
+.product-shell .product-payoff progress[data-tone="success"] { accent-color: var(--in); }
+.product-shell .product-history-flow { display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.product-shell .product-sheet-grip { display: grid; place-items: center; min-height: 24px; touch-action: none; cursor: grab; }
+.product-shell .product-sheet-grip::before { content: ""; width: 34px; height: 4px; border-radius: 4px; background: var(--control); }
+.product-shell dialog.product-sheet { translate: 0 var(--sheet-drag, 0px); }
 .product-shell .product-debt-card .product-debt-total { display: block; margin: 8px 0 16px; }
 .product-shell .product-debt-total dd { font-size: 23px; line-height: 1.2; font-weight: 650; letter-spacing: -.035em; margin-top: 4px; }
 .product-shell :is(.product-debt-bars,.product-budget-bars) { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
 .product-shell :is(.product-debt-bars,.product-budget-bars) li > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 8px; font-size: 12px; }
 .product-shell :is(.product-debt-bars,.product-budget-bars) strong { font-weight: 600; font-variant-numeric: tabular-nums; }
 .product-shell :is(.product-debt-bars,.product-budget-bars) small { font-size: 10px; color: var(--muted); }
-.product-shell .product-debt-track { height: 6px; margin-top: 6px; border-radius: 6px; overflow: hidden; background: var(--tint); }
-.product-shell .product-debt-track span { display: block; height: 100%; background: var(--action); border-radius: 6px; }
 .product-shell .product-budget-bars progress { height: 6px; margin: 6px 0 2px; }
 .product-shell .product-budget-bars progress[data-over="true"] { accent-color: var(--out); }
 .product-shell .product-recent .product-ledger-row { gap: 8px; padding: 12px 0; }
@@ -194,8 +221,16 @@ body:has(.product-shell) { background: light-dark(#f2f4f1, #171b18); }
   .product-shell .product-rail { border-radius: 18px 18px 0 0; box-shadow: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .product-shell .product-mini-track > span, .product-shell .product-debt-track span { transition: height .22s ease, width .22s ease, background-color .18s; }
+  .product-shell .product-mini-track > span { transform-origin: bottom; animation: product-chart-in .7s ease-out; transition: height .25s ease; }
+  .product-shell :is(.product-distribution svg, .product-balance-trend svg) { animation: product-fade-in .65s ease-out; }
+  .product-shell .product-view:not([hidden]) { animation: product-fade-in .18s ease-out; }
+  .product-shell dialog.product-sheet[open] { animation: product-sheet-in .38s cubic-bezier(.2,.8,.2,1); }
+  .product-shell :is(.product-quick-action, .product-nav button) { transition: transform .18s ease; }
+  .product-shell :is(.product-quick-action, .product-nav button):active { transform: scale(.96); transition-duration: 90ms; }
 }
+@keyframes product-chart-in { from { transform: scaleY(0); } }
+@keyframes product-fade-in { from { opacity: .2; } to { opacity: 1; } }
+@keyframes product-sheet-in { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
 
 /* Align the compose panel with the bottom of the debt/recent row.
    Budget and detailed accounts are a separate lower group. */

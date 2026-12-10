@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { addCalendarDays, parseBusinessDate } from '../engineering/m3_1-native/business-date';
 import { allocate, basisFor, budgetNeedsReview, budgetPresets, comparablePeriods, cycleActual, cycleAt } from '../engineering/m3_1-native/payday-plan';
 import type { BudgetPreset, BudgetShares, Cycle, PlanningTransaction } from '../engineering/m3_1-native/payday-plan';
-import { classifyFlows } from '../engineering/m3_1-native/ledger-events';
+import { accountPostings, classifyFlows } from '../engineering/m3_1-native/ledger-events';
 import type { LedgerEvent } from '../engineering/m3_1-native/ledger-events';
 import type { Intent, RecordEntry, Stamp, State } from '../engineering/layout4/finance';
 import { debtHasHistory, emptyPilot } from '../engineering/layout4/pilot-finance';
@@ -12,7 +12,7 @@ import { Button, Dialog, Input, Select } from '../src/m2/ui';
 import { RupiahField } from './rupiah-field';
 import { downloadReportCsv } from '../src/v050/report-download';
 
-type Write = (make: (stamp: Stamp) => Intent) => void;
+type Write = (make: (stamp: Stamp) => Intent, accepted?: () => void) => void;
 const amount = (value: string) => 'Rp' + BigInt(value).toLocaleString('id-ID');
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 const form = (event: FormEvent<HTMLFormElement>) => {
@@ -147,6 +147,38 @@ function debtStatus(debt: Debt, today: string, pending: boolean) {
   return debt.dueOn < today ? 'Lewat jatuh tempo' : debt.dueOn === today ? 'Jatuh tempo hari ini' : 'Aktif';
 }
 
+function DebtHealth({ active, income }: { active: readonly Debt[]; income: ReturnType<typeof basisFor> }) {
+  if (!active.length) return null;
+  const monthly = active.reduce((sum, debt) => sum + BigInt(debt.monthlyPayment ?? '0'), 0n);
+  const total = BigInt(income.total ?? '0');
+  if (total === 0n || active.some(debt => !debt.monthlyPayment)) {
+    return <p>Rasio cicilan belum tersedia. Lengkapi gaji dan cicilan bulanan.</p>;
+  }
+  const ratio = monthly * 10000n / total;
+  const level = monthly * 100n >= total * 25n ? 'danger' : monthly * 100n > total * 15n ? 'warning' : 'success';
+  const label = level === 'danger' ? 'Beban tinggi' : level === 'warning' ? 'Perlu perhatian' : 'Beban normal';
+  return <p className="product-health" data-tone={level}>
+    <strong>{label}</strong> · {amount(String(monthly))} per bulan · {Number(ratio / 100n).toLocaleString('id-ID')},
+    {String(ratio % 100n).padStart(2, '0')}% dari {income.origin === 'salary' ? 'gaji tercatat' : 'perkiraan gaji'}.
+  </p>;
+}
+
+function payoffPercent(debt: Debt) {
+  const principal = BigInt(debt.obligation);
+  const remaining = remainingPrincipal(debt);
+  const paid = remaining < 0n ? principal : principal - remaining;
+  return Number(paid * 10000n / principal) / 100;
+}
+
+function Payoff({ debt, partial }: { debt: Debt; partial: boolean }) {
+  const percent = payoffPercent(debt);
+  const tone = percent < 25 ? 'danger' : percent < 75 ? 'warning' : 'success';
+  return <div className="product-payoff">
+    <progress data-tone={tone} aria-label={'Progres pelunasan ' + debt.label} max={100} value={percent} />
+    <small>{percent.toLocaleString('id-ID')}% pokok terbayar{partial ? ' · sementara' : ''}</small>
+  </div>;
+}
+
 function DebtDetails({ debt, version, write, linked }: { debt: Debt; version: number; write: Write; linked?: boolean }) {
   const [confirm, setConfirm] = useState(false);
   return <details>
@@ -180,6 +212,11 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
   const pilot = state.pilot ?? emptyPilot;
   const ledger = useMemo(() => records && reportEvents(records), [records]);
   const priorDay = addCalendarDays(state.baseline.date, -1);
+  const cycle = mvp && section === 'debt' && state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
+  const cycleReport = cycle && ledger && cycleActual({
+    ...ledger, cycle, baseline: state.baseline.date, asOf: state.today, complete: true,
+    accountTypes: new Map(state.accounts.map(row => [row.id, row.type])),
+  });
   return <>
     {section !== 'debt' && <details>
       <summary>Penyesuaian saldo</summary>
@@ -202,6 +239,9 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
     {section !== 'adjustment' && <section aria-labelledby="pilot-installments">
       <h2 id="pilot-installments">{mvp ? 'Daftar utang' : 'Cicilan dasar'}</h2>
       <p>Pendaftaran utang tidak menambah saldo kas. Catat pencairan sekali jika dana benar-benar diterima.</p>
+      {mvp && section === 'debt' && <DebtHealth
+        active={pilot.debts.filter(debt => remainingPrincipal(debt) > 0n || pilot.unallocated.some(row => row.debtId === debt.id))}
+        income={basisFor(cycleReport, state.estimate, false)} />}
       <LoanAction title="Daftarkan utang baru" collapsed={mvp}><form key={version} onSubmit={event => {
         const data = form(event);
         const priorOpenedOn = field(data, 'priorOpenedOn');
@@ -256,8 +296,7 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
         {debtRefinement && <DebtDetails debt={debt} version={version} write={write} linked={records && debtHasHistory(debt.id, records)} />}
         {mvp && <>
           <p>Pokok terbayar {amount(String(paid))} dari {amount(debt.obligation)}</p>
-          <progress aria-label={'Pokok terbayar ' + debt.label} max="100"
-            value={Number(paid * 10000n / BigInt(debt.obligation)) / 100} />
+          <Payoff debt={debt} partial={hasPending} />
         </>}
         {debt.priorPrincipal !== undefined && <>
           <p>Pokok terbayar prabaseline {amount(debt.priorPrincipal)}{remaining < 0n
@@ -396,6 +435,51 @@ function inPeriod(event: LedgerEvent, period: Cycle, today: string) {
     (event.status === 'posted' || event.status === 'imported');
 }
 
+const expenseOf = (flow: ReturnType<typeof classifyFlows>) =>
+  (flow.ordinaryExpenses ?? 0n) + (flow.transactionFees ?? 0n) + (flow.financingFees ?? 0n);
+
+export function HistoryFlow({ records, ids }: { records: readonly RecordEntry[]; ids: readonly string[] }) {
+  const selected = new Set(ids);
+  let income = 0n, expenses = 0n, principal = 0n, unknown = 0n;
+  for (const event of reportEvents(records).events) {
+    if (!selected.has(event.id)) continue;
+    const flow = classifyFlows(event);
+    income += flow.externalIncome ?? 0n;
+    expenses += expenseOf(flow);
+    principal += flow.principalRepayment ?? 0n;
+    unknown += flow.unclassifiedOutflow ?? 0n;
+  }
+  return <dl className="product-history-flow">
+    <div><dt>Pemasukan</dt><dd>{amount(String(income))}</dd></div>
+    <div><dt>Pengeluaran dan biaya</dt><dd>{amount(String(expenses))}</dd></div>
+    {principal > 0n && <div><dt>Pokok terbayar</dt><dd>{amount(String(principal))}</dd></div>}
+    {unknown > 0n && <div><dt>Debit belum terklasifikasi</dt><dd>{amount(String(unknown))}</dd></div>}
+  </dl>;
+}
+
+function Distribution({ rows, label }: { rows: readonly [string, bigint][]; label: string }) {
+  const total = rows.reduce((sum, [, value]) => sum + value, 0n);
+  if (!total) return null;
+  let offset = 0;
+  return <figure className="product-distribution">
+    <figcaption>{label}</figcaption>
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="48" fill="none" stroke="var(--line)" strokeWidth="12" />
+      <g transform="rotate(-90 60 60)">{rows.map(([name, value], index) => {
+        const size = Number(value * 1000000n / total) / 10000;
+        const start = offset;
+        offset += size;
+        return <circle key={name} className="product-donut-segment" data-color={index % 5}
+          cx="60" cy="60" r="48" fill="none" stroke="currentColor" strokeWidth="12"
+          pathLength="100" strokeDasharray={size + ' ' + (100 - size)} strokeDashoffset={-start} />;
+      })}</g>
+      <text x="60" y="64" textAnchor="middle" fill="currentColor">{amount(String(total))}</text>
+    </svg>
+    <ul>{rows.map(([name, value], index) => <li key={name}><span className="product-chart-key" data-color={index % 5}
+      aria-hidden="true" /> {name} <strong>{amount(String(value))}</strong></li>)}</ul>
+  </figure>;
+}
+
 function ExpenseBreakdown({ source, period, today, monthly }: {
   source: ReturnType<typeof reportEvents>; period: Cycle; today: string; monthly: boolean;
 }) {
@@ -415,7 +499,7 @@ function ExpenseBreakdown({ source, period, today, monthly }: {
     byCategory(names?.feeLabel ?? 'Biaya transaksi', transactionFees);
     byCategory('Biaya utang', financingFees);
     const key = monthly ? event.date.slice(0, 7) : event.date;
-    const expense = ordinary + transactionFees + financingFees;
+    const expense = expenseOf(flow);
     if (expense > 0n) timeline.set(key, (timeline.get(key) ?? 0n) + expense);
   }
   const total = [...categories.values()].reduce((sum, value) => sum + value, 0n);
@@ -428,54 +512,92 @@ function ExpenseBreakdown({ source, period, today, monthly }: {
     </li>)}</ul>
   </section>;
   return <>
-    {list('Pengeluaran per kategori', [...categories].sort((a, b) => a[1] === b[1] ? a[0].localeCompare(b[0]) : a[1] > b[1] ? -1 : 1))}
+    <Distribution label="Pengeluaran per kategori" rows={[...categories].sort((a, b) =>
+      a[1] === b[1] ? a[0].localeCompare(b[0]) : a[1] > b[1] ? -1 : 1)} />
     {list(monthly ? 'Pengeluaran per bulan' : 'Hari dengan pengeluaran',
       [...timeline].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) =>
         [monthly ? months[Number(key.slice(5, 7)) - 1] + ' ' + key.slice(0, 4) : calendarLabel(key), value]))}
   </>;
 }
 
-function DashboardTrend({ source, period, today, monthly }: {
-  source: ReturnType<typeof reportEvents>; period: Cycle; today: string; monthly: boolean;
+function DashboardTrend({ source, period, today, monthly, tracked }: {
+  source: ReturnType<typeof reportEvents>; period: Cycle; today: string; monthly: boolean; tracked: string;
 }) {
-  // Group the same verified events used by reports; no synthetic chart values.
-  const points = new Map<string, bigint>();
+  const points = new Map<string, { income: bigint; expense: bigint; balance: bigint }>();
+  const start = new Date(period.start + 'T00:00:00Z');
+  const last = new Date(today + 'T00:00:00Z');
+  const step = last.getTime() - start.getTime() >= 7 * 86_400_000 ? 7 : 1;
+  const groupDate = (date: Date) => {
+    if (monthly) return date.toISOString().slice(0, 7);
+    const days = Math.floor((date.getTime() - start.getTime()) / 86_400_000);
+    return new Date(start.getTime() + Math.floor(days / step) * step * 86_400_000).toISOString().slice(0, 10);
+  };
+  for (const date = new Date(start); date <= last; date.setUTCDate(date.getUTCDate() + 1)) {
+    const key = groupDate(date);
+    if (!points.has(key)) points.set(key, { income: 0n, expense: 0n, balance: 0n });
+  }
   for (const event of source.events) {
     if (!inPeriod(event, period, today)) continue;
     const flow = classifyFlows(event);
-    const value = (flow.ordinaryExpenses ?? 0n) + (flow.transactionFees ?? 0n) + (flow.financingFees ?? 0n);
-    if (value <= 0n) continue;
-    const key = monthly ? event.date.slice(0, 7) : event.date;
-    points.set(key, (points.get(key) ?? 0n) + value);
+    const row = points.get(groupDate(new Date(event.date + 'T00:00:00Z')))!;
+    row.income += flow.externalIncome ?? 0n;
+    row.expense += expenseOf(flow);
+    row.balance += accountPostings(event).reduce((sum, posting) => sum + posting.delta, 0n);
   }
-  const rows = [...points].sort(([a], [b]) => a.localeCompare(b)).slice(-12);
   const [selected, setSelected] = useState<string>();
-  const max = rows.reduce((top, [, value]) => value > top ? value : top, 0n);
-  if (!max) return null;
-  const active = rows.find(([key]) => key === selected) ?? rows[rows.length - 1];
+  const rows = [...points];
+  if (!rows.length) return null;
+  const max = rows.reduce((top, [, row]) => [row.income, row.expense].reduce((high, value) => value > high ? value : high, top), 0n);
+  const [activeKey, active] = rows.find(([key]) => key === selected) ?? rows[rows.length - 1];
+  let balance = BigInt(tracked);
+  const balances = [...rows].reverse().map(([, row]) => {
+    const close = balance;
+    balance -= row.balance;
+    return close;
+  }).reverse();
+  const high = balances.reduce((max, value) => value > max ? value : max);
+  const low = balances.reduce((min, value) => value < min ? value : min);
+  const position = (value: bigint, index: number) =>
+    (index * 280 / Math.max(1, rows.length - 1) + 10) + ',' +
+    (high === low ? 42 : 72 - Number((value - low) * 6000n / (high - low)) / 100);
+  const label = (key: string) => monthly ? months[Number(key.slice(5)) - 1] : calendarLabel(key);
+  const height = (value: bigint) => max ? Number(value * 10000n / max) / 100 + '%' : '0%';
   return <div className="product-mini-chart">
-    <div className="product-chart-label"><small>Pengeluaran terklasifikasi · maks. 12 titik</small><strong>{amount(String(active[1]))}</strong></div>
-    <div className="product-mini-bars" role="group" aria-label="Grafik pengeluaran">
-      {rows.map(([key, value]) => <button type="button" key={key} aria-pressed={key === active[0]}
-        aria-label={`${monthly ? key.slice(5) : key.slice(8)} · ${monthly ? key : calendarLabel(key)} · ${amount(String(value))}`}
-        onClick={() => setSelected(key)}><span className="product-mini-track"><span style={{ height: Number(value * 10000n / max) / 100 + '%' }} /></span><small>{monthly ? key.slice(5) : key.slice(8)}</small></button>)}
-    </div>
+    {max > 0n ? <>
+      <p className="product-chart-label"><span>Pemasukan / Pengeluaran · {label(activeKey)}</span>
+        <strong>{amount(String(active.income))} / {amount(String(active.expense))}</strong></p>
+      <div className="product-mini-bars" role="group" aria-label="Grafik arus kas">
+        {rows.map(([key, row]) => <button type="button" key={key} aria-pressed={key === activeKey}
+          aria-label={label(key) + ' · Pemasukan ' + amount(String(row.income)) + ' · Pengeluaran ' + amount(String(row.expense))}
+          onClick={() => setSelected(key)}><span className="product-mini-track">
+          <span data-flow="income" style={{ height: height(row.income) }} /><span data-flow="expense" style={{ height: height(row.expense) }} />
+          </span><small>{monthly ? label(key).slice(0, 3) : Number(key.slice(8))}</small></button>)}
+      </div>
+    </> : <p>Belum ada pemasukan atau pengeluaran terklasifikasi pada periode ini.</p>}
+    <figure className="product-balance-trend">
+      <figcaption>Tren saldo total · {label(activeKey)} <strong>{amount(String(balances[rows.findIndex(([key]) => key === activeKey)]))}</strong></figcaption>
+      <svg viewBox="0 0 300 84" aria-hidden="true">
+        <polyline points={balances.map(position).join(' ')} fill="none" stroke="currentColor" strokeWidth="2" />
+        {balances.length === 1 && <circle cx="10" cy="42" r="3" fill="currentColor" />}
+      </svg>
+    </figure>
   </div>;
 }
 
-export function ProductInsights({ state, records, openReports, openDebts, openBudget }: {
-  state: State; records?: readonly RecordEntry[]; openReports: () => void; openDebts?: () => void; openBudget?: () => void;
+export function ProductInsights({ state, records, tracked, operational, openReports, openDebts, openBudget }: {
+  state: State; records?: readonly RecordEntry[]; tracked: string; operational: string;
+  openReports: () => void; openDebts?: () => void; openBudget?: () => void;
 }) {
-  const [mode, setMode] = useState<CalendarMode>('week');
+  const [mode, setMode] = useState<CalendarMode | 'cycle'>('week');
   const source = useMemo(() => records && reportEvents(records), [records]);
-  const period = calendarPeriod(mode, state.today);
+  const cycle = state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
+  const period = mode === 'cycle' ? cycle : calendarPeriod(mode, state.today);
   const from = period && (period.start < state.baseline.date ? state.baseline.date : period.start);
   const accounts = useMemo(() => new Map(state.accounts.map(row => [row.id, row.type])), [state.accounts]);
   const actual = source && period && from && cycleActual({
     ...source, accountTypes: accounts, cycle: { ...period, start: from },
     baseline: state.baseline.date, asOf: state.today, complete: true,
   });
-  const cycle = state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
   const cycleReport = source && cycle && cycleActual({
     ...source, accountTypes: accounts, cycle, baseline: state.baseline.date, asOf: state.today, complete: true,
   });
@@ -483,20 +605,25 @@ export function ProductInsights({ state, records, openReports, openDebts, openBu
     state.pilot?.unallocated.some(row => row.debtId === debt.id)) ?? [];
   const visibleDebts = active.filter(debt => debt.dashboard !== false).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   const shownPrincipal = visibleDebts.reduce((sum, debt) => sum + (remainingPrincipal(debt) > 0n ? remainingPrincipal(debt) : 0n), 0n);
-  const monthly = active.reduce((sum, debt) => sum + BigInt(debt.monthlyPayment ?? '0'), 0n);
   const income = basisFor(cycleReport, state.estimate, false);
-  const ratio = active.length && monthly > 0n && income.total ? monthly * 10000n / BigInt(income.total) : undefined;
   const plan = cycle && state.pilot?.budgets.find(row => row.start === cycle.start);
   const budgetRows = plan && cycleReport ? [
     { label: 'Kebutuhan dan cicilan', used: BigInt(cycleReport.needs) + BigInt(cycleReport.installments), target: BigInt(plan.shares[0]) },
     { label: 'Keinginan', used: BigInt(cycleReport.wants), target: BigInt(plan.shares[1]) },
     { label: 'Simpanan', used: BigInt(cycleReport.savings), target: BigInt(plan.shares[2]) },
   ] : undefined;
+  const nonnegative = (value: bigint) => value > 0n ? value : 0n;
+  const safeToSpend = plan && budgetRows && cycleReport && cycleReport.unknown === '0' && cycleReport.unmapped === '0' &&
+    !budgetNeedsReview(plan, basisFor(cycleReport, state.estimate, plan.includeExtra)) ? (() => {
+      const [needs, wants, savings] = budgetRows.map(row => nonnegative(row.target - row.used));
+      const remainingCash = nonnegative(BigInt(operational) - needs - savings);
+      return remainingCash < wants ? remainingCash : wants;
+    })() : undefined;
   return <div className="product-insights">
     <section className="product-income-card" aria-label="Arus kas">
       <div className="product-section-head"><h3>Arus kas</h3><Button variant="quiet" onClick={openReports}>Buka Laporan</Button></div>
       <fieldset className="product-entry-kinds"><legend>Periode ringkasan</legend>
-        <div className="product-segments">{([['week', 'Minggu'], ['calendar', 'Bulan'], ['year', 'Tahun']] as const)
+        <div className="product-segments">{([['week', 'Minggu'], ['calendar', 'Bulan'], ['cycle', 'Gajian'], ['year', 'Tahun']] as const)
           .map(([key, label]) => <label key={key}><input type="radio" name="summary-period" checked={mode === key}
             onChange={() => setMode(key)} /><span>{label}</span></label>)}</div>
       </fieldset>
@@ -507,7 +634,7 @@ export function ProductInsights({ state, records, openReports, openDebts, openBu
           <div><dt>Pengeluaran dan biaya</dt><dd>{amount(actual.expense)}</dd></div>
           <div><dt>Pokok utang dibayar</dt><dd>{amount(actual.principal)}</dd></div>
         </dl>
-        {source && period && <DashboardTrend source={source} period={{ ...period, start: from }} today={state.today} monthly={mode === 'year'} />}
+        {source && period && <DashboardTrend source={source} period={{ ...period, start: from }} today={state.today} monthly={mode === 'year'} tracked={tracked} />}
         {actual.unknown !== '0' && <p>Debit belum terklasifikasi {amount(actual.unknown)}</p>}
       </> : <p>Histori lengkap diperlukan untuk menghitung periode ini.</p>}
     </section>
@@ -515,16 +642,14 @@ export function ProductInsights({ state, records, openReports, openDebts, openBu
       <div className="product-section-head"><h3>Utang aktif</h3>{openDebts && <Button variant="quiet" onClick={openDebts}>Lihat utang</Button>}</div>
       {active.length ? <>
         {!!visibleDebts.length && <dl className="product-debt-total"><div><dt>Sisa pokok utang yang ditampilkan</dt><dd>{amount(String(shownPrincipal))}</dd></div></dl>}
-        <p>Porsi sisa pokok per utang</p>
+        {!!visibleDebts.length && <p>Progres pelunasan per utang</p>}
         <ul className="product-debt-bars">{visibleDebts.slice(0, 3).map(debt => <li key={debt.id}>
           <div><span>{debt.label}</span><strong>{amount(String(remainingPrincipal(debt)))}</strong></div>
-          <div className="product-debt-track" aria-hidden="true"><span style={{ width: (shownPrincipal > 0n ? Number((remainingPrincipal(debt) > 0n ? remainingPrincipal(debt) : 0n) * 10000n / shownPrincipal) / 100 : 0) + '%' }} /></div>
+          <Payoff debt={debt} partial={state.pilot?.unallocated.some(row => row.debtId === debt.id) ?? false} />
           <small>{debtStatus(debt, state.today, state.pilot?.unallocated.some(row => row.debtId === debt.id) ?? false)} · {calendarLabel(debt.dueOn)}</small>
         </li>)}</ul>
         {!visibleDebts.length && <p>Utang aktif disembunyikan dari Ringkasan.</p>}
-        <p>Total cicilan bulanan tercatat {amount(String(monthly))}{active.some(debt => !debt.monthlyPayment) && ' · Belum mencakup semua utang aktif'}.</p>
-        {ratio !== undefined && <p>Rasio terhadap {income.origin === 'salary' ? 'gaji tercatat' : 'perkiraan gaji'}{' '}
-          {Number(ratio / 100n).toLocaleString('id-ID')},{String(ratio % 100n).padStart(2, '0')}%.{ratio >= 3000n && ' Periksa kembali beban cicilan.'}</p>}
+        <DebtHealth active={active} income={income} />
       </> : <p>Belum ada utang aktif.</p>}
     </section>
     <section className="product-budget-card" aria-label="Anggaran siklus gajian">
@@ -538,6 +663,9 @@ export function ProductInsights({ state, records, openReports, openDebts, openBu
           <small>{percent === undefined ? 'Belum ada target' : percent + '% dari alokasi'}</small>
         </li>;
       })}</ul> : <p>{plan ? 'Histori lengkap diperlukan untuk melihat realisasi.' : 'Belum ada anggaran untuk siklus ini.'}</p>}
+      {safeToSpend !== undefined ? <p><strong>Aman dibelanjakan (perkiraan) · {amount(String(safeToSpend))}</strong><br />
+        Dibatasi oleh sisa alokasi keinginan dan kas setelah mencadangkan kebutuhan, cicilan, dan simpanan.</p>
+        : plan && <p>Perkiraan belanja tersedia setelah histori, kategori biaya dan dasar anggaran terverifikasi.</p>}
     </section>
   </div>;
 }
@@ -550,9 +678,9 @@ const reportMetrics = [
   ['unmapped', 'Biaya tanpa pemetaan anggaran'],
 ] as const;
 
-export function PilotReports({ state, records, write, load, readOnly, productFixture, section }: {
+export function PilotReports({ state, records, write, load, readOnly, productFixture, section, status, busy }: {
   state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean;
-  productFixture: boolean; section?: 'budget' | 'report';
+  productFixture: boolean; section?: 'budget' | 'report'; status?: string; busy?: boolean;
 }) {
   const [mode, setMode] = useState('cycle');
   const [start, setStart] = useState(state.baseline.date);
@@ -561,6 +689,7 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
   const [month, setMonth] = useState(state.today.slice(5, 7));
   const [includeExtra, setIncludeExtra] = useState(false);
   const [preset, setPreset] = useState<BudgetPreset | 'manual'>('50/30/20');
+  const [editingBudget, setEditingBudget] = useState(false);
   const current = state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
   const inclusive = addCalendarDays(end, 1);
   const requested = mode === 'cycle' ? current : mode === 'custom'
@@ -589,6 +718,30 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
   const basis = basisFor(currentActual, state.estimate, includeExtra);
   const plan = state.pilot?.budgets.find(row => row.start === current?.start);
   const savedBasis = plan && basisFor(currentActual, state.estimate, plan.includeExtra);
+  const shareNames = ['Kebutuhan dan cicilan', 'Keinginan', 'Simpanan'] as const;
+  const budgetForm = !readOnly && current && currentActual && basis.total && <form onSubmit={event => {
+    const data = form(event);
+    const shares: BudgetShares = preset === 'manual'
+      ? [field(data, 'needs'), field(data, 'wants'), field(data, 'savings')] : allocate(basis.total!, preset);
+    write(stamp => ({ ...stamp, kind: 'budget', payload: { start: current.start,
+      preset, basis, shares, includeExtra, overageAcknowledged: data.get('overage') === 'on' } }), () => setEditingBudget(false));
+  }}>
+    <p>Dasar {basis.origin === 'salary' ? 'gaji aktual' : 'estimasi gaji'} {amount(basis.total)}.</p>
+    <p><label className="storage"><input type="checkbox" checked={includeExtra} onChange={event => setIncludeExtra(event.target.checked)} />
+      Sertakan pemasukan tambahan</label>{' · Hanya pemasukan tambahan yang tercatat pada siklus ini.'}</p>
+    <Select label="Pembagian anggaran" value={preset} onChange={event => setPreset(event.target.value as typeof preset)}>
+      {Object.keys(budgetPresets).map(key => <option key={key} value={key}>{key}</option>)}
+      <option value="manual">Manual</option>
+    </Select>
+    {preset === 'manual' ? <div className="fields">
+      {(['needs', 'wants', 'savings'] as const).map((name, index) => <Rupiah key={name}
+        formatted={productFixture || section !== undefined} label={shareNames[index] + ' (Rp)'} name={name} value={plan?.shares[index]} />)}
+      <p><label className="storage"><input type="checkbox" name="overage" /> Konfirmasi alokasi di atas dasar jika ada</label></p>
+    </div> : <dl>{allocate(basis.total, preset).map((value, index) =>
+      <div key={shareNames[index]}><dt>{shareNames[index]}</dt><dd>{amount(value)}</dd></div>)}</dl>}
+    <Button type="submit" disabled={busy}>Simpan rencana anggaran</Button>
+    {section === 'budget' && <p role="status">{busy ? 'Sedang memverifikasi…' : status}</p>}
+  </form>;
   const titleId = section === 'budget' ? 'pilot-budget' : 'pilot-reports';
   return <section aria-labelledby={titleId}>
     <h2 id={titleId}>{section === 'budget' ? 'Anggaran gajian' : section === 'report' ? 'Laporan periode' : 'Laporan dan anggaran gajian'}</h2>
@@ -661,28 +814,19 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
       {savedBasis && currentActual && budgetNeedsReview(plan, savedBasis) && ' Dasar pendapatan berubah. Tinjau rencana secara manual.'}</p>}
     {!current && <p>Atur hari gajian sebelum menyusun anggaran.</p>}
     {currentActual && !basis.total && <p>Catat pemasukan berkategori Gaji atau isi perkiraan gaji untuk menyusun anggaran.</p>}
-    {!readOnly && current && currentActual && basis.total && <form onSubmit={event => {
-      const data = form(event);
-      const shares: BudgetShares = preset === 'manual'
-        ? [field(data, 'needs'), field(data, 'wants'), field(data, 'savings')] : allocate(basis.total!, preset);
-      write(stamp => ({ ...stamp, kind: 'budget', payload: { start: current.start,
-        preset, basis, shares, includeExtra, overageAcknowledged: data.get('overage') === 'on' } }));
-    }}>
-      <p>Dasar {basis.origin === 'salary' ? 'gaji aktual' : 'estimasi gaji'} {amount(basis.total)}.</p>
-      <p><label className="storage"><input type="checkbox" checked={includeExtra} onChange={event => setIncludeExtra(event.target.checked)} />
-        Sertakan pemasukan tambahan</label></p>
-      <Select label="Pembagian anggaran" value={preset} onChange={event => setPreset(event.target.value as typeof preset)}>
-        {Object.keys(budgetPresets).map(key => <option key={key} value={key}>{key}</option>)}
-        <option value="manual">Manual</option>
-      </Select>
-      {preset === 'manual' && <div className="fields">
-        <Rupiah formatted={productFixture || section !== undefined} label="Kebutuhan dan cicilan (Rp)" name="needs" />
-        <Rupiah formatted={productFixture || section !== undefined} label="Keinginan (Rp)" name="wants" />
-        <Rupiah formatted={productFixture || section !== undefined} label="Simpanan (Rp)" name="savings" />
-        <p><label className="storage"><input type="checkbox" name="overage" /> Konfirmasi alokasi di atas dasar jika ada</label></p>
-      </div>}
-      <Button type="submit">Simpan rencana anggaran</Button>
-    </form>}
+    {section === 'budget' ? <>
+      {plan && <>
+        <p>Preset tersimpan <strong>{plan.preset === 'manual' ? 'Manual' : plan.preset}</strong> · {plan.includeExtra ? 'Termasuk pemasukan tambahan' : 'Gaji saja'}</p>
+        <Distribution label="Pembagian anggaran" rows={plan.shares.map((value, index) => [shareNames[index], BigInt(value)])} />
+      </>}
+      {budgetForm && <Button onClick={() => {
+        setPreset(plan?.preset ?? '50/30/20');
+        setIncludeExtra(plan?.includeExtra ?? false);
+        setEditingBudget(true);
+      }}>{plan ? 'Ubah anggaran' : 'Susun anggaran'}</Button>}
+      {budgetForm && editingBudget && <Dialog drawer dragToClose className="product-sheet" title="Sunting anggaran" closeText="Tutup"
+        busy={busy} onClose={() => setEditingBudget(false)}>{budgetForm}</Dialog>}
+    </> : budgetForm}
     </>}
   </section>;
 }
