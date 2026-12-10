@@ -183,6 +183,27 @@ class DailyRelease(unittest.TestCase):
                     service.access_expiry()
                 self.assertNotIn("access-client", str(failure.exception))
 
+    def test_access_metadata_falls_back_to_exact_client_match_without_the_api_name_filter(self):
+        service = daily.Target("account", "pages-token", {"CF-Access-Client-Id": "access-client"})
+        expires = NOW + timedelta(hours=1)
+        expected = {"client_id": "access-client", "name": "GT2 GitHub Actions", "enabled": True,
+                    "expires_at": expires.isoformat(), "previous_client_secret_expires_at": NOW.isoformat()}
+        empty_result = (200, {}, b'{"success": true, "result": []}')
+        for name in ("GT2 GitHub Actions", "unrelated"):
+            result = [expected | {"client_id": "different"}, expected | {"name": name}]
+            inventory = (200, {}, json.dumps({"success": True, "result": result}).encode())
+            with (self.subTest(name=name),
+                  patch.object(common, "request", side_effect=[empty_result, inventory]) as network,
+                  patch.object(daily, "now", return_value=NOW)):
+                if name == "GT2 GitHub Actions":
+                    self.assertEqual(service.access_expiry(), expires)
+                else:
+                    with self.assertRaisesRegex(daily.GateError, "nama token berbeda"):
+                        service.access_expiry()
+                self.assertEqual([request.args[0].split("?")[1] for request in network.call_args_list], [
+                    "name=GT2+GitHub+Actions&per_page=10&page=1", "per_page=10&page=1",
+                ])
+
     def test_existing_access_token_expiry_evidence_is_bound_to_its_client(self):
         service = daily.Target("account", "pages-token", {"CF-Access-Client-Id": "access-client"})
         expires = NOW + timedelta(hours=1)

@@ -364,9 +364,25 @@ class Target:
         if evidence_id:
             return access_window_from_owner(git_token, evidence_id, client_id)
         name = "GT2 GitHub Actions"
+        matches = self.access_token_matches(client_id, name=name)
+        if not matches:
+            matches = self.access_token_matches(client_id)
+        require(matches, "Client ID dari Actions tidak ditemukan dalam inventaris metadata Access akun Pages.")
+        require(len(matches) == 1 and matches[0].get("name") == name, "Identitas token Access dari Actions tidak unik atau nama token berbeda.")
+        metadata = matches[0]
+        require(metadata.get("enabled") is not False, "Metadata Cloudflare menunjukkan token Access dari Actions dinonaktifkan.")
+        require(metadata.get("expires_at"), "Metadata token Access yang cocok tidak menyertakan waktu kedaluwarsa.")
+        # An identifier survives secret rotation. During overlap, a valid probe may still use the older secret.
+        overlap = metadata.get("previous_client_secret_expires_at")
+        require(overlap, "Metadata provider tidak membuktikan jendela secret Access yang dipakai. Bukti owner diperlukan.")
+        token_expiry, old_expiry = timestamp(metadata["expires_at"]), timestamp(overlap)
+        return min(token_expiry, old_expiry) if old_expiry > now() else token_expiry
+
+    def access_token_matches(self, client_id, *, name=None):
         matches = []
+        filters = {"name": name} if name else {}
         for page in range(1, 5):
-            query = urlencode({"name": name, "per_page": 10, "page": page})
+            query = urlencode({**filters, "per_page": 10, "page": page})
             status, _, body = common.request(
                 f"https://api.cloudflare.com/client/v4/accounts/{self.account}/access/service_tokens?{query}",
                 {"Authorization": f"Bearer {self.token}"},
@@ -380,19 +396,8 @@ class Target:
                     all(isinstance(item, dict) for item in items), "Metadata token Access tidak sah.")
             matches.extend(item for item in items if item.get("client_id") == client_id)
             if len(items) < 10:
-                break
-        else:
-            raise GateError("Daftar metadata token Access melebihi batas pemeriksaan.")
-        require(matches, "Client ID dari Actions tidak ditemukan dalam metadata token Access yang difilter.")
-        require(len(matches) == 1 and matches[0].get("name") == name, "Identitas token Access dari Actions tidak unik atau nama token berbeda.")
-        metadata = matches[0]
-        require(metadata.get("enabled") is not False, "Metadata Cloudflare menunjukkan token Access dari Actions dinonaktifkan.")
-        require(metadata.get("expires_at"), "Metadata token Access yang cocok tidak menyertakan waktu kedaluwarsa.")
-        # An identifier survives secret rotation. During overlap, a valid probe may still use the older secret.
-        overlap = metadata.get("previous_client_secret_expires_at")
-        require(overlap, "Metadata provider tidak membuktikan jendela secret Access yang dipakai. Bukti owner diperlukan.")
-        token_expiry, old_expiry = timestamp(metadata["expires_at"]), timestamp(overlap)
-        return min(token_expiry, old_expiry) if old_expiry > now() else token_expiry
+                return matches
+        raise GateError("Daftar metadata token Access melebihi batas pemeriksaan.")
 
     def observe(self, baseline, commit, message):
         for attempt in range(7):
