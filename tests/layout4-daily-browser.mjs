@@ -173,6 +173,8 @@ try {
       await nominal.fill('400');
       await journal.getByText('Biaya tambahan', { exact: true }).click();
       await journal.getByLabel('Biaya (Rp)', { exact: true }).fill('20');
+      await journal.locator('.product-entry-total').getByText('Rp420', { exact: true }).waitFor();
+      await journal.locator('.product-entry-total').getByText('Termasuk biaya Rp20', { exact: true }).waitFor();
       await submit.click();
       await version(++current);
       await page.waitForFunction(() => document.activeElement?.matches('section[aria-labelledby="transaction"] form input[name="amount"]'));
@@ -228,6 +230,10 @@ try {
         await version(++current);
         await activate('Susun anggaran');
         await page.getByLabel('Pembagian anggaran', { exact: true }).selectOption('70/20/10');
+        const budgetSheet = page.getByRole('dialog', { name: 'Sunting anggaran' });
+        assert.deepEqual(await budgetSheet.locator('.product-allocation-track span').evaluateAll(nodes => nodes.map(node => node.style.flexGrow)),
+          ['7000', '2000', '1000']);
+        assert.equal(await budgetSheet.locator('.product-sheet-toolbar').evaluate(node => getComputedStyle(node).position), 'sticky');
         await activate('Simpan rencana anggaran');
         await version(++current);
         await page.getByText('Preset tersimpan', { exact: false }).getByText('70/20/10').waitFor();
@@ -304,10 +310,13 @@ try {
       }
       await go('Riwayat');
       const historyPanel = page.getByRole('region', { name: 'Riwayat transaksi aktif' });
-      const filter = historyPanel.getByLabel('Saring jenis transaksi', { exact: true });
-      await filter.selectOption('income');
+      const filter = historyPanel.getByRole('group', { name: 'Saring jenis transaksi' });
+      const filterBy = kind => filter.getByRole('radio', { name: kind, exact: true }).check();
+      await filter.getByRole('radio', { name: 'Semua', exact: true }).focus();
+      await page.keyboard.press('ArrowRight');
+      assert(await filter.getByRole('radio', { name: 'Pemasukan', exact: true }).isChecked());
       await historyPanel.getByText('Tidak ada transaksi dengan jenis ini.').waitFor();
-      await filter.selectOption('transfer');
+      await filterBy('Transfer');
       assert.equal(await historyPanel.getByRole('button', { name: /Rp400/ }).count(), 0);
       await historyPanel.getByRole('heading', { name: '1 Desember 2026' }).waitFor();
       await historyPanel.locator('dl').getByText('Rp30', { exact: true }).waitFor();
@@ -334,7 +343,7 @@ try {
         await page.mouse.up();
         assert.equal(await detail.count(), 0);
       }
-      await filter.selectOption('');
+      await filterBy('Semua');
       if (width === 390) {
         await historyPanel.getByRole('button', { name: /Rp400/ }).click();
         await detail.getByRole('button', { name: 'Tinjau untuk koreksi' }).click();
@@ -395,6 +404,12 @@ try {
         await version(++current);
         await cash('Rp979.710');
         await debt.getByText(/Sisa pokok Rp280/).waitFor();
+        await go('Riwayat');
+        await filterBy('Cicilan');
+        await historyPanel.getByRole('button', { name: /Cicilan.*Rp50/ }).waitFor();
+        assert.equal(await historyPanel.getByRole('button', { name: /Rp250/ }).count(), 0);
+        await filterBy('Semua');
+        await go('Utang');
         const register = dateLoan.getByText('Daftarkan utang baru', { exact: true });
         if (!(await register.evaluate(summary => summary.parentElement.open))) await register.click();
         await dateLoan.getByLabel('Nama utang').fill('Utang salah input');
@@ -416,6 +431,11 @@ try {
       await report.getByText('Selisih', { exact: true }).locator('..').getByText('Rp0', { exact: true }).waitFor();
       await accessible();
       const dashboard = page.locator('.product-overview');
+      const distribution = dashboard.locator('.product-expense-detail');
+      await distribution.getByText('Distribusi pengeluaran', { exact: true }).click();
+      await distribution.getByText('Pengeluaran per kategori', { exact: true }).waitFor();
+      await accessible();
+      await distribution.getByText('Distribusi pengeluaran', { exact: true }).click();
       for (const area of ['metrics', 'income-card', 'debt-card', 'recent']) {
         assert(await dashboard.locator('.product-' + area).evaluate(node => {
           const rect = node.getBoundingClientRect();
@@ -469,8 +489,14 @@ try {
         if (width === 390) {
           await go('Catat');
           await capture('catat', journal);
-          await go('Ringkasan');
+          await go('Riwayat');
+          await capture('riwayat', historyPanel);
+          await go('Rencana');
+          await activate('Ubah anggaran');
+          await capture('anggaran');
+          await page.keyboard.press('Escape');
         }
+        await go('Ringkasan');
       }
       assert.equal(await page.getByRole('button', { name: /Unduh arsip|Pulihkan dari arsip|Simpan checkpoint/ }).count(), 0);
       const other = await context.newPage();

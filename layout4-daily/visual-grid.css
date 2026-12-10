@@ -38,13 +38,13 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-header p { font-size: 11px; }
 .product-shell .product-page-head { margin-block-start: 24px; }
 .product-shell .product-page-head .product-view-title { font-size: 28px; line-height: 1.2; font-weight: 650; letter-spacing: -.045em; }
-.product-shell .product-status { font-size: 11px; margin-block: 8px; }
+.product-shell .product-status { font-size: 13px; margin-block: 8px; }
 .product-shell .product-view { gap: var(--grid-gap); margin-block-start: 16px; }
 .product-shell section:not(.product-overview) { border-radius: var(--panel-radius); padding: var(--panel-pad); box-shadow: none; }
 .product-shell h2 { font-size: 18px; font-weight: 650; line-height: 1.3; letter-spacing: -.025em; }
-.product-shell h3 { font-size: 14px; font-weight: 620; letter-spacing: -.015em; }
+.product-shell h3 { font-size: 16px; font-weight: 670; letter-spacing: -.02em; }
 .product-shell .product-section-head { align-items: center; gap: 8px; }
-.product-shell .product-section-head .button.quiet { font-size: 11px; padding-inline: 4px; }
+.product-shell .product-section-head .button.quiet { font-size: 12px; min-block-size: 44px; padding-inline: 6px; }
 .product-shell .product-dashboard-layout { display: grid; gap: var(--grid-gap); align-items: start; }
 .product-shell .product-dashboard-layout[hidden], .product-shell .product-entry-slot[hidden] { display: none; }
 .product-shell .product-dashboard-layout > *, .product-shell .product-entry-slot > fieldset { min-width: 0; }
@@ -79,7 +79,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   font-weight: 650; letter-spacing: -.04em; font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.product-shell .product-metric-note { margin: 8px 0 0; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.product-shell .product-metric-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .product-shell .product-metric-balance :is(dt,.product-metric-note) { color: #d0ded3; }
 .product-shell .product-metric .product-total-cash { margin-top: 8px; }
 .product-shell .product-total-cash dd { font-size: 13px; margin-top: 2px; letter-spacing: 0; }
@@ -139,6 +139,27 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-payoff progress[data-tone="warning"] { accent-color: var(--warn); }
 .product-shell .product-payoff progress[data-tone="success"] { accent-color: var(--in); }
 .product-shell .product-history-flow { display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.product-shell .product-history-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; border: 0; min-inline-size: 0; }
+.product-shell .product-history-filters legend { margin-block-end: 6px; font-size: 13px; color: var(--muted); }
+.product-shell .product-history-filters label { position: relative; margin: 0; cursor: pointer; }
+.product-shell .product-history-filters label > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.product-shell .product-history-filters label > span {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px;
+  border: 1px solid var(--control); border-radius: 99px; color: var(--ink); font-weight: 550;
+}
+.product-shell .product-history-filters :checked + span { color: var(--action-ink); background: var(--action); border-color: var(--action); }
+.product-shell .product-history-filters :focus-visible + span { outline: 2px solid var(--action); outline-offset: 2px; }
+.product-shell .product-expense-detail { border: 0; border-top: 1px solid var(--line); border-radius: 0; margin-block-start: 12px; padding-top: 5px; }
+.product-shell .product-expense-detail > summary { min-block-size: 44px; padding-block: 11px; color: var(--action); font-weight: 640; }
+.product-shell .product-allocation-track { display: flex; block-size: 10px; border-radius: 20px; overflow: hidden; background: var(--tint); }
+.product-shell .product-allocation-track span { flex-basis: 0; background: var(--in); }
+.product-shell .product-allocation-track [data-color="1"] { background: var(--move); }
+.product-shell .product-allocation-track [data-color="2"] { background: var(--warn); }
+.product-shell dl.product-allocation-amounts { margin-block: 8px 4px; }
+.product-shell dialog.product-sheet { scroll-padding-block-start: 5.5rem; }
+.product-shell .product-sheet-toolbar { position: sticky; inset-block-start: 0; z-index: 1; background: var(--surface); }
+.product-shell .product-sheet-toolbar .modal-head { padding-block-end: 8px; border-block-end: 1px solid var(--line); align-items: center; }
+.product-shell .product-sheet-toolbar .modal-head button { min-block-size: 44px; }
 .product-shell .product-sheet-grip { display: grid; place-items: center; min-height: 24px; touch-action: none; cursor: grab; }
 .product-shell .product-sheet-grip::before { content: ""; width: 34px; height: 4px; border-radius: 4px; background: var(--control); }
 .product-shell dialog.product-sheet { translate: 0 var(--sheet-drag, 0px); }
@@ -152,7 +173,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-budget-bars progress[data-over="true"] { accent-color: var(--out); }
 .product-shell .product-recent .product-ledger-row { gap: 8px; padding: 12px 0; }
 .product-shell .product-ledger-row strong { font-size: 12px; font-weight: 600; }
-.product-shell .product-ledger-meta { font-size: 10px; }
+.product-shell .product-ledger-meta { font-size: 12px; }
 .product-shell .product-ledger-amount { font-size: 12px; font-weight: 600; }
 .product-shell .product-ledger-icon { width: 34px; height: 34px; border-radius: 50%; }
 .product-shell .product-cycle,.product-shell .product-accounts { border-radius: var(--panel-radius); padding: var(--panel-pad); }
@@ -164,6 +185,12 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-entry-amount input { font-size: clamp(25px,2.6vw,36px); font-weight: 650; }
 .product-shell .product-entry .field label { font-size: 12px; font-weight: 550; }
 .product-shell .product-entry :is(input,select,textarea):not([type="radio"]):not([type="checkbox"]) { border-radius: 12px; min-height: 44px; font-size: 14px; }
+.product-shell .product-entry-total {
+  margin: 0; padding: 10px 12px; border-block-start: 1px solid var(--line); background: var(--tint); border-radius: 8px;
+}
+.product-shell .product-entry-total > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.product-shell .product-entry-total :is(dt, dd) { color: var(--ink); margin: 0; font-size: 14px; font-weight: 650; }
+.product-shell .product-entry-total small { display: block; color: var(--muted); font-size: 12px; font-weight: 450; }
 .product-shell .product-entry .product-entry-amount input[name="amount"] {
   font-size: clamp(25px, 2.6vw, 36px);
   min-block-size: 48px;
@@ -218,6 +245,9 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   .product-shell .product-metric .product-total-cash dd { font-size: 12px; }
   .product-shell .product-metric-icon { width: 36px; height: 36px; margin-bottom: 12px; }
   .product-shell .product-entry-slot { margin-top: 12px; }
+  .product-shell :is(.product-entry, dialog.product-sheet) :is(input, select, textarea):not([type="radio"]):not([type="checkbox"]) {
+    font-size: 16px;
+  }
   .product-shell .product-rail { border-radius: 18px 18px 0 0; box-shadow: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -231,6 +261,8 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   .product-shell :is(.product-quick-action, .product-nav button):active { transform: scale(.96); transition-duration: 90ms; }
   .product-shell .product-status-spinner { animation: product-status-spin .65s linear infinite; }
   .product-shell .product-status-check { animation: product-status-check .22s cubic-bezier(.2,.8,.2,1); }
+  .product-shell .product-history-filters label > span { transition: background-color .18s ease, color .18s ease, transform .18s ease; }
+  .product-shell .product-history-filters label:active > span { transform: scale(.97); transition-duration: 90ms; }
 }
 @keyframes product-status-spin { to { transform: rotate(1turn); } }
 @keyframes product-status-check { from { opacity: 0; transform: scale(.75); } to { opacity: 1; transform: scale(1); } }
@@ -308,6 +340,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   .product-shell .product-nav .button[data-view="entry"][aria-current] { color: #e0f1d8; }
   .product-shell .product-nav .button .product-nav-icon { width: 44px; height: 44px; background: transparent; color: inherit; }
   .product-shell .product-nav .button:is([aria-current],[data-view="entry"]) .product-nav-icon { background: transparent; color: inherit; }
+  .product-shell .product-nav .button[data-view="entry"] .product-nav-icon { background: #d9e9c9; color: #243b2b; }
   .product-shell .product-nav .button[data-view="settings"] { margin-top: auto; }
   .product-shell .product-nav-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .product-shell .product-nav .button:focus-visible { outline-color: #d0e7cc; }

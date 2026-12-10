@@ -50,6 +50,8 @@ const pilot = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_PILOT__;
 
 const clock = () => new Date(time);
 const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
+const historyFilters = [['', 'Semua'], ['income', kinds.income], ['expense', kinds.expense],
+  ['transfer', kinds.transfer], ['installment', 'Cicilan']] as const;
 const shortKinds = { income: 'Masuk', expense: 'Keluar', transfer: 'Pindah' } as const;
 const installmentId = 'expense-installment';
 const format = new Intl.NumberFormat('id-ID');
@@ -219,6 +221,8 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
   const receipt = parseIdr(received, 'nonnegative');
   const debit = parseIdr(observedDebit, 'positive');
   const charges = parseIdr(fee || '0', 'nonnegative');
+  const expenseDebit = kind === 'expense' && !installment && nominal.ok && charges.ok && charges.value !== '0'
+    ? calculateDebit(nominal.value, charges.value) : undefined;
   const amountError = mvpShell && amount && !nominal.ok ? 'Masukkan nominal rupiah bulat yang lebih besar dari Rp0.' : undefined;
   const receiptError = mvpShell && kind === 'transfer' && received
     ? !receipt.ok ? 'Masukkan nominal diterima dalam rupiah bulat.' :
@@ -340,6 +344,9 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
       /^\d+$/.test(amount) && /^\d*$/.test(received) && /^\d*$/.test(fee) &&
       <p>Debit {money(String(BigInt(amount) + BigInt(fee || '0')))} · Kredit {money(received || amount)} · Biaya {
         money(String(BigInt(amount) - BigInt(received || amount) + BigInt(fee || '0')))}</p>}
+    {mvpShell && expenseDebit?.ok && <dl className="product-entry-total">
+      <div><dt>Total debit <small>Termasuk biaya {money(fee)}</small></dt><dd>{money(expenseDebit.value)}</dd></div>
+    </dl>}
     <Button type="submit" variant="primary" disabled={!canSave}>{historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : installment ? 'Simpan pembayaran' : 'Simpan transaksi'}</Button>
     {edit && <Button onClick={close}>Kembali ke transaksi baru</Button>}
   </form>;
@@ -522,7 +529,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [entryForm, setEntryForm] = useState(0);
   const [entryKind, setEntryKind] = useState<Draft['kind']>('expense');
   const [view, setView] = useState<ProductView>('summary');
-  const [ledgerKind, setLedgerKind] = useState<Draft['kind'] | ''>('');
+  const [ledgerKind, setLedgerKind] = useState<(typeof historyFilters)[number][0]>('');
   const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
   const [sheetId, setSheetId] = useState<string>();
   const [paydayEditor, setPaydayEditor] = useState(false);
@@ -961,7 +968,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 
     const groups = new Map<string, Entry[]>();
     for (const entry of entries) {
-      if (ledgerKind && entry.draft.kind !== ledgerKind) continue;
+      if (ledgerKind && (entry.payment ? 'installment' : entry.draft.kind) !== ledgerKind) continue;
       const date = entry.draft.date;
       const rows = groups.get(date);
       if (rows) rows.push(entry);
@@ -1110,11 +1117,14 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {viewPanel('history', <section aria-labelledby="history">
         <div className="product-section-head">
           <h2 id="history">Riwayat transaksi aktif</h2>
-          <Select label="Saring jenis transaksi" value={ledgerKind} onChange={event => setLedgerKind(event.target.value as typeof ledgerKind)}>
-            <option value="">Semua jenis</option>
-            {Object.entries(kinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
-          </Select>
         </div>
+        <fieldset className="product-history-filters">
+          <legend>Saring jenis transaksi</legend>
+          {historyFilters.map(([kind, label]) => <label key={kind}>
+            <input type="radio" name="history-kind" checked={ledgerKind === kind} onChange={() => setLedgerKind(kind)} />
+            <span>{label}</span>
+          </label>)}
+        </fieldset>
         {(!verifiedHistory || verifiedHistory.hasOlder) && <Button disabled={busy || pending || unavailable} onClick={() =>
           run(() => loadPilotHistory(client, digest, verifiedHistory))}>
           {verifiedHistory ? 'Baca segmen sebelumnya' : 'Periksa histori terbaru'}

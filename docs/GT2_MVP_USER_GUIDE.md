@@ -6,7 +6,7 @@ Gunakan nominal dan nama fiktif saat uji. [Product QC](https://product-qc-privat
 
 - **Ringkasan** memperlihatkan kas tersedia, tabungan, total kas, arus minggu/bulan/tahun, utang aktif, dan rekonsiliasi. Selama verifikasi simpan berlangsung, angka yang terlihat adalah saldo terakhir yang sudah diperiksa.
 - **Catat** dimulai dari nominal. Pilih **Masuk**, **Keluar**, atau **Pindah**, lalu periksa tanggal, rekening, kategori, dan biaya tambahan bila ada. Tulis rupiah bulat. Kolom yang menerima saldo negatif menyediakan kontrol tanda **Negatif**. Untuk transfer, kosongkan nominal diterima jika sama dengan kirim; isi nominal aktual jika ada selisih.
-- **Riwayat** mengelompokkan transaksi berdasarkan tanggal. Gunakan **Saring jenis transaksi** untuk melihat jenis tertentu, lalu buka detail transaksi. Pilih **Tinjau untuk koreksi** bila fakta perlu diubah. Untuk membatalkan, buka **Batalkan transaksi** dan isi alasannya. Periksa kembali saldo dan jejak perubahan.
+- **Riwayat** mengelompokkan transaksi berdasarkan tanggal. Pilih **Semua**, **Pemasukan**, **Pengeluaran**, **Transfer**, atau **Cicilan** untuk menyesuaikan ringkasan, daftar, dan rekap unduhan. Buka detail transaksi lalu pilih **Tinjau untuk koreksi** bila fakta perlu diubah. Untuk membatalkan, buka **Batalkan transaksi** dan isi alasannya. Periksa kembali saldo dan jejak perubahan.
 - **Rencana** mengatur hari gajian, perkiraan gaji dan alokasi. Di **Catat → Keluar → Cicilan**, pilih utang aktif dan konfirmasi seluruh debit sebagai pokok, isi rincian biaya, atau tunda pembagian. GT2 mencatat debit sekali. Di **Utang**, buka **Pengaturan utang** untuk mengatur cicilan bulanan, visibilitas Ringkasan, atau menghapus salah input yang belum punya riwayat terkait. **Kelola** menampilkan rekening, kategori, saldo awal dan penyesuaian yang didukung mode sesi. Pada iPhone, buka **Pengaturan** di bagian atas untuk menuju **Kelola** atau **Laporan**. **Laporan** menyediakan minggu berjalan, bulan atau tahun pilihan, siklus gajian, dan rentang tanggal. Grafik memakai pengeluaran terklasifikasi dan mencatat pokok terbayar secara terpisah. CSV tersedia setelah histori terverifikasi.
 
 Setelah versi refinement dipublikasikan, buka ulang tab Connected lama sebelum menulis. Metadata dan entri penghapusan baru memerlukan versi aplikasi yang memahami format jurnal tersebut.
@@ -16,6 +16,8 @@ Pada kandidat refinement v02, **Rencana → Ubah jadwal** dan **Susun anggaran**
 Pada kandidat kapasitas Hosted berikutnya, peringatan muncul saat sisa penulisan terverifikasi tinggal 20 perubahan. Pilih **Unduh arsip jurnal** untuk menyimpan salinan terverifikasi. Setelah batas tercapai, riwayat, laporan, dan arsip tetap tersedia. Jika simpan tertunda, periksa hasil simpan sebelum mengunduh arsip.
 
 Tombol **Catat cepat** di Ringkasan memilih jenis transaksi dan memfokuskan nominal. Saat menyimpan, ikuti pesan verifikasi sebelum mencatat transaksi berikutnya. Tanda centang muncul setelah perubahan terverifikasi. Preferensi pengurangan gerak perangkat menonaktifkan animasi tanda centang dan indikator verifikasi.
+
+Sebelum menyimpan pengeluaran dengan biaya tambahan, cek **Total debit** di Catat. Di **Ringkasan → Arus kas**, buka **Distribusi pengeluaran** untuk melihat kategori pada periode yang dipilih. Di lembar **Sunting anggaran**, batang alokasi dan nominal mengikuti preset yang sedang dipilih.
 
 ## Pilot lama dengan pengawas
 

@@ -68,7 +68,8 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
       // The keyboard can shrink the visual viewport after the browser has scrolled to the input.
       const field = focused.getBoundingClientRect();
       const sheet = dialog.getBoundingClientRect();
-      const top = Math.max(sheet.top, viewport.offsetTop) + 8;
+      const toolbar = dialog.querySelector('.product-sheet-toolbar')?.getBoundingClientRect();
+      const top = Math.max(toolbar?.bottom ?? sheet.top, viewport.offsetTop) + 8;
       const lower = Math.min(sheet.bottom, viewport.offsetTop + viewport.height) - 8;
       if (field.bottom > lower) dialog.scrollTop += field.bottom - lower;
       else if (field.top < top) dialog.scrollTop -= top - field.top;
@@ -100,9 +101,15 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
     dialog?.style.removeProperty('--sheet-drag');
     if (completed && !busy && event.clientY - gesture.start >= 72) onClose();
   }
+  const heading = <div className="modal-head">
+    <h2 id={titleId}>{title}</h2>
+    <Button variant="quiet" aria-label="Tutup" disabled={busy} onClick={onClose}>
+      {closeText ?? <Icon name="close-circle-bold-duotone" />}
+    </Button>
+  </div>;
   return <dialog ref={ref} className={[drawer ? 'modal drawer' : 'modal', className].filter(Boolean).join(' ')} aria-labelledby={titleId} inert={!open}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    {drawer && dragToClose && <div className="product-sheet-grip" aria-hidden="true"
+    {drawer && dragToClose ? <div className="product-sheet-toolbar"><div className="product-sheet-grip" aria-hidden="true"
       onPointerDown={event => {
         if (busy || !event.isPrimary || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -114,13 +121,7 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
         ref.current?.style.setProperty('--sheet-drag', Math.max(0, event.clientY - drag.current.start) + 'px');
       }}
       onPointerUp={event => finishDrag(event, true)} onPointerCancel={event => finishDrag(event, false)}
-      onLostPointerCapture={event => finishDrag(event, false)} />}
-    <div className="modal-head">
-      <h2 id={titleId}>{title}</h2>
-      <Button variant="quiet" aria-label="Tutup" disabled={busy} onClick={onClose}>
-        {closeText ?? <Icon name="close-circle-bold-duotone" />}
-      </Button>
-    </div>
+      onLostPointerCapture={event => finishDrag(event, false)} />{heading}</div> : heading}
     {children}
   </dialog>;
 }
