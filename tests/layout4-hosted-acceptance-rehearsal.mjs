@@ -159,7 +159,7 @@ try {
     await metric(page, 'Selisih', 'Rp0');
   }
 
-  const a = await open('A', { width: 1280, height: 900 });
+  const a = await open('A', candidate ? { width: 390, height: 844 } : { width: 1280, height: 900 });
   await login(a);
   const opening = a.getByLabel('Saldo operasional (Rp)', { exact: true });
   await opening.fill('900000');
@@ -316,7 +316,7 @@ try {
     assert(byRole.A.drive > beforeReopen.drive);
     assert.equal(byRole.A.writes, beforeReopen.writes);
 
-    const b = await open('B', { width: 390, height: 844 });
+    const b = await open('B', candidate ? { width: 1280, height: 900 } : { width: 390, height: 844 });
     await login(b);
     await verify(b, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
     if (candidate) assert.equal(await b.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
