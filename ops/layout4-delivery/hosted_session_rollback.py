@@ -52,6 +52,10 @@ def restore(service):
     else:
         raise common.GateError("PR #104 belum aktif. Rollback tidak diulang.")
 
+    verify_restored(service)
+
+
+def verify_restored(service):
     release.previous(service, release.inventory(service, release.PREVIOUS, EXPECTED), canonical=True)
     release.verify_auth_access((release.hosted.HOST,))
     status, _, body = common.request(release.hosted.ORIGIN + "/auth/state", service.auth)

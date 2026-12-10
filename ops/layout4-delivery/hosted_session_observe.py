@@ -27,6 +27,16 @@ def access_cookie(headers):
 def main():
     service = release.Target(*common.pages_credentials(), common.access_credentials(), CANDIDATE)
     active = service.production() or {}
+    if active.get("id") == release.PREVIOUS:
+        from hosted_session_rollback import verify_restored
+
+        status, headers, body = common.request(release.hosted.ORIGIN + "/", service.auth)
+        prior_bytes = common.hash_bytes(body) == release.PREVIOUS_ENTRIES["index.html"]
+        pinned_headers = dict(line.strip().split(": ", 1) for line in release.hosted.HEADERS_PATH.read_text().splitlines()[1:])
+        mismatches = [key for key, value in pinned_headers.items() if headers.get(key) != value]
+        print(f"Root canonical PR #104 HTTP {status}; byte cocok={prior_bytes}; header berbeda={mismatches}", flush=True)
+        verify_restored(service)
+        return
     metadata = daily.deployment_info(active)
     require((metadata.get("commit_hash"), metadata.get("commit_message")) ==
             (CANDIDATE, f"GT2 Hosted Connected Session {RUN}"), "Kandidat sesi bukan deployment aktif.")
