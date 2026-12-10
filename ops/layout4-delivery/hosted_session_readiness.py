@@ -33,7 +33,8 @@ def main():
         f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database?per_page=1",
         {"Authorization": f"Bearer {api_token}"},
     )
-    readiness["D1 metadata readable"] = status == 200 and json.loads(response).get("success") is True
+    d1_metadata_readable = status == 200 and json.loads(response).get("success") is True
+    print(f"D1 metadata readable: {'ready' if d1_metadata_readable else 'unavailable'}", flush=True)
     for label, ready in readiness.items():
         print(f"{label}: {'ready' if ready else 'unavailable'}", flush=True)
     common.require(all(readiness.values()), "Syarat deployment sesi belum lengkap.")
