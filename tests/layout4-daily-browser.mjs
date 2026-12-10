@@ -204,6 +204,7 @@ try {
       await version(++current);
       await cash(width === 390 ? 'Rp979.540' : 'Rp979.550');
       await cash('Rp80.230');
+      await page.locator('.product-metrics').getByText('Rp450', { exact: true }).waitFor({ state: 'attached' });
       if (width === 390) {
         await go('Pengaturan');
         await page.getByText('Periksa atau pulihkan sesi', { exact: true }).click();
@@ -220,12 +221,19 @@ try {
         await go('Kelola');
         await opening.getByText(/Saldo awal terkunci/).waitFor();
         await go('Rencana');
+        await activate('Ubah jadwal');
         await page.getByLabel('Hari gajian', { exact: true }).fill('1');
         await page.getByLabel('Perkiraan gaji (Rp)', { exact: true }).fill('800');
         await activate('Simpan jadwal gajian');
         await version(++current);
+        await activate('Susun anggaran');
+        await page.getByLabel('Pembagian anggaran', { exact: true }).selectOption('70/20/10');
         await activate('Simpan rencana anggaran');
         await version(++current);
+        await page.getByText('Preset tersimpan', { exact: false }).getByText('70/20/10').waitFor();
+        await activate('Ubah anggaran');
+        assert.equal(await page.getByLabel('Pembagian anggaran', { exact: true }).inputValue(), '70/20/10');
+        await page.keyboard.press('Escape');
         await go('Utang');
         const loans = page.getByRole('region', { name: 'Daftar utang' });
         await loans.getByText('Daftarkan utang baru', { exact: true }).click();
@@ -235,8 +243,11 @@ try {
         assert.equal(await principal.getAttribute('inputmode'), 'numeric');
         assert.equal(await principal.inputValue(), '2.000.000');
         await principal.fill('400');
+        await loans.getByText('Tanggal mulai, cicilan bulanan, dan tampilan', { exact: true }).click();
+        await loans.getByLabel('Cicilan bulanan (Rp, opsional)').fill('200');
         await activate('Daftarkan utang');
         await version(++current);
+        await loans.getByText(/Beban tinggi.*25,00%/).waitFor();
         await go('Kelola');
         const installmentCategory = page.getByText('Cicilan · Pengeluaran', { exact: true });
         await installmentCategory.click();
@@ -265,8 +276,8 @@ try {
         await cash('Rp979.340');
         await go('Laporan');
         const period = page.getByRole('region', { name: 'Laporan periode' });
-        const installmentCost = period.getByRole('progressbar', { name: 'Biaya utang' });
-        await installmentCost.locator('..').getByText('Rp20', { exact: true }).waitFor();
+        const installmentCost = period.locator('figure').getByRole('listitem').filter({ hasText: 'Biaya utang' });
+        await installmentCost.getByText('Rp20', { exact: true }).waitFor();
         const [csv] = await Promise.all([page.waitForEvent('download'), period.getByRole('button', { name: 'Unduh CSV laporan' }).click()]);
         const [header, row] = (await readFile(await csv.path(), 'utf8')).trimEnd().split('\r\n').map(line => line.split(','));
         assert.equal(row[header.indexOf('principal_idr')], '80');
@@ -299,6 +310,14 @@ try {
       await filter.selectOption('transfer');
       assert.equal(await historyPanel.getByRole('button', { name: /Rp400/ }).count(), 0);
       await historyPanel.getByRole('heading', { name: '1 Desember 2026' }).waitFor();
+      await historyPanel.locator('dl').getByText('Rp30', { exact: true }).waitFor();
+      if (width === 390) {
+        const [exported] = await Promise.all([page.waitForEvent('download'),
+          historyPanel.getByRole('button', { name: 'Unduh rekap transaksi' }).click()]);
+        const csv = (await readFile(await exported.path(), 'utf8')).trimEnd().split('\r\n');
+        assert.equal(csv.length, 2);
+        assert.match(csv[1], /"Transfer"/);
+      }
       await historyPanel.getByRole('button', { name: /Rp250/ }).click();
       const detail = page.getByRole('dialog');
       await detail.getByText('Rp250', { exact: true }).waitFor();
@@ -306,6 +325,15 @@ try {
       await page.keyboard.press('Escape');
       assert.equal(await detail.count(), 0);
       assert(await historyPanel.getByRole('button', { name: /Rp250/ }).evaluate(button => button === document.activeElement));
+      if (width === 390) {
+        await historyPanel.getByRole('button', { name: /Rp250/ }).click();
+        const handle = await detail.locator('.product-sheet-grip').boundingBox();
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 + 80, { steps: 5 });
+        await page.mouse.up();
+        assert.equal(await detail.count(), 0);
+      }
       await filter.selectOption('');
       if (width === 390) {
         await historyPanel.getByRole('button', { name: /Rp400/ }).click();

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Layout4, verifyArchive } from '../engineering/layout4/client';
@@ -28,7 +28,7 @@ import '../layout4-review/style.css';
 import './style.css';
 import './editorial.css';
 import './visual-grid.css';
-import { PaymentBreakdown, PilotCash, PilotReports, ProductInsights, paymentPayload, remainingPrincipal } from './pilot-finance';
+import { HistoryFlow, PaymentBreakdown, PilotCash, PilotReports, ProductInsights, paymentPayload, remainingPrincipal } from './pilot-finance';
 import type { DebtPaymentPayload } from './pilot-finance';
 import type { Payment } from '../engineering/layout4/pilot-finance';
 
@@ -53,6 +53,32 @@ const shortKinds = { income: 'Masuk', expense: 'Keluar', transfer: 'Pindah' } as
 const installmentId = 'expense-installment';
 const format = new Intl.NumberFormat('id-ID');
 const money = (value: string) => 'Rp' + format.format(BigInt(value));
+
+function AnimatedMoney({ value }: { value: string }) {
+  const [display, setDisplay] = useState(value);
+  const shown = useRef(BigInt(value));
+  useEffect(() => {
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const target = BigInt(value);
+    const from = shown.current;
+    if (motion.matches || from === target) {
+      shown.current = target;
+      setDisplay(value);
+      return;
+    }
+    const started = performance.now();
+    let frame = requestAnimationFrame(function tick(now) {
+      const progress = motion.matches ? 1000 : Math.min(1000, Math.round((now - started) * 1000 / 360));
+      shown.current = from + (target - from) * BigInt(progress) / 1000n;
+      setDisplay(String(shown.current));
+      if (progress < 1000) frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return display === value ? money(value) :
+    <><span className="product-sr-only">{money(value)}</span><span aria-hidden="true">{money(display)}</span></>;
+}
+
 type Client = Layout4<WorkbookTransport, CheckpointDevice>;
 type Entry = Readonly<{ id: string; draft: Draft; category?: Category; payment?: Payment }>;
 type Edit = Readonly<{ entry: Entry; review: Review }>;
@@ -140,11 +166,16 @@ async function nextHistory(client: Client, previous?: PilotHistory): Promise<Pil
     proofDigest: page.value.proofDigest, hasOlder: page.value.hasOlder };
 }
 
-function saveFile(name: string, raw: string) {
-  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+function saveFile(name: string, raw: string, type = 'application/json') {
+  const url = URL.createObjectURL(new Blob([raw], { type }));
   const anchor = Object.assign(document.createElement('a'), { href: url, download: name });
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function csvText(value: string) {
+  const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(value) ? "'" + value : value;
+  return '"' + safe.replaceAll('"', '""') + '"';
 }
 
 async function newDurableClient(enabled: boolean) {
@@ -475,7 +506,7 @@ function OpeningAndHistory({ state, version, records, write }: {
 }
 
 type ConnectedView = { client: Client; entries: Entry[]; pilotHistory?: PilotHistory;
-  readOnly?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string };
+  readOnly?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string; spreadsheetUrl: string };
   ownershipFailure: (error: unknown) => string | undefined };
 
 function App({ connected }: { connected?: ConnectedView } = {}) {
@@ -493,12 +524,14 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [ledgerKind, setLedgerKind] = useState<Draft['kind'] | ''>('');
   const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
   const [sheetId, setSheetId] = useState<string>();
+  const [paydayEditor, setPaydayEditor] = useState(false);
   const viewHeading = useRef<HTMLHeadingElement>(null);
   const [status, setStatus] = useState(initial
     ? initial.client.device.read().state?.pending ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.'
       : initial.hosted?.notice ?? (initial.hosted ? 'Workbook privat terverifikasi.' : 'Saldo contoh terverifikasi.')
     : 'Siapkan saldo contoh.');
   const [busy, setBusy] = useState(false);
+  const [statusError, setStatusError] = useState(false);
   const [pending, setPending] = useState(!!initial?.client.device.read().state?.pending);
   const [durable, setDurable] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -523,8 +556,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   function run(action: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
+    setStatusError(false);
     setBusy(true);
     void action().catch(async error => {
+      setStatusError(true);
       const ownershipFailure = __GT2_DAILY_CONNECTED__ ? initial?.ownershipFailure(error) : undefined;
       if (ownershipFailure) {
         setUnavailable(true);
@@ -884,7 +919,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 
   function renderProduct(state: State, report: ReturnType<typeof projection>, client: Client, version: number, digest: string) {
     const readOnly = initial?.readOnly === true;
-    const savingBlocked = busy || pending || unavailable || needsRefresh || readOnly;
+    const exportBlocked = busy || pending || unavailable || needsRefresh;
+    const savingBlocked = exportBlocked || readOnly;
     const currentEntry = entries.find(entry => entry.id === sheetId);
     const amendments = reportRecords?.filter(({ intent }) => ['correct', 'cancel', 'reclassify'].includes(intent.kind));
     const accountName = (id: string) => state.accounts.find(account => account.id === id)?.label ?? id;
@@ -898,6 +934,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     const entryDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
     const dateLabel = (date: string) => entryDate.format(new Date(date + 'T00:00:00Z'));
     const cycle = state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
+    const expensesWithFees = BigInt(report.expenses) + BigInt(report.fees) + BigInt(state.pilot?.financingCosts ?? '0');
     const viewPanel = (name: ProductView, children: ReactNode) => <div className="product-view" hidden={view !== name}>
       {children}
     </div>;
@@ -926,6 +963,24 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       if (rows) rows.push(entry);
       else groups.set(date, [entry]);
     }
+    const historyRows = [...groups].sort(([left], [right]) => right.localeCompare(left));
+    const filteredEntries = historyRows.flatMap(([, rows]) => rows);
+    function exportHistory() {
+      if (!reportRecords || exportBlocked || !filteredEntries.length) return;
+      const columns = 'tanggal,jenis,kategori,rekening,tujuan,nominal_idr,diterima_idr,biaya_tambahan_idr,debit_teramati_idr,catatan';
+      const csv = filteredEntries.map(entry => {
+        const { draft, payment } = entry;
+        return [
+        draft.date, payment ? 'Cicilan' : kinds[draft.kind],
+        entryLabel(entry),
+        accountName(draft.account), draft.destination ? accountName(draft.destination) : '',
+        BigInt(draft.amount), draft.received === undefined ? '' : BigInt(draft.received),
+        BigInt(draft.fee ?? '0'), draft.observedDebit !== undefined ? BigInt(draft.observedDebit) : payment ? BigInt(payment.observedDebit) : '',
+        draft.note ?? '',
+        ].map(value => typeof value === 'bigint' ? String(value) : csvText(value)).join(',');
+      }).join('\r\n');
+      saveFile('gt2-transaksi-' + state.today + '.csv', '\uFEFF' + columns + '\r\n' + csv + '\r\n', 'text/csv;charset=utf-8');
+    }
 
     const transactionPanel = !readOnly && editable(<section className="product-compose" aria-labelledby="transaction">
         <div className="product-section-head">
@@ -952,14 +1007,14 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             <div className="product-metric product-metric-balance">
               <span className="product-metric-icon"><ProductGlyph name="wallet" /></span>
               <h3 id="report" className="product-sr-only" tabIndex={-1}>Laporan terverifikasi</h3>
-              <dl><div><dt>Kas tersedia</dt><dd>{money(report.operational)}</dd></div></dl>
+              <dl><div><dt>Kas tersedia</dt><dd><AnimatedMoney value={report.operational} /></dd></div></dl>
               <p className="product-metric-note">Sampai {dateLabel(state.today)} · versi {version}</p>
               {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
             </div>
             <div className="product-metric">
               <span className="product-metric-icon" data-kind="expense"><ProductGlyph name="expense" /></span>
-              <dl><div><dt>Pengeluaran</dt><dd>{money(report.expenses)}</dd></div></dl>
-              <p className="product-metric-note">Sejak saldo awal</p>
+              <dl><div><dt>Pengeluaran dan biaya</dt><dd>{money(String(expensesWithFees))}</dd></div></dl>
+              <p className="product-metric-note">Terklasifikasi sejak saldo awal</p>
             </div>
             <div className="product-metric">
               <span className="product-metric-icon"><ProductGlyph name="savings" /></span>
@@ -983,7 +1038,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             {cycle && <p className="product-cycle-next">Gajian berikutnya {dateLabel(cycle.end)}</p>}
             <Button variant="quiet" onClick={() => openView('plan')}>Buka Rencana</Button>
           </div>
-          <ProductInsights state={state} records={reportRecords} openReports={() => openView('reports')}
+          <ProductInsights state={state} records={reportRecords} tracked={report.tracked} operational={report.operational} openReports={() => openView('reports')}
             openDebts={readOnly ? undefined : () => openView('debt')} openBudget={() => openView('plan')} />
           <section className="product-recent" aria-labelledby="recent-transactions">
             <div className="product-section-head"><h3 id="recent-transactions">Transaksi terbaru</h3>
@@ -1013,6 +1068,14 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           {!readOnly && <Button onClick={() => openView('manage')}><ProductGlyph name="manage" /> Kelola</Button>}
           <Button onClick={() => openView('reports')}><ProductGlyph name="reports" /> Laporan</Button>
         </section>
+        {initial?.hosted && <section className="product-storage-card" aria-labelledby="product-storage">
+          <h3 id="product-storage">Penyimpanan pribadi</h3>
+          <p>Google Sheets · Workbook privat milik akun Google Anda.</p>
+          {pending || unavailable || needsRefresh
+            ? <p role="status">Periksa jurnal untuk memastikan status simpan terbaru.</p>
+            : <p>Checkpoint terverifikasi · versi {version} · {Math.max(0, initial.hosted.limit - version)} perubahan tersisa.</p>}
+          <a className="button secondary" href={initial.hosted.spreadsheetUrl} target="_blank" rel="noopener noreferrer">Buka spreadsheet</a>
+        </section>}
         <MvpGuide mode={initial?.hosted ? 'hosted' : hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
         <section aria-labelledby="session-settings">
           <h3 id="session-settings">Sesi dan pemulihan</h3>
@@ -1048,8 +1111,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           {verifiedHistory ? 'Baca segmen sebelumnya' : 'Periksa histori terbaru'}
         </Button>}
         {verifiedHistory?.hasOlder && <p>Histori mencakup segmen yang sudah diverifikasi.</p>}
+        {view === 'history' && reportRecords && filteredEntries.length > 0 && <>
+          <HistoryFlow records={reportRecords} ids={filteredEntries.map(entry => entry.id)} />
+          <Button onClick={exportHistory} disabled={exportBlocked}>Unduh rekap transaksi</Button>
+        </>}
         {groups.size > 0 ? <div className="product-ledger-groups">
-          {[...groups].sort(([left], [right]) => right.localeCompare(left)).map(([date, rows]) => <div key={date}>
+          {historyRows.map(([date, rows]) => <div key={date}>
             <h3><time dateTime={date}>{dateLabel(date)}</time></h3>
             {ledger(rows, false)}
           </div>)}
@@ -1066,8 +1133,20 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         </details>}
       </section>)}
       {viewPanel('plan', editable(<>
-        {!readOnly && <Payday key={refreshEpoch} state={state} write={write} />}
+        <section aria-labelledby="plan-payday">
+          <div className="product-section-head"><h3 id="plan-payday">Jadwal gajian</h3>
+            {!readOnly && <Button variant="quiet" onClick={() => setPaydayEditor(true)}>Ubah jadwal</Button>}
+          </div>
+          {cycle ? <p>Siklus mulai {dateLabel(cycle.start)} · Gajian berikutnya {dateLabel(cycle.end)}</p> : <p>Belum ada jadwal gajian.</p>}
+          <p>{state.estimate ? 'Perkiraan gaji ' + money(state.estimate) : 'Perkiraan gaji belum diisi.'}</p>
+        </section>
+        {paydayEditor && !readOnly && <Dialog drawer dragToClose className="product-sheet" title="Ubah jadwal gajian" closeText="Tutup"
+          busy={busy} onClose={() => setPaydayEditor(false)}>
+          <Payday key={refreshEpoch} state={state} write={make => write(make, () => setPaydayEditor(false))} />
+          <p role="status">{status}</p>
+        </Dialog>}
         <PilotReports section="budget" state={state} write={write} records={reportRecords} readOnly={readOnly} productFixture={productFixture}
+          status={status} busy={busy}
           load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
       </>))}
       {!readOnly && viewPanel('debt', editable(
@@ -1081,7 +1160,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       </>))}
       {viewPanel('reports', control(<PilotReports section="report" state={state} write={write} records={reportRecords} readOnly={readOnly}
         productFixture={productFixture} load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />))}
-      {currentEntry && <Dialog key={currentEntry.id} drawer className="product-sheet" closeText="Tutup"
+      {currentEntry && <Dialog key={currentEntry.id} drawer dragToClose className="product-sheet" closeText="Tutup"
         title={entryLabel(currentEntry)} busy={busy} onClose={() => setSheetId(undefined)}>
         <dl>
           <div><dt>{currentEntry.draft.observedDebit ? 'Nominal yang direncanakan' : 'Nominal'}</dt><dd>{money(currentEntry.draft.amount)}</dd></div>
@@ -1130,8 +1209,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         ? 'Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal. Gunakan angka dan nama fiktif. Sesi berakhir saat halaman dimuat ulang.'
         : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p></>}
     {limitReached && <p role="alert">Batas {initial?.hosted?.limit} perubahan Alpha tercapai. Riwayat, laporan dan ekspor tetap tersedia.</p>}
-    <div className={mvpShell ? 'product-status' : undefined} data-attention={pending || unavailable || needsRefresh ? 'true' : undefined}>
-      <p role="status">{mvpShell && busy ? 'Sedang memverifikasi…' : status}</p>
+    <div className={mvpShell ? 'product-status' : undefined}
+      data-tone={pending || needsRefresh ? 'warning' : unavailable || statusError ? 'danger' : status === 'Perubahan terverifikasi.' ? 'success' : undefined}
+      data-attention={pending || unavailable || needsRefresh ? 'true' : undefined}>
+      <p role={mvpShell && statusError && !pending ? 'alert' : 'status'}>{mvpShell && busy ? 'Sedang memverifikasi…' : status}</p>
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
     </div>
     {__GT2_DAILY_CONNECTED__ && (!mvpShell || !state || needsRefresh) ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>

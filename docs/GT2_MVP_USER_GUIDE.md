@@ -11,6 +11,8 @@ Gunakan nominal dan nama fiktif saat uji. [Product QC](https://product-qc-privat
 
 Setelah versi refinement dipublikasikan, buka ulang tab Connected lama sebelum menulis. Metadata dan entri penghapusan baru memerlukan versi aplikasi yang memahami format jurnal tersebut.
 
+Pada kandidat refinement v02, **Rencana → Ubah jadwal** dan **Susun anggaran** atau **Ubah anggaran** membuka panel edit dengan nilai tersimpan. **Riwayat → Unduh rekap transaksi** mengekspor transaksi aktif sesuai filter setelah histori lengkap terverifikasi. Di Hosted Connected, **Pengaturan → Penyimpanan pribadi → Buka spreadsheet** membuka workbook privat yang terverifikasi untuk sesi tersebut.
+
 ## Pilot lama dengan pengawas
 
 1. Pada perangkat A, buka origin lokal yang disiapkan pengawas, isi kode perangkat yang diberikan secara privat, dan pilih **Siapkan koneksi**. Gunakan akun uji M1 yang sudah disetujui. Aktifkan checkpoint lokal pada perangkat uji sesuai arahan pengawas.

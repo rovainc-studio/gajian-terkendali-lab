@@ -82,12 +82,14 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       check(fileId, 'Workbook GT2 tidak ditemukan.');
       pinned = await RestProofWorkbook.openHosted(fileId, run, send, account);
     }
+    check(fileId, 'Identitas workbook GT2 belum terverifikasi.');
+    const spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/' + fileId + '/edit';
     const device = await openIndexedDevice(pinned.binding, true, 'hosted');
     try {
       const client = new Layout4(pinned, device);
       const outcome = await client.adoptOwnedWorkbook();
       signal.throwIfAborted();
-      return { client, outcome, close: () => device.close() };
+      return { client, outcome, spreadsheetUrl, close: () => device.close() };
     } catch (error) {
       device.close();
       throw error;
