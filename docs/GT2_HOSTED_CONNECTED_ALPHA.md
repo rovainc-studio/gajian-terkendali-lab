@@ -63,3 +63,7 @@ Jalankan `update-preflight` dari main untuk build ganda dan pemeriksaan read-onl
 Bukti paket gratis Cloudflare dan batas anggaran GitHub Actions diperbarui pada 10 Desember 2026. Gate memeriksa identitas pemilik dan usia komentar dengan batas tujuh hari. [Bukti Rp0](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7581725234)
 
 Preflight Access mencocokkan Client ID Actions dengan metadata Cloudflare. Jika filter nama API tidak menemukan kecocokan, gate mencari Client ID yang sama dalam inventaris akun Pages dengan batas empat halaman. Gate tetap memeriksa nama token yang diharapkan dan jendela rotasi. Log hanya mencatat kategori kegagalan. Jika API tidak membuktikan jendela secret yang dipakai, jalur `access_window` memerlukan bukti pemilik yang terikat pada Client ID.
+
+## Persiapan update privat PR #101
+
+Refinement v02 memakai SHA merge `c2b2d28d854fce99343449ce21f2a688b4cb269c` dan manifest `a445096e17bfda342ff15256e35e67e46c6fd07ab517f6bb57d6fbf8fb33ddc4`. Pendahulu aktif adalah PR #96, deployment `949edcad-ba61-4fff-9773-a6da4abb4596`. Gate mempertahankan PR #89, #92, #94, dan #96. Jalankan `update-preflight` sebelum meminta satu otorisasi upload baru. [Postflight PR #96](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7582569885)
