@@ -15,7 +15,7 @@ export function accessVerifier(fetcher: typeof fetch = fetch, now = Date.now) {
     return cached.keys;
   }
 
-  return async (assertion: string | null, audience: string): Promise<AccessIdentity> => {
+  return async (assertion: string | null, audience: string): Promise<AccessIdentity | { service: true }> => {
     if (!assertion || assertion.length > 8192) throw new AuthError(401);
     const [head, payload, signature, extra] = assertion.split('.');
     if (!head || !payload || !signature || extra !== undefined) throw new AuthError(401);
@@ -35,8 +35,13 @@ export function accessVerifier(fetcher: typeof fetch = fetch, now = Date.now) {
       const aud = Array.isArray(claims?.aud) ? claims.aud : [claims?.aud];
       if (!valid || claims?.iss !== ISSUER || !aud.includes(audience) ||
           !Number.isSafeInteger(claims.exp) || claims.exp <= seconds ||
-          (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > seconds)) ||
-          typeof claims.sub !== 'string' || !/^[\w-]{1,128}$/.test(claims.sub) ||
+          (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > seconds))) {
+        throw new AuthError(401);
+      }
+      if (typeof claims.common_name === 'string' && /^[\w.-]{1,256}$/.test(claims.common_name) && !claims.email) {
+        return { service: true };
+      }
+      if (typeof claims.sub !== 'string' || !/^[\w-]{1,128}$/.test(claims.sub) ||
           typeof claims.email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(claims.email) || claims.email.length > 254) {
         throw new AuthError(401);
       }

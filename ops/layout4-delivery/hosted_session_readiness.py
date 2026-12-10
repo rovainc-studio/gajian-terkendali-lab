@@ -17,7 +17,7 @@ def bindings(project):
         "D1 binding": common.matches(common.ID, database.get("id")),
         "OAuth client secret": (variables.get("GT2_GOOGLE_CLIENT_SECRET") or {}).get("type") == "secret_text",
         "Session encryption key": (variables.get("GT2_AUTH_KEY") or {}).get("type") == "secret_text",
-        "Access audience": (variables.get("GT2_ACCESS_AUD") or {}).get("type") in ("plaintext", "secret_text"),
+        "Access audience": (variables.get("GT2_ACCESS_AUD") or {}).get("type") in ("plain_text", "secret_text"),
     }
 
 

@@ -155,6 +155,20 @@ it('verifies JWT signature, issuer, audience, lifetime and email before exposing
   expect((await request('/auth/state', { token: header + '.' + data + '.YmFk' })).status).toBe(401);
 });
 
+it('allows signed Service Auth to probe only the configured schema without contacting Google', async () => {
+  const { request, db, calls } = await fixture();
+  const token = await assertion({ sub: '', email: undefined, common_name: 'fixture.access' });
+  const healthy = await request('/auth/health', { token });
+  expect(healthy.status).toBe(200);
+  expect(await healthy.json()).toEqual({ ready: true });
+  expect((await request('/auth/health')).status).toBe(403);
+  expect((await request('/auth/state', { token })).status).toBe(401);
+  expect((await request('/auth/start', { token, method: 'POST' })).status).toBe(401);
+  expect(calls).toEqual([ISSUER + '/cdn-cgi/access/certs']);
+  db.exec('DROP TABLE gt2_auth_sessions');
+  expect((await request('/auth/health', { token })).status).toBe(503);
+});
+
 it('consumes a state- and browser-bound grant and rejects a Google account mismatch', async () => {
   const { flow, request, db, differentGoogle } = await fixture();
   const first = await flow();

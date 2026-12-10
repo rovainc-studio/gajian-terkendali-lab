@@ -7,6 +7,8 @@ import sys
 import hosted_connected_release as hosted
 import release as common
 
+HEADERS_PATH = common.ROOT / "../../engineering/hosted-auth/_headers"
+
 
 def manifest(directory):
     common.require(directory.is_dir() and not directory.is_symlink(), "Direktori artefak sesi tidak sah.")
@@ -22,7 +24,7 @@ def manifest(directory):
                        for prefix in ("index", "hosted-app") for ext in ("css", "js")), "Isi artefak sesi tidak sah.")
     common.require(all(item.stat().st_size <= 1_000_000 for item in files.values()), "Berkas artefak sesi terlalu besar.")
     content = {name: item.read_bytes() for name, item in files.items()}
-    common.require(content["_headers"] == (common.ROOT / "../../engineering/hosted-auth/_headers").read_bytes(),
+    common.require(content["_headers"] == HEADERS_PATH.read_bytes(),
                    "Header sesi berbeda dari konfigurasi yang direview.")
     common.require(json.loads(content["_routes.json"]) == {"version": 1, "include": ["/auth/*"], "exclude": []},
                    "Worker hanya boleh menangani rute autentikasi.")

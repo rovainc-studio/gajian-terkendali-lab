@@ -47,13 +47,20 @@ export function hostedAuth(clientId: string, fetcher: typeof fetch = fetch, now 
       }
       const route = request.method + ' ' + url.pathname;
       if (route !== 'GET /auth/callback' && url.search) throw new AuthError(400);
-      if (!['POST /auth/start', 'GET /auth/callback', 'GET /auth/state', 'POST /auth/refresh', 'POST /auth/logout'].includes(route)) {
+      if (!['GET /auth/health', 'POST /auth/start', 'GET /auth/callback', 'GET /auth/state', 'POST /auth/refresh', 'POST /auth/logout'].includes(route)) {
         return json({ error: 'Rute tidak tersedia.' }, 404);
       }
       validateConfig(env, clientId);
       const owner = await verifyAccess(request.headers.get('Cf-Access-Jwt-Assertion'), env.GT2_ACCESS_AUD);
-      const identity = await digest(owner.subject + '\n' + owner.email);
+      if ('service' in owner && route !== 'GET /auth/health') throw new AuthError(401);
       const store = authStore(env.GT2_AUTH_DB);
+      if ('service' in owner) {
+        await encryptionKey(env.GT2_AUTH_KEY);
+        await store.checkSchema();
+        return json({ ready: true });
+      }
+      if (route === 'GET /auth/health') throw new AuthError(403);
+      const identity = await digest(owner.subject + '\n' + owner.email);
       const sessionCookie = readCookie(request, SESSION);
       const id = sessionCookie && await digest(sessionCookie);
       const active = id ? await store.session(id, identity, now()) : null;

@@ -88,6 +88,13 @@ def authorize(token, commit, digest, *, update=False):
     require(record == expected and
             all(type(record[key]) is int for key in ("candidatePosts", "googleSmokeRuns", "additionalCostIdr")),
             "Otorisasi Hosted Connected tidak cocok dengan kandidat.")
+    reviewed = verify_review(token, commit, digest, pr_number, review_id)
+    require(reviewed <= daily.timestamp(owner["created_at"]) <= daily.now(),
+            "Otorisasi harus tercatat setelah review.")
+    return reviewed + timedelta(hours=24)
+
+
+def verify_review(token, commit, digest, pr_number, review_id):
     note = daily.issue_comment(token, pr_number, review_id)
     require(daily.is_owner(note) or note.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR"),
             "Identitas pencatat review tidak sah.")
@@ -101,10 +108,7 @@ def authorize(token, commit, digest, *, update=False):
             len(parents) == 2 and parents[1] == pr["head"]["sha"] and merge["tree"]["sha"] == head["tree"]["sha"] and
             review == {"reviewedHead": parents[1], "reviewedBase": parents[0], "candidateManifest": digest},
             "SHA, manifest atau review Hosted Connected tidak cocok.")
-    reviewed = daily.timestamp(note["created_at"])
-    require(reviewed <= daily.timestamp(owner["created_at"]) <= daily.now(),
-            "Otorisasi harus tercatat setelah review.")
-    return reviewed + timedelta(hours=24)
+    return daily.timestamp(note["created_at"])
 
 
 def immutable_host(host):
@@ -133,6 +137,8 @@ class LegacyTarget(qc.Target):
 class Target(daily.Target):
     project = PROJECT
     branch = BRANCH
+    retained_deployments = RETAINED_DEPLOYMENTS
+    update_candidate = UPDATE_CANDIDATE
 
     def pages(self, path=""):
         return common.cloudflare(self.account, self.token, path, project=self.project)
@@ -147,7 +153,7 @@ class Target(daily.Target):
 
     def deployments(self):
         # Keep room for the candidate and one unexpected deployment.
-        items = self.pages(f"/deployments?per_page={len(RETAINED_DEPLOYMENTS) + 2}")
+        items = self.pages(f"/deployments?per_page={len(self.retained_deployments) + 2}")
         require(isinstance(items, list), "Daftar deployment Connected tidak sah.")
         return items
 
@@ -156,7 +162,7 @@ class Target(daily.Target):
                 "Proyek Connected sudah memiliki deployment. Unggahan dihentikan.")
 
     def observe(self, baseline, commit, message):
-        require(not baseline or baseline == RETAINED_DEPLOYMENTS and commit == UPDATE_CANDIDATE,
+        require(not baseline or baseline == self.retained_deployments and commit == self.update_candidate,
                 "Acuan unggahan Connected di luar otorisasi.")
         for attempt in range(7):
             items = self.deployments()
@@ -233,8 +239,8 @@ def deployment_host(deployment):
     return immutable
 
 
-def verify_content(service, hosts, entries):
-    expected_headers = dict(line.strip().split(": ", 1) for line in HEADERS_PATH.read_text().splitlines()[1:])
+def verify_content(service, hosts, entries, *, headers_path=HEADERS_PATH):
+    expected_headers = dict(line.strip().split(": ", 1) for line in headers_path.read_text().splitlines()[1:])
     for host in hosts:
         for path in qc.access_paths(entries):
             verify_private(host, path)

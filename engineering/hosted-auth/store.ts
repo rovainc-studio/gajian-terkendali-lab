@@ -26,6 +26,11 @@ export function authStore(binding: SessionDatabase) {
   const sql = (query: string, ...values: Value[]) => db.prepare(query).bind(...values);
 
   return {
+    async checkSchema() {
+      await sql('SELECT id, identity, state, verifier, previous, expires FROM gt2_auth_flows LIMIT 0').first();
+      await sql('SELECT id, identity, owner, csrf, sealed, expires, lock, lock_until FROM gt2_auth_sessions LIMIT 0').first();
+    },
+
     async start(flow: Flow, now: number) {
       const results = await db.batch([
         sql('DELETE FROM gt2_auth_flows WHERE id IN (SELECT id FROM gt2_auth_flows WHERE expires <= ? LIMIT 25)', now),
