@@ -51,6 +51,10 @@ Oracle fungsi lulus di fixture. Dari tujuh batch tulis sintetis, satu adalah see
 
 [Penilaian kapasitas dan kesiapan komersial](GT2_COMMERCIAL_READINESS.md)
 
+### Kandidat penghematan Drive
+
+Pembaca baru memakai kembali identitas Drive yang sudah diverifikasi dengan token Google yang sama untuk membuka file dan memulai replay checkpoint. Pada kedua tahap itu, metadata dan izin workbook tetap diperiksa langsung. Setelah replay, aplikasi memeriksa ulang identitas, metadata, izin, dan head sebelum menyimpan checkpoint. Pemeriksaan histori, unduh arsip, dan penulisan tetap memeriksa akun serta izin langsung. Gate pembaca tetap 12 Drive dan 0 tulis. Gunakan `--candidate --drive-budget` pada rehearsal untuk membuktikan kedua profil masih dalam batas sebelum acceptance aktual.
+
 ## PR #96 dan keputusan kontinuitas sesi
 
 Pemilik mengonfirmasi bahwa transaksi pada PR #94 masih ada setelah reload dan login ulang. Ini bukti persistensi yang diamati pemilik. [Laporan pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/96#issuecomment-7436865205)

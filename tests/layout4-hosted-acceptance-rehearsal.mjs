@@ -11,6 +11,7 @@ const origin = 'https://gt2-connected-alpha.pages.dev';
 const persistentUx = process.argv.includes('--persistent-ux');
 const sessionUx = process.argv.includes('--session-ux') || persistentUx;
 const candidate = process.argv.includes('--candidate');
+const driveBudget = process.argv.includes('--drive-budget');
 const manifest = sessionUx || candidate ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
 assert.match(manifest ?? '', /^[a-f0-9]{64}$/);
 assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE to the verified PR #94 build directory.');
@@ -305,6 +306,18 @@ try {
     await click(a, 'Riwayat');
     await a.getByRole('region', { name: 'Riwayat transaksi aktif' }).getByRole('button', { name: /Rp400\b/ }).click();
     const detail = a.getByRole('dialog');
+    if (driveBudget) {
+      const grip = await detail.locator('.product-sheet-grip').boundingBox();
+      assert(grip);
+      const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
+      await a.mouse.move(x, y);
+      await a.mouse.down();
+      await a.mouse.move(x, y + 30, { steps: 3 });
+      assert.equal(await detail.getAttribute('data-dragging'), 'true');
+      await a.mouse.up();
+      assert.equal(await detail.getAttribute('data-dragging'), null);
+      assert.equal(await detail.isVisible(), true);
+    }
     await detail.locator('summary').filter({ hasText: 'Batalkan transaksi' }).click();
     await detail.getByLabel('Alasan pembatalan').fill('Batalkan transaksi fiktif');
     await click(detail, 'Batalkan transaksi');
@@ -367,6 +380,10 @@ try {
       byRole[role][channel] > pilotBudgets[role][channel]).map(channel =>
       ({ role, channel, observed: byRole[role][channel], limit: pilotBudgets[role][channel] })));
     assert.equal(Boolean(stopped), overages.length > 0);
+    if (driveBudget) {
+      assert.equal(byRole.B.drive, 12);
+      assert.deepEqual(overages, []);
+    }
     console.log(JSON.stringify({ manifest, head: 6, tracked: '980490', savings: '80250', reconciliation: '0', byRole,
       replayClock: 'virtual; replay after fixture-only browser trace',
       overages, boundedReplay: stopped ?? 'within caps', browserProfiles: 2, realProviderCalls: 0, physicalDevices: 0 }, null, 2));

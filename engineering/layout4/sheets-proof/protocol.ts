@@ -86,10 +86,12 @@ export async function findHostedWorkbook(send: Send, run: string) {
   return result.files.length === 1 ? checkedFileId(result.files[0]?.id) : undefined;
 }
 
-export async function ownerBinding(send: Send, fileId: string, run: string, approvedOwner: string, profile: WorkbookProfile = 'proof') {
+export async function ownerBinding(send: Send, fileId: string, run: string, approvedOwner: string, profile: WorkbookProfile = 'proof',
+  authenticated?: Awaited<ReturnType<typeof googleOwner>>) {
   check(validRun(run), 'ID run dummy tidak sah.');
   const path = drive + 'files/' + checkedFileId(fileId);
-  const ownerId = await verifiedOwner(send, approvedOwner);
+  const { ownerId, account } = authenticated ?? await googleOwner(send);
+  check(account === approvedOwner, 'Akun Google berbeda dari akun uji yang disetujui.');
   const file = await send({ channel: 'drive', url: path + '?fields=' + encodeURIComponent(fileFields) }) as
     { appProperties?: Record<string, string>; isAppAuthorized?: boolean };
   const properties = appProperties(run, profile);

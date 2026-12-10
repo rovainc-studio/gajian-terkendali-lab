@@ -131,6 +131,28 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     await expect(findHostedWorkbook(async () => ({ files: [{ id: FILE }, { id: FILE }] }), RUN)).rejects.toThrow(/lebih dari satu/);
   });
 
+  it('reuses the authenticated Drive principal for cold reads and verifies it again before adoption', async () => {
+    class HostedDevice extends MemoryDevice {
+      async adoptOwnedHead(revision: number, next: LocalState) { return this.compareAndSet(revision, next); }
+    }
+    const provider = new SheetsProvider('hosted-alpha');
+    await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, undefined, undefined, 'hosted-alpha');
+    const authenticated = await protocol.googleOwner(provider.send);
+    const start = provider.calls.length;
+    const book = await RestProofWorkbook.openHosted(FILE, RUN, provider.send, OWNER, authenticated);
+    const client = new Layout4(book, new HostedDevice(), clock);
+    await expect(client.adoptOwnedWorkbook()).resolves.toBe('current');
+    const reads = provider.calls.slice(start).filter(call => call.channel === 'drive');
+    expect(reads.filter(call => call.url.includes('/about?'))).toHaveLength(1);
+    expect(reads.filter(call => call.url.includes('/permissions?'))).toHaveLength(3);
+    expect(reads.filter(call => call.url.includes('/files/' + FILE + '?'))).toHaveLength(3);
+
+    const next = new Layout4(book, new HostedDevice(), clock);
+    provider.changeRead = () => { provider.email = 'different@example.invalid'; };
+    await expect(next.adoptOwnedWorkbook()).rejects.toThrow(/Akun Google berbeda/);
+    expect(next.device.read().state).toBeUndefined();
+  });
+
   it('reads and exports a future Hosted head without writing beyond the current limit', async () => {
     const provider = new SheetsProvider('hosted-alpha');
     class OwnedDevice extends MemoryDevice {

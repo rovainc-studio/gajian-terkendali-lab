@@ -95,7 +95,9 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
     const gesture = drag.current;
     if (gesture?.id !== event.pointerId) return;
     drag.current = undefined;
-    ref.current?.style.removeProperty('--sheet-drag');
+    const dialog = ref.current;
+    dialog?.removeAttribute('data-dragging');
+    dialog?.style.removeProperty('--sheet-drag');
     if (completed && !busy && event.clientY - gesture.start >= 72) onClose();
   }
   return <dialog ref={ref} className={[drawer ? 'modal drawer' : 'modal', className].filter(Boolean).join(' ')} aria-labelledby={titleId} inert={!open}
@@ -105,6 +107,7 @@ export function Dialog({ title, children, onClose, drawer = false, busy = false,
         if (busy || !event.isPrimary || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         drag.current = { id: event.pointerId, start: event.clientY };
+        ref.current?.setAttribute('data-dragging', 'true');
       }}
       onPointerMove={event => {
         if (drag.current?.id !== event.pointerId || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
