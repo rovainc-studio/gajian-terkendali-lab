@@ -66,4 +66,8 @@ Preflight Access mencocokkan Client ID Actions dengan metadata Cloudflare. Jika 
 
 ## Persiapan update privat PR #101
 
-Refinement v02 memakai SHA merge `c2b2d28d854fce99343449ce21f2a688b4cb269c` dan manifest `a445096e17bfda342ff15256e35e67e46c6fd07ab517f6bb57d6fbf8fb33ddc4`. Pendahulu aktif adalah PR #96, deployment `949edcad-ba61-4fff-9773-a6da4abb4596`. Gate mempertahankan PR #89, #92, #94, dan #96. Jalankan `update-preflight` sebelum meminta satu otorisasi upload baru. [Postflight PR #96](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7582569885)
+Refinement v02 memakai SHA merge `c2b2d28d854fce99343449ce21f2a688b4cb269c` dan manifest `a445096e17bfda342ff15256e35e67e46c6fd07ab517f6bb57d6fbf8fb33ddc4`. Pendahulu PR #96 memakai deployment `949edcad-ba61-4fff-9773-a6da4abb4596`. Gate mempertahankan PR #89, #92, #94, dan #96. Kandidat PR #101 telah lulus preflight, satu upload, dan postflight. [Postflight PR #101](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7583248815)
+
+## Delegasi update privat mulai 10 Desember 2026 WIB
+
+Untuk update privat yang memenuhi [aturan internal](../AGENTS.md#standing-private-deployment-authorization--10-december-2026), operator menjalankan `update-preflight` lalu mencatat satu otorisasi exact di Issue #41 berdasarkan delegasi pemilik. Workflow tetap mensyaratkan catatan pemilik `GT2 Hosted Connected Alpha update authorization`, review exact kandidat, satu percobaan, seluruh pemeriksaan keamanan, dan postflight. Pertahankan pendahulu dan jalur rollback yang dapat diverifikasi. Persetujuan individual dari gate eksternal tetap berlaku. [Delegasi pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7583335140) · [Postflight PR #101](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7583248815)
