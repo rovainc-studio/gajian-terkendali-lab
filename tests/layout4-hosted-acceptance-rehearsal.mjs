@@ -149,6 +149,9 @@ try {
   const journal = page => page.locator('section[aria-labelledby="transaction"]');
   const metric = (page, label, amount) =>
     report(page).getByText(label, { exact: true }).locator('..').getByText(amount, { exact: true }).waitFor();
+  const expenseTotal = (page, amount) =>
+    report(page).locator('.product-metrics').getByText('Pengeluaran dan biaya', { exact: true })
+      .locator('..').getByText(amount, { exact: true }).waitFor();
   const confirmed = page => page.getByRole('status').getByText('Perubahan terverifikasi.').waitFor();
   async function verify(page, head, total, savings, operational) {
     await click(page, 'Ringkasan');
@@ -268,12 +271,13 @@ try {
     await verify(a, 1, 'Rp981.000', 'Rp80.000', 'Rp901.000');
     await post('Keluar', '400', '20');
     await verify(a, 2, 'Rp980.580', 'Rp80.000', 'Rp900.580');
-    if (candidate) await metric(a, 'Pengeluaran dan biaya', 'Rp420');
+    if (candidate) await expenseTotal(a, 'Rp420');
     await post('Pindah', '250', '10');
     await verify(a, 3, 'Rp980.570', 'Rp80.250', 'Rp900.320');
     await metric(a, 'Pemasukan', 'Rp1.000');
     if (!candidate) await metric(a, 'Pengeluaran', 'Rp400');
-    await metric(a, 'Pengeluaran dan biaya', 'Rp430');
+    if (candidate) await expenseTotal(a, 'Rp430');
+    else await metric(a, 'Pengeluaran dan biaya', 'Rp430');
 
     await click(a, 'Utang');
     await a.getByText('Daftarkan utang baru', { exact: true }).click();
