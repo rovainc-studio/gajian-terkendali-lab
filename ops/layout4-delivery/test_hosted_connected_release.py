@@ -173,7 +173,7 @@ class HostedConnectedReleaseTests(unittest.TestCase):
               patch.object(gate.common, "dispatch_commit", return_value="a" * 40),
               patch.dict(gate.os.environ, {"GITHUB_TOKEN": "fixture", "GT2_HOSTED_CANDIDATE": gate.PREDECESSOR_COMMIT}),
               patch.object(gate, "authorize") as authorize, patch.object(gate, "live", return_value=target) as live):
-            with self.assertRaisesRegex(gate.GateError, "PR #101"):
+            with self.assertRaisesRegex(gate.GateError, "PR #104"):
                 gate.main("update-preflight", Path("fixture"), gate.UPDATE_MANIFEST)
             live.assert_not_called()
             with patch.dict(gate.os.environ, {"GT2_HOSTED_CANDIDATE": gate.UPDATE_CANDIDATE}):
@@ -201,8 +201,8 @@ class HostedConnectedReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(gate.GateError, "bukan pendahulu"):
                 gate.predecessor_host(service)
 
-    def test_inventory_looks_past_the_five_expected_postflight_deployments(self):
+    def test_inventory_looks_past_the_six_expected_postflight_deployments(self):
         target = gate.Target("fixture-account", "fixture-token", {})
         with patch.object(target, "pages", return_value=[]) as pages:
             self.assertEqual(target.deployments(), [])
-        pages.assert_called_once_with("/deployments?per_page=6")
+        pages.assert_called_once_with("/deployments?per_page=7")
