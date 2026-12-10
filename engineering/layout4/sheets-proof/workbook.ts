@@ -8,7 +8,7 @@ import { DENSE_COLUMNS, DENSE_ROWS, readDenseCell, stageDenseWrites } from '../s
 import type { StoredCell } from '../sheets-grid';
 import { LIMIT, bytes, check, decode, encode, encodeEqual, guardFor } from '../wire';
 import type { Active, Binding, Proof } from '../wire';
-import { TITLE, batchCall, decodeGrid, fileCreate, maxVersion, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
+import { TITLE, batchCall, decodeGrid, fileCreate, maxReadableVersion, maxVersion, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
   updateCells, verifiedOwner, verifyGuards } from './protocol';
 import type { Call, Send, WorkbookProfile } from './protocol';
 import { ProofHttpError, ProofHttpResponseTooLarge } from './http';
@@ -91,7 +91,7 @@ export class RestProofWorkbook implements WorkbookTransport {
     check(Number.isSafeInteger(sheetId) && sheetId >= 0, 'ID sheet dummy tidak sah.');
     const binding = await ownerBinding(send, fileId, run, approvedOwner, profile);
     verifyTrusted(binding, witness);
-    check(witness.head.version <= maxVersion(profile), 'Head berada di luar batas proof.');
+    check(witness.head.version <= maxReadableVersion(profile), 'Head berada di luar batas proof.');
     return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, approvedOwner, beforeWrite, profile);
   }
 
@@ -115,7 +115,7 @@ export class RestProofWorkbook implements WorkbookTransport {
 
   async read(plan: ReadPlan) {
     const { active, guard, manifest, row } = plan;
-    const cap = maxVersion(this.profile);
+    const cap = maxReadableVersion(this.profile);
     check([active.first, active.count, guard, manifest].every(Number.isSafeInteger) && active.first >= 1 && active.count >= 0 &&
       active.first + active.count <= cap + 1 && guard >= 0 && guard <= cap &&
       manifest >= -1 && manifest < cap && (row === undefined || Number.isSafeInteger(row) && row >= 1 && row <= cap) &&
@@ -143,9 +143,10 @@ export class RestProofWorkbook implements WorkbookTransport {
     verifyTrusted(this.binding, batch.proof);
     const previous = decode<Proof>(last.view.proof);
     check(batch.previous === previous.digest && batch.proof.head.version === previous.head.version + 1, 'Head batch dummy berubah.');
+    const guard = metadataGuard(batch.proof.head.version, this.profile);
     const writes = batchWrites(batch);
     const physical = stageDenseWrites(writes, offset => at(last.cells, offset));
-    const requests = [...updateCells(this.identity.sheetId, physical), metadataGuard(batch.proof.head.version, this.profile)];
+    const requests = [...updateCells(this.identity.sheetId, physical), guard];
     const call = batchCall(this.identity.fileId, requests);
     check(bytes(call.body!) <= LIMIT.batchBytes, 'Batch fisik dummy melampaui batas byte.');
     this.staged = { raw, call, count: requests.length, checked: last.cells };

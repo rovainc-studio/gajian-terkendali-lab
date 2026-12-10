@@ -728,7 +728,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     if (!client) return;
     run(async () => {
       const raw = part === 'arsip' ? await client.exportArchive() : JSON.stringify(await client.currentWitness());
-      saveFile('gt2-sintetis-' + part + '.json', raw);
+      saveFile(initial?.hosted ? 'gt2-jurnal-arsip.json' : 'gt2-sintetis-' + part + '.json', raw);
       setStatus(part === 'arsip' ? 'Arsip terverifikasi diunduh.' : 'Bukti terverifikasi diunduh. Simpan terpisah dari arsip.');
     });
   }
@@ -844,6 +844,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     ['Biaya', report.fees], ['Selisih', report.difference],
   ] : [];
   const limitReached = !!(initial?.hosted && confirmed && confirmed.version >= initial.hosted.limit);
+  const remainingChanges = initial?.hosted && confirmed ? Math.max(0, initial.hosted.limit - confirmed.version) : undefined;
+  const nearLimit = remainingChanges !== undefined && remainingChanges > 0 && remainingChanges <= 20 &&
+    !pending && !unavailable && !needsRefresh;
   const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable || needsRefresh}>{children}</fieldset>;
   const editable = (children: ReactNode) => control(limitReached ? <fieldset disabled>{children}</fieldset> : children);
   function submitTransaction(draft: Draft, reason: string) {
@@ -1072,8 +1075,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           <h3 id="product-storage">Penyimpanan pribadi</h3>
           <p>Google Sheets · Workbook privat milik akun Google Anda.</p>
           {pending || unavailable || needsRefresh
-            ? <p role="status">Periksa jurnal untuk memastikan status simpan terbaru.</p>
-            : <p>Checkpoint terverifikasi · versi {version} · {Math.max(0, initial.hosted.limit - version)} perubahan tersisa.</p>}
+          ? <p role="status">Periksa jurnal untuk memastikan status simpan terbaru.</p>
+          : <p>Checkpoint terverifikasi · versi {version} · {remainingChanges ?? 0} perubahan tersisa.</p>}
           <a className="button secondary" href={initial.hosted.spreadsheetUrl} target="_blank" rel="noopener noreferrer">Buka spreadsheet</a>
         </section>}
         <MvpGuide mode={initial?.hosted ? 'hosted' : hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
@@ -1208,7 +1211,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         : __GT2_DAILY_REST__
         ? 'Kandidat REST dummy memakai respons Drive dan Sheets dari fixture lokal. Gunakan angka dan nama fiktif. Sesi berakhir saat halaman dimuat ulang.'
         : 'Gunakan angka dan nama fiktif. Sesi tanpa penyimpanan browser berakhir saat halaman dimuat ulang.'}</p></>}
-    {limitReached && <p role="alert">Batas {initial?.hosted?.limit} perubahan Alpha tercapai. Riwayat, laporan dan ekspor tetap tersedia.</p>}
+    {(limitReached || nearLimit) && <div className={mvpShell ? 'product-status' : undefined} data-tone="warning" data-attention="true">
+      <p role={limitReached ? 'alert' : 'status'}>{limitReached
+        ? 'Batas penulisan jurnal tercapai. Riwayat dan laporan tetap bisa dibuka.'
+        : `${remainingChanges} perubahan tersisa. Simpan arsip jurnal sebelum mencapai batas.`}</p>
+      <Button onClick={() => backup('arsip')} disabled={busy || pending || unavailable || needsRefresh}>Unduh arsip jurnal</Button>
+    </div>}
     <div className={mvpShell ? 'product-status' : undefined}
       data-tone={pending || needsRefresh ? 'warning' : unavailable || statusError ? 'danger' : status === 'Perubahan terverifikasi.' ? 'success' : undefined}
       data-attention={pending || unavailable || needsRefresh ? 'true' : undefined}>

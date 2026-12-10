@@ -13,6 +13,8 @@ Setelah versi refinement dipublikasikan, buka ulang tab Connected lama sebelum m
 
 Pada kandidat refinement v02, **Rencana → Ubah jadwal** dan **Susun anggaran** atau **Ubah anggaran** membuka panel edit dengan nilai tersimpan. **Riwayat → Unduh rekap transaksi** mengekspor transaksi aktif sesuai filter setelah histori lengkap terverifikasi. Di Hosted Connected, **Pengaturan → Penyimpanan pribadi → Buka spreadsheet** membuka workbook privat yang terverifikasi untuk sesi tersebut.
 
+Pada kandidat kapasitas Hosted berikutnya, peringatan muncul saat sisa penulisan terverifikasi tinggal 20 perubahan. Pilih **Unduh arsip jurnal** untuk menyimpan salinan terverifikasi. Setelah batas tercapai, riwayat, laporan, dan arsip tetap tersedia. Jika simpan tertunda, periksa hasil simpan sebelum mengunduh arsip.
+
 ## Pilot lama dengan pengawas
 
 1. Pada perangkat A, buka origin lokal yang disiapkan pengawas, isi kode perangkat yang diberikan secara privat, dan pilih **Siapkan koneksi**. Gunakan akun uji M1 yang sudah disetujui. Aktifkan checkpoint lokal pada perangkat uji sesuai arahan pengawas.
