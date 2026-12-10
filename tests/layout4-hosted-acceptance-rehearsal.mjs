@@ -268,10 +268,11 @@ try {
     await verify(a, 1, 'Rp981.000', 'Rp80.000', 'Rp901.000');
     await post('Keluar', '400', '20');
     await verify(a, 2, 'Rp980.580', 'Rp80.000', 'Rp900.580');
+    if (candidate) await metric(a, 'Pengeluaran dan biaya', 'Rp420');
     await post('Pindah', '250', '10');
     await verify(a, 3, 'Rp980.570', 'Rp80.250', 'Rp900.320');
     await metric(a, 'Pemasukan', 'Rp1.000');
-    await metric(a, 'Pengeluaran', 'Rp400');
+    if (!candidate) await metric(a, 'Pengeluaran', 'Rp400');
     await metric(a, 'Pengeluaran dan biaya', 'Rp430');
 
     await click(a, 'Utang');
