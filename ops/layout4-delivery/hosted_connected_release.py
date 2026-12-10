@@ -21,22 +21,25 @@ PRODUCT_QC_ID = "70ed9d37-b851-43c2-a37a-e3f77eaa77a8"
 WORKFLOW = "gt2-hosted-connected.yml"
 JOB = "Publish Hosted Connected Alpha"
 COST_EVIDENCE = 7581725234
-UPDATE_JOB = "Update Hosted Connected Alpha PR 96"
-UPDATE_CANDIDATE = "d531a2ca11dddf79a32f987d640bdf426d914a2f"
-UPDATE_MANIFEST = "1b537f220f720bcb4f4e5d1347c58c05349e608eeaa4d946cf5d8adf496119ac"
-PREDECESSOR = "dc59129f-c739-48c3-bd37-a25890307bc5"
-PREDECESSOR_COMMIT = "dd3f5d4e3fcd596165327096fe15f295166127dc"
-PREDECESSOR_RUN = "47509622096"
-PREDECESSOR_MANIFEST = "45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87"
-RETAINED_DEPLOYMENTS = frozenset({PREDECESSOR, "50db98ee-5291-422e-95ab-80c5802964a3", "8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a"})
+UPDATE_JOB = "Update Hosted Connected Alpha PR 101"
+UPDATE_CANDIDATE = "c2b2d28d854fce99343449ce21f2a688b4cb269c"
+UPDATE_MANIFEST = "a445096e17bfda342ff15256e35e67e46c6fd07ab517f6bb57d6fbf8fb33ddc4"
+PREDECESSOR = "949edcad-ba61-4fff-9773-a6da4abb4596"
+PREDECESSOR_COMMIT = "d531a2ca11dddf79a32f987d640bdf426d914a2f"
+PREDECESSOR_RUN = "48522353861"
+PREDECESSOR_MANIFEST = "1b537f220f720bcb4f4e5d1347c58c05349e608eeaa4d946cf5d8adf496119ac"
+RETAINED_DEPLOYMENTS = frozenset({
+    PREDECESSOR, "dc59129f-c739-48c3-bd37-a25890307bc5",
+    "50db98ee-5291-422e-95ab-80c5802964a3", "8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a",
+})
 PREDECESSOR_ENTRIES = {
     "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
     "_headers": "000a18a148b04a3d907bf3b007c2d0de44164c67b79887e8812553afd9c75d55",
     "assets/hosted-app-BO93X1bU.css": "279b5ee3222d64b10add828d008a240a9c013348dd3867b216d5f68824ba61f9",
-    "assets/hosted-app-C_2ge5Jt.js": "5b7ef508b7f9c637138245fb2009206e24b75e53a8345e3b84dc38ca75bfdc3e",
-    "assets/index-CM1h0Hd4.js": "826fd874e4663eeff1832498624c6638735cc4976db947cad5519f87cfb434fb",
+    "assets/hosted-app-kwRXO0KS.js": "84fc9d8963fb06b8f3758e88c70ae79ef1159a67001809903806bf9d92f5e75c",
+    "assets/index-BqX0l2pZ.js": "3186d5f6a3105adf110a0dda6bc8a2e7226741256ed4d43e4ac5a6422489eadf",
     "assets/index-o0EWvGAa.css": "c3eeb1bc0283dfe3b8db4554fb980742769168012e4fa600efe05aebb52407db",
-    "index.html": "eb3a4a5fe63ec215e568f0429a84c36716bd085818d9fb5d5976930909b4d510",
+    "index.html": "9e3ca235754f6d1979299f1bff6c0de8fb23d90ef858af32562b680c33bd255e",
     "licenses/THIRD-PARTY.txt": "f68fb41c743192a94777fffe19577fb88d0e42454f26d10808303a770e72f272",
 }
 # This exact job failed parsing the review note before any Cloudflare request or upload.
@@ -79,8 +82,8 @@ def authorize(token, commit, digest, *, update=False):
                 "manifestSha256": digest, "candidatePosts": 1, "googleSmokeRuns": 0 if update else 1,
                 "scope": "drive.file", "data": "fictional", "additionalCostIdr": 0}
     if update:
-        require((pr_number, commit, digest) == (96, UPDATE_CANDIDATE, UPDATE_MANIFEST),
-                "Jalur update hanya untuk kandidat PR #96.")
+        require((pr_number, commit, digest) == (101, UPDATE_CANDIDATE, UPDATE_MANIFEST),
+                "Jalur update hanya untuk kandidat PR #101.")
         expected.update(previousDeployment=PREDECESSOR, previousManifestSha256=PREDECESSOR_MANIFEST)
     require(record == expected and
             all(type(record[key]) is int for key in ("candidatePosts", "googleSmokeRuns", "additionalCostIdr")),
@@ -143,7 +146,8 @@ class Target(daily.Target):
         return project.get("canonical_deployment")
 
     def deployments(self):
-        items = self.pages("/deployments?per_page=5")
+        # Keep room for the candidate and one unexpected deployment.
+        items = self.pages(f"/deployments?per_page={len(RETAINED_DEPLOYMENTS) + 2}")
         require(isinstance(items, list), "Daftar deployment Connected tidak sah.")
         return items
 
@@ -300,7 +304,7 @@ def main(mode, directory, expected=None):
     token = os.environ.get("GITHUB_TOKEN")
     require(token, "Token GitHub Actions diperlukan.")
     if update:
-        require((commit, digest) == (UPDATE_CANDIDATE, UPDATE_MANIFEST), "Jalur update hanya untuk kandidat PR #96.")
+        require((commit, digest) == (UPDATE_CANDIDATE, UPDATE_MANIFEST), "Jalur update hanya untuk kandidat PR #101.")
     if publish:
         review_deadline = authorize(token, commit, digest, update=True) if update else authorize(token, commit, digest)
         require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")
