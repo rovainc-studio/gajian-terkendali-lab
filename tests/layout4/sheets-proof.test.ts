@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Layout4, MemoryDevice, verifyArchive } from '../../engineering/layout4/client';
 import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
-import { ProofHttp } from '../../engineering/layout4/sheets-proof/http';
+import { ProofHttp, ProofHttpResponseTooLarge } from '../../engineering/layout4/sheets-proof/http';
 import { CAP, appProperties, batchCall, fileCreate, findHostedWorkbook, maxVersion, metadataGuard, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
 import { clock, expense, opening } from './fixtures';
 import { FILE, OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
@@ -92,6 +92,28 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     for (let version = 3; version <= 65; version++) await a.commit(draft(a, 'daily-' + version, '1'));
     expect(await b.adoptOwnedWorkbook()).toBe('current');
     expect(b.witness().head.version).toBe(65);
+    const beforeExport = provider.calls.length;
+    const archive = await b.exportArchive();
+    expect(provider.calls.slice(beforeExport).filter(call => call.channel === 'reads')).toHaveLength(7);
+    expect(verifyArchive(workbook.binding, archive, a.witness()).projection.difference).toBe('0');
+
+    let oversized = false;
+    let reads = 0;
+    const limited = async (call: Parameters<typeof provider.send>[0]) => {
+      const response = await provider.send(call);
+      if (call.channel === 'reads' && ++reads === 2) {
+        oversized = true;
+        throw new ProofHttpResponseTooLarge();
+      }
+      return response;
+    };
+    const fallback = await RestProofWorkbook.openHosted(FILE, RUN, limited, OWNER);
+    reads = 0;
+    const beforeFallback = provider.calls.length;
+    expect(await fallback.exportRaw()).toBe(archive);
+    expect(oversized).toBe(true);
+    expect(provider.calls.slice(beforeFallback).filter(call => call.channel === 'reads')).toHaveLength(12);
+    expect(provider.calls.slice(beforeFallback).filter(call => call.channel === 'writes')).toHaveLength(0);
     expect(maxVersion('hosted-alpha')).toBe(512);
     expect(() => metadataGuard(512, 'hosted-alpha')).not.toThrow();
     expect(() => metadataGuard(513, 'hosted-alpha')).toThrow(/512/);
@@ -303,6 +325,16 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
 });
 
 describe('Proof HTTP limits using an injected fetch', () => {
+  it('identifies an oversized successful response without retrying the request', async () => {
+    const payload = JSON.stringify({ notes: 'a'.repeat(LIMIT.routineBytes) });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(payload, { status: 200 }));
+    const now = Date.now();
+    const http = new ProofHttp({ token: 'mock-token', expiresAt: now + 10000 }, now + 10000,
+      new AbortController().signal, fetcher);
+    await expect(http.send(topology(FILE))).rejects.toBeInstanceOf(ProofHttpResponseTooLarge);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   function environment(statuses: number[], retryAfter?: string, lifetime = 1_000_000) {
     let now = 0;
     const sleep = vi.fn(async (ms: number) => { now += ms; });

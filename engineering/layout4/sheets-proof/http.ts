@@ -13,6 +13,10 @@ export class ProofHttpAuthorizationExpired extends Error {
   constructor() { super('Jendela pengujian atau otorisasi dummy berakhir.'); }
 }
 
+export class ProofHttpResponseTooLarge extends Error {
+  constructor() { super('Respons dummy melampaui batas byte. Verifikasi head sebelum melanjutkan.'); }
+}
+
 const permitted = /^https:\/\/(?:www\.googleapis\.com\/drive\/v3\/(?:about|files(?:\/[A-Za-z0-9_-]+(?:\/permissions)?)?)|sheets\.googleapis\.com\/v4\/spreadsheets\/[A-Za-z0-9_-]+(?::(?:getByDataFilter|batchUpdate))?)(?:\?[^#\s]*)?$/;
 
 async function boundedJson(response: Response, limit: number, count: (length: number) => void) {
@@ -27,12 +31,13 @@ async function boundedJson(response: Response, limit: number, count: (length: nu
       if (part.done) break;
       size += part.value.byteLength;
       count(part.value.byteLength);
-      check(size <= limit, 'Respons dummy melampaui batas byte.');
+      if (size > limit) throw new ProofHttpResponseTooLarge();
       parts.push(decoder.decode(part.value, { stream: true }));
     }
     return JSON.parse(parts.join('') + decoder.decode()) as unknown;
-  } catch {
+  } catch (error) {
     void reader.cancel().catch(() => undefined);
+    if (error instanceof ProofHttpResponseTooLarge) throw error;
     throw new Error('Respons dummy hilang, tidak sah, atau terlalu besar. Verifikasi head sebelum melanjutkan.');
   } finally {
     reader.releaseLock();

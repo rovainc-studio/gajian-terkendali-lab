@@ -11,7 +11,7 @@ import type { Active, Binding, Proof } from '../wire';
 import { TITLE, batchCall, decodeGrid, fileCreate, maxVersion, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
   updateCells, verifiedOwner, verifyGuards } from './protocol';
 import type { Call, Send, WorkbookProfile } from './protocol';
-import { ProofHttpError } from './http';
+import { ProofHttpError, ProofHttpResponseTooLarge } from './http';
 
 export { SimulatedAcknowledgmentLoss } from '../mock';
 type Identity = Readonly<{ fileId: string; run: string; sheetId: number }>;
@@ -218,21 +218,29 @@ export class RestProofWorkbook implements WorkbookTransport {
     const checkpoint = read('checkpoint');
     check(typeof checkpoint === 'string', 'Checkpoint arsip hilang.');
     const rows: string[] = [], guards: string[] = [], manifests: string[] = [];
-    for (let first = 0; first <= version; first += 8) {
-      const count = Math.min(8, version + 1 - first);
+    let pageSize = this.profile === 'hosted-alpha' ? 16 : 8;
+    for (let first = 0; first <= version;) {
+      const count = Math.min(pageSize, version + 1 - first);
       const r = first === 0 ? records(1, count - 1) : records(first, count);
       const g = series('guard', first, count);
       const m = series('manifest', first, Math.max(0, Math.min(count, active.segment - first)));
       // The fixture validates the full metadata set at both boundaries. The
       // anchored head and the archive replay verify the intervening rows.
       const includeMetadata = this.profile !== 'pilot-fixture';
-      const response = await this.cells(['proof', ...r, ...g, ...m], includeMetadata);
-      const sameHead = includeMetadata ? encodeEqual(this.head(response.cells, response.metadata), trusted)
-        : readDenseCell('proof', offset => at(response.cells, offset)) === encode(trusted);
+      const response = await this.cells(['proof', ...r, ...g, ...m], includeMetadata).catch((error: unknown) => {
+        if (!(error instanceof ProofHttpResponseTooLarge) || count <= 8) throw error;
+        // Retry the same read once at the original page size. Keep that size for the rest of this archive.
+        pageSize = 8;
+        return undefined;
+      });
+      if (!response) continue;
+      const { cells: pageCells, metadata } = response;
+      const sameHead = includeMetadata ? encodeEqual(this.head(pageCells, metadata), trusted)
+        : readDenseCell('proof', offset => at(pageCells, offset)) === encode(trusted);
       check(sameHead, 'Head bergerak selama ekspor arsip.');
       function append(target: string[], names: string[]) {
         for (const key of names) {
-          const literal = readDenseCell(key, offset => at(response.cells, offset));
+          const literal = readDenseCell(key, offset => at(pageCells, offset));
           check(typeof literal === 'string', 'Bagian arsip terpotong.');
           target.push(literal);
         }
@@ -240,6 +248,7 @@ export class RestProofWorkbook implements WorkbookTransport {
       append(rows, r);
       append(guards, g);
       append(manifests, m);
+      first += count;
     }
     const final = await this.cells(core);
     check(encodeEqual(this.head(final.cells, final.metadata), trusted) &&
