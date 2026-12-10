@@ -6,11 +6,12 @@ import { alphaBuildConfig } from './alpha/config.ts';
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const origin = 'https://gt2-connected-alpha.pages.dev';
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
   if (command !== 'build') throw new Error('Hosted Connected memerlukan build HTTPS tersendiri.');
   if (process.env.GT_ALPHA_ORIGIN !== origin) throw new Error('Gunakan origin Connected privat yang dipatok.');
   const config = alphaBuildConfig(origin, process.env.GT_ALPHA_GOOGLE_CLIENT_ID);
-  const output = at('./dist-layout4-hosted-connected');
+  const persistent = mode === 'hosted-session';
+  const output = at(persistent ? './dist-layout4-hosted-session' : './dist-layout4-hosted-connected');
   return {
     root: at('./layout4-connected'),
     base: '/',
@@ -21,6 +22,7 @@ export default defineConfig(({ command }) => {
       __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_HOSTED_QC__: false,
       __GT2_HOSTED_CONNECTED__: true, __GT2_CONNECTED_PILOT__: true, __GT2_CONNECTED_MVP__: true, __GT2_PRODUCT_COMPLETION__: false,
       __GT2_HOSTED_CONNECTED_ORIGIN__: JSON.stringify(origin), __GT2_HOSTED_CONNECTED_CLIENT_ID__: JSON.stringify(config.clientId),
+      __GT2_PERSISTENT_HOSTED_SESSION__: persistent,
     },
     resolve: { alias: { 'node:crypto': at('./layout4-review/browser-crypto.ts') } },
     build: { outDir: output, emptyOutDir: true, sourcemap: false, modulePreload: false },
@@ -37,7 +39,10 @@ export default defineConfig(({ command }) => {
         this.emitFile({ type: 'asset', fileName: 'licenses/THIRD-PARTY.txt', source: source.join('\n\n') });
       },
       async closeBundle() {
-        await Promise.all(['_headers', '404.html'].map(name => copyFile(at('./alpha/' + name), output + '/' + name)));
+        await Promise.all([
+          copyFile(at('./alpha/404.html'), output + '/404.html'),
+          copyFile(at(persistent ? './engineering/hosted-auth/_headers' : './alpha/_headers'), output + '/_headers'),
+        ]);
       },
     }],
   };

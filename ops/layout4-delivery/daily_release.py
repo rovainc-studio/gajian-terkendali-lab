@@ -420,11 +420,13 @@ class Target:
                 time.sleep(4)
         raise GateError("Hasil upload belum pasti. Periksa deployment sebelum mencoba lagi.")
 
-    def upload(self, directory, baseline, commit, message):
+    def upload(self, directory, baseline, commit, message, *, no_bundle=False):
         wrangler.verify_cli(wrangler.CLI)
         arguments = [str(common.ROOT / "node_modules/.bin/wrangler"), "pages", "deploy", str(directory),
                      "--project-name", self.project, "--branch", self.branch, "--commit-hash", commit,
                      "--commit-message", message, "--force"]
+        if no_bundle:
+            arguments.append("--no-bundle")
         try:
             with TemporaryDirectory() as isolated:
                 subprocess.run(arguments, cwd=isolated, env={"PATH": os.environ["PATH"], "CI": "true",

@@ -68,3 +68,17 @@ Prototipe di [prototypes/gt2-session](../prototypes/gt2-session) menukar kode fi
 Jalankan tes unit dengan `node --test --test-isolation=none prototypes/gt2-session/session.test.mjs`. Untuk demo lokal, buat sertifikat HTTPS sementara dengan SAN IP `127.0.0.1` dan jalankan `node prototypes/gt2-session/server.mjs <sertifikat> <kunci>`. Tes `browser-smoke.mjs` menerima kedua argumen yang sama serta `GT_BROWSER_TOOLS` jika Playwright Core ada di direktori terpisah. Jangan simpan kunci TLS lokal ke repositori.
 
 Server hanya mendengarkan loopback dan hanya memakai OAuth fixture. Sesi dan kunci enkripsi berada di memori proses, sehingga reload tab mempertahankan sesi dan restart server mengakhirinya. Integrasi produk masih memerlukan verifikasi JWT Access, penyimpanan sesi privat yang konsisten antarinstance, pengelolaan kunci, kebijakan revokasi dan kuota Rp0, serta pengujian dengan lingkup Google aktual yang terpisah.
+
+### Kandidat sesi Hosted Connected
+
+`npm run build:gt2-hosted-session` menghasilkan artefak terpisah dengan Worker pada `/auth/*`. Build memakai origin kanonis dan ID klien publik M1 yang sama dengan build statis. Worker memverifikasi JWT Access dan mencocokkan akun Google sebelum membuat sesi. D1 memegang hash ID sesi dan refresh token terenkripsi. Sesi berakhir setelah 30 menit. Logout menghapus sesi aplikasi dari D1. Grant Google dikelola melalui akun Google. Browser masih mengakses Drive dan Sheets secara langsung dengan token akses di memori.
+
+Prasyarat pada konfigurasi produksi proyek Pages privat yang sudah ada:
+
+1. Tambahkan callback `https://gt2-connected-alpha.pages.dev/auth/callback` pada klien OAuth web M1. Simpan client secret klien tersebut sebagai secret Pages `GT2_GOOGLE_CLIENT_SECRET`.
+2. Ikat database D1 khusus sesi pada paket Free sebagai `GT2_AUTH_DB` dan terapkan [skema sesi](../engineering/hosted-auth/schema.sql) pada database tersebut. Skema tidak memuat atau mengubah data finansial.
+3. Simpan kunci acak 32 byte dalam bentuk base64url sebagai secret Pages `GT2_AUTH_KEY`. Set `GT2_ACCESS_AUD` dari AUD aplikasi Access yang melindungi hostname kanonis. Pertahankan policy Access dan simpan semua secret hanya di konfigurasi provider.
+
+Mode `session-readiness` memeriksa keberadaan konfigurasi Pages secara baca-saja. Izin baca daftar D1 hanya diagnostik. Mode `session-preflight` mengikat hasil review PR #108 dan manifest kandidat ke PR #104 sebagai rollback. Mode `session-update` memerlukan catatan pemilik untuk satu upload dan menjalankan ulang preflight. Postflight memverifikasi byte statis dan Access, lalu memakai Service Auth pada `/auth/health` untuk memverifikasi JWT, kunci sesi, dan skema D1 secara baca-saja. Jalur OAuth pengguna tetap memerlukan identitas manusia pada JWT Access.
+
+Lakukan pengujian Google setelah postflight dengan akun uji yang diotorisasi. Untuk smoke autentikasi, blokir panggilan Drive dan Sheets dari browser sampai autentikasi, reload, dan logout terbukti. Worker hanya memakai Drive `about` untuk mencocokkan identitas. Pengujian workbook berikutnya memerlukan workbook fiktif dalam lingkup yang telah disetujui.

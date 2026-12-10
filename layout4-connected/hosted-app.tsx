@@ -6,23 +6,32 @@ import type { Setup } from '../engineering/layout4/finance';
 import { check } from '../engineering/layout4/wire';
 import { resolveBusinessDate } from '../engineering/m3_1-native/business-date';
 import { authorize, loadIdentity } from '../src/google/oauth';
+import type { GoogleSession } from '../src/google/oauth';
 import { Button, Input } from '../src/m2/ui';
 import { RupiahField } from '../layout4-daily/rupiah-field';
 import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError, hostedVersionCap } from './hosted-session';
+import { beginPersistentAuth, closePersistentAuth, restorePersistentAuth } from './persistent-auth';
 import './style.css';
 
 declare const __GT2_HOSTED_CONNECTED_ORIGIN__: string;
 declare const __GT2_HOSTED_CONNECTED_CLIENT_ID__: string;
+declare const __GT2_PERSISTENT_HOSTED_SESSION__: boolean;
 type Client = Layout4<WorkbookTransport, CheckpointDevice>;
 type Connection = Awaited<ReturnType<typeof hostedConnection>>;
 type Active = Awaited<ReturnType<Connection['open']>>;
 const accountKey = 'gt2-hosted-tab-account';
+const logoutKey = 'gt2-hosted-logout-pending';
+const persistent = typeof __GT2_PERSISTENT_HOSTED_SESSION__ === 'boolean' && __GT2_PERSISTENT_HOSTED_SESSION__;
 
 function tabAccount() {
   try {
     const value = sessionStorage.getItem(accountKey);
     return value && /^[0-9a-f]{64}$/.test(value) ? value : undefined;
   } catch { return undefined; }
+}
+
+function pendingLogout() {
+  try { return sessionStorage.getItem(logoutKey) === '1'; } catch { return false; }
 }
 
 export function hostedApp<Entry, History>(
@@ -41,6 +50,8 @@ export function hostedApp<Entry, History>(
     const [chooseAccount, setChooseAccount] = useState(false);
     const [reconnect, setReconnect] = useState(false);
     const [expiresAt, setExpiresAt] = useState<number>();
+    const [sessionOpen, setSessionOpen] = useState(false);
+    const [logoutPending, setLogoutPending] = useState(() => supported && persistent && pendingLogout());
     const controller = useRef<AbortController>(new AbortController());
     const opened = useRef<Active | undefined>(undefined);
     const locked = useRef(false);
@@ -51,7 +62,20 @@ export function hostedApp<Entry, History>(
       const reload = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
       window.addEventListener('pagehide', close);
       window.addEventListener('pageshow', reload);
-      void loadIdentity().then(() => setReady(true)).catch((error: Error) => setMessage(error.message));
+      if (persistent) {
+        if (pendingLogout()) setReady(true);
+        else run(async () => {
+          const signal = controller.current.signal;
+          try {
+            const token = await restorePersistentAuth(signal);
+            if (token) await connectToken(token, signal, token.owner);
+          } finally {
+            if (!signal.aborted) setReady(true);
+          }
+        });
+      } else {
+        void loadIdentity().then(() => setReady(true)).catch((error: Error) => setMessage(error.message));
+      }
       return () => {
         window.removeEventListener('pagehide', close);
         window.removeEventListener('pageshow', reload);
@@ -109,21 +133,34 @@ export function hostedApp<Entry, History>(
       }
     }
 
+    async function connectToken(token: GoogleSession, signal: AbortSignal, serverIdentity?: string) {
+      signal.throwIfAborted();
+      if (persistent) setSessionOpen(true);
+      const next = await hostedConnection(token, signal, account, serverIdentity);
+      signal.throwIfAborted();
+      if (next.found) await open(next);
+      else {
+        check(!account, 'Workbook yang sebelumnya terhubung belum ditemukan. Periksa akses sebelum melanjutkan.');
+        setConnection(next);
+      }
+      signal.throwIfAborted();
+      setChooseAccount(false);
+      setExpiresAt(token.expiresAt);
+    }
+
     function login() {
+      if (logoutPending) return;
       run(async () => {
         clearConnection();
         const signal = controller.current.signal;
-        const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal, account && !chooseAccount ? '' : 'select_account');
-        const next = await hostedConnection(token, signal, account);
-        signal.throwIfAborted();
-        if (next.found) await open(next);
-        else {
-          check(!account, 'Workbook yang sebelumnya terhubung belum ditemukan. Periksa akses sebelum melanjutkan.');
-          setConnection(next);
+        if (persistent) {
+          const token = await restorePersistentAuth(signal);
+          if (token) await connectToken(token, signal, token.owner);
+          else await beginPersistentAuth(signal);
+        } else {
+          const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal, account && !chooseAccount ? '' : 'select_account');
+          await connectToken(token, signal);
         }
-        signal.throwIfAborted();
-        setChooseAccount(false);
-        setExpiresAt(token.expiresAt);
       });
     }
 
@@ -143,6 +180,17 @@ export function hostedApp<Entry, History>(
       rememberAccount(undefined);
       setChooseAccount(false);
       setMessage('');
+      if (persistent) {
+        setLogoutPending(true);
+        try { sessionStorage.setItem(logoutKey, '1'); } catch { /* Cookie still needs to be revoked. */ }
+        run(async () => {
+          await closePersistentAuth(controller.current.signal);
+          try { sessionStorage.removeItem(logoutKey); } catch { /* The server session is already closed. */ }
+          setSessionOpen(false);
+          setLogoutPending(false);
+          setMessage('Sesi Google sudah ditutup.');
+        });
+      }
     }
 
     function setup(event: FormEvent<HTMLFormElement>) {
@@ -167,7 +215,7 @@ export function hostedApp<Entry, History>(
     if (active) return <>
       <section className="connected-session" aria-label="Sesi Google">
         {reconnect && <Button onClick={login} disabled={busy}>Hubungkan ulang Google</Button>}
-        <Button onClick={endSession}>Tutup sesi Google</Button>
+        <Button onClick={endSession} disabled={persistent && busy}>Tutup sesi Google</Button>
       </section>
       <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
         hosted: { limit: hostedVersionCap, spreadsheetUrl: active.session.spreadsheetUrl, notice: active.session.outcome === 'conflict'
@@ -185,10 +233,10 @@ export function hostedApp<Entry, History>(
         <p>Gunakan data fiktif. Jurnal tersimpan di spreadsheet privat milik akun Google Anda.</p>
         <p role="status">{busy ? 'Memverifikasi koneksi…' : message}</p>
         {!connection ? <>
-          <Button disabled={!ready || busy} variant="primary" onClick={login}>
+          <Button disabled={!ready || busy || logoutPending} variant="primary" onClick={login}>
             {account ? chooseAccount ? 'Pilih akun Google' : 'Hubungkan ulang Google' : 'Masuk dengan Google'}
           </Button>
-          {account && <Button disabled={busy} onClick={endSession}>Tutup sesi Google</Button>}
+          {(account || sessionOpen || logoutPending) && <Button disabled={busy} onClick={endSession}>Tutup sesi Google</Button>}
         </> :
           <form onSubmit={setup}>
             <fieldset disabled={busy}>

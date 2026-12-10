@@ -8,13 +8,16 @@ import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
 
 const origin = 'https://gt2-connected-alpha.pages.dev';
-const sessionUx = process.argv.includes('--session-ux');
+const persistentUx = process.argv.includes('--persistent-ux');
+const sessionUx = process.argv.includes('--session-ux') || persistentUx;
 const manifest = sessionUx ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
 assert.match(manifest ?? '', /^[a-f0-9]{64}$/);
 assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE to the verified PR #94 build directory.');
 const bundle = resolve(process.env.GT_ACCEPTANCE_BUNDLE);
 const python = process.env.GT_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
-assert.equal(execFileSync(python, ['-B', 'ops/layout4-delivery/hosted_connected_release.py', 'manifest', bundle],
+const manifestArgs = persistentUx ? ['ops/layout4-delivery/hosted_session_manifest.py', bundle] :
+  ['ops/layout4-delivery/hosted_connected_release.py', 'manifest', bundle];
+assert.equal(execFileSync(python, ['-B', ...manifestArgs],
   { encoding: 'utf8' }).trim(), manifest);
 
 const { chromium } = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'))('playwright-core');
@@ -40,6 +43,9 @@ try {
   const provider = new SheetsProvider('hosted-alpha', runId);
   const trace = [];
   const prompts = [];
+  let sessionStarts = 0;
+  let sessionRefreshes = 0;
+  let sessionLogouts = 0;
   let refuseNext = false;
   const byRole = { A: { drive: 0, reads: 0, writes: 0 }, B: { drive: 0, reads: 0, writes: 0 } };
   const routeFailures = [];
@@ -54,6 +60,8 @@ try {
 
   async function open(role, viewport) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+    let authenticated = false;
+    const csrf = 'a'.repeat(43);
     await context.exposeBinding('recordFixturePrompt', (_source, prompt) => { prompts.push(prompt); });
     await context.route('**/*', async route => {
       const request = route.request();
@@ -65,7 +73,35 @@ try {
           return await route.fulfill({ path: join(bundle, url.pathname === '/' ? 'index.html' : url.pathname.slice(1)), headers });
         }
         if (method === 'GET' && url.href === 'https://accounts.google.com/gsi/client') {
+          assert.equal(persistentUx, false, 'Persistent authentication must never load GIS.');
           return await route.fulfill({ body: identity, contentType: 'text/javascript' });
+        }
+        if (persistentUx && url.href === 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=' +
+            encodeURIComponent(origin + '/auth/callback') && method === 'GET') {
+          authenticated = true;
+          return await route.fulfill({ status: 303, headers: { location: origin + '/' } });
+        }
+        if (persistentUx && url.origin === origin && url.pathname.startsWith('/auth/')) {
+          const noStore = { 'cache-control': 'no-store' };
+          if (url.pathname === '/auth/state' && method === 'GET') {
+            return await route.fulfill({ json: authenticated ? { authenticated, csrf } : { authenticated }, headers: noStore });
+          }
+          assert.equal(method, 'POST');
+          if (url.pathname === '/auth/start') {
+            sessionStarts++;
+            return await route.fulfill({ json: { next: 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=' +
+              encodeURIComponent(origin + '/auth/callback') }, headers: noStore });
+          }
+          assert(authenticated);
+          assert.equal((await request.allHeaders())['x-gt2-csrf'], csrf);
+          if (url.pathname === '/auth/refresh') {
+            sessionRefreshes++;
+            return await route.fulfill({ json: { token: 'fixture-token', expiresAt: Date.now() + 3600000, owner: dataset }, headers: noStore });
+          }
+          assert.equal(url.pathname, '/auth/logout');
+          sessionLogouts++;
+          authenticated = false;
+          return await route.fulfill({ json: { authenticated }, headers: noStore });
         }
 
         const drive = url.origin === 'https://www.googleapis.com';
@@ -148,7 +184,36 @@ try {
     await confirmed(a);
   }
 
-  if (sessionUx) {
+  if (persistentUx) {
+    await click(a, 'Pengaturan');
+    assert.equal(await a.getByRole('link', { name: 'Buka spreadsheet', exact: true }).getAttribute('href'),
+      'https://docs.google.com/spreadsheets/d/' + FILE + '/edit');
+    const before = byRole.A.writes;
+    const beforeRefresh = sessionRefreshes;
+    await a.reload();
+    await verify(a, 0, 'Rp980.000', 'Rp80.000', 'Rp900.000');
+    assert.equal(sessionStarts, 1);
+    assert.equal(sessionRefreshes, beforeRefresh + 1);
+    assert.equal(byRole.A.writes, before);
+    assert.equal(await a.evaluate(() => Object.values(sessionStorage).concat(Object.values(localStorage))
+      .some(value => value.includes('fixture-token'))), false);
+    await click(a, 'Tutup sesi Google');
+    await a.getByRole('status').getByText('Sesi Google sudah ditutup.').waitFor();
+    await a.reload();
+    await a.getByRole('button', { name: 'Masuk dengan Google', exact: true }).waitFor();
+    assert.equal(sessionLogouts, 1);
+    refuseNext = true;
+    await login(a);
+    await click(a, 'Tutup sesi Google');
+    await a.getByRole('status').getByText('Sesi Google sudah ditutup.').waitFor();
+    assert.equal(sessionStarts, 2);
+    assert.equal(sessionLogouts, 2);
+    assert.equal(byRole.A.writes, before);
+    assert.deepEqual(prompts, []);
+    assert.deepEqual(routeFailures, []);
+    assert.deepEqual(pageErrors, []);
+    console.log(JSON.stringify({ manifest, sessionStarts, sessionRefreshes, sessionLogouts, syntheticWriteBatches: byRole.A.writes, realProviderCalls: 0 }));
+  } else if (sessionUx) {
     const before = trace.length;
     const fixtureOwner = provider.principal;
     await click(a, 'Pengaturan');
