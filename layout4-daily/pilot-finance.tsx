@@ -480,8 +480,8 @@ function Distribution({ rows, label }: { rows: readonly [string, bigint][]; labe
   </figure>;
 }
 
-function ExpenseBreakdown({ source, period, today, monthly }: {
-  source: ReturnType<typeof reportEvents>; period: Cycle; today: string; monthly: boolean;
+function ExpenseBreakdown({ source, period, today, monthly, summary = false }: {
+  source: ReturnType<typeof reportEvents>; period: Cycle; today: string; monthly: boolean; summary?: boolean;
 }) {
   const categories = new Map<string, bigint>();
   const timeline = new Map<string, bigint>();
@@ -498,9 +498,11 @@ function ExpenseBreakdown({ source, period, today, monthly }: {
     byCategory(names?.label ?? 'Tanpa kategori', ordinary);
     byCategory(names?.feeLabel ?? 'Biaya transaksi', transactionFees);
     byCategory('Biaya utang', financingFees);
-    const key = monthly ? event.date.slice(0, 7) : event.date;
-    const expense = expenseOf(flow);
-    if (expense > 0n) timeline.set(key, (timeline.get(key) ?? 0n) + expense);
+    if (!summary) {
+      const key = monthly ? event.date.slice(0, 7) : event.date;
+      const expense = expenseOf(flow);
+      if (expense > 0n) timeline.set(key, (timeline.get(key) ?? 0n) + expense);
+    }
   }
   const total = [...categories.values()].reduce((sum, value) => sum + value, 0n);
   if (!total) return <p>Belum ada pengeluaran terklasifikasi pada periode ini.</p>;
@@ -514,7 +516,7 @@ function ExpenseBreakdown({ source, period, today, monthly }: {
   return <>
     <Distribution label="Pengeluaran per kategori" rows={[...categories].sort((a, b) =>
       a[1] === b[1] ? a[0].localeCompare(b[0]) : a[1] > b[1] ? -1 : 1)} />
-    {list(monthly ? 'Pengeluaran per bulan' : 'Hari dengan pengeluaran',
+    {!summary && list(monthly ? 'Pengeluaran per bulan' : 'Hari dengan pengeluaran',
       [...timeline].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) =>
         [monthly ? months[Number(key.slice(5, 7)) - 1] + ' ' + key.slice(0, 4) : calendarLabel(key), value]))}
   </>;
@@ -647,6 +649,10 @@ export function ProductInsights({ state, records, tracked, operational, openRepo
           <div><dt>Pokok utang dibayar</dt><dd>{amount(actual.principal)}</dd></div>
         </dl>
         {source && period && <DashboardTrend source={source} period={{ ...period, start: from }} today={state.today} monthly={mode === 'year'} tracked={tracked} />}
+        {source && period && <details className="product-expense-detail">
+          <summary>Distribusi pengeluaran</summary>
+          <ExpenseBreakdown source={source} period={{ ...period, start: from }} today={state.today} monthly={mode === 'year'} summary />
+        </details>}
         {actual.unknown !== '0' && <p>Debit belum terklasifikasi {amount(actual.unknown)}</p>}
       </> : <p>Histori lengkap diperlukan untuk menghitung periode ini.</p>}
     </section>
@@ -690,6 +696,17 @@ const reportMetrics = [
   ['unmapped', 'Biaya tanpa pemetaan anggaran'],
 ] as const;
 
+function AllocationBar({ shares }: { shares: BudgetShares }) {
+  const values = shares.map(value => BigInt(value));
+  const total = values.reduce((sum, value) => sum + value, 0n);
+  if (!total) return null;
+  return <div className="product-allocation-track" aria-hidden="true">
+    {values.map((value, index) => <span key={index} data-color={index} style={{
+      flexGrow: Number(value * 10000n / total),
+    }} />)}
+  </div>;
+}
+
 export function PilotReports({ state, records, write, load, readOnly, productFixture, section, status, busy }: {
   state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean;
   productFixture: boolean; section?: 'budget' | 'report'; status?: string; busy?: boolean;
@@ -731,6 +748,7 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
   const plan = state.pilot?.budgets.find(row => row.start === current?.start);
   const savedBasis = plan && basisFor(currentActual, state.estimate, plan.includeExtra);
   const shareNames = ['Kebutuhan dan cicilan', 'Keinginan', 'Simpanan'] as const;
+  const preview = basis.total && preset !== 'manual' ? allocate(basis.total, preset) : undefined;
   const budgetForm = !readOnly && current && currentActual && basis.total && <form onSubmit={event => {
     const data = form(event);
     const shares: BudgetShares = preset === 'manual'
@@ -749,8 +767,11 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
       {(['needs', 'wants', 'savings'] as const).map((name, index) => <Rupiah key={name}
         formatted={productFixture || section !== undefined} label={shareNames[index] + ' (Rp)'} name={name} value={plan?.shares[index]} />)}
       <p><label className="storage"><input type="checkbox" name="overage" /> Konfirmasi alokasi di atas dasar jika ada</label></p>
-    </div> : <dl>{allocate(basis.total, preset).map((value, index) =>
-      <div key={shareNames[index]}><dt>{shareNames[index]}</dt><dd>{amount(value)}</dd></div>)}</dl>}
+    </div> : preview && <>
+      <AllocationBar shares={preview} />
+      <dl className="product-allocation-amounts">{preview.map((value, index) =>
+        <div key={shareNames[index]}><dt>{shareNames[index]}</dt><dd>{amount(value)}</dd></div>)}</dl>
+    </>}
     <Button type="submit" disabled={busy}>Simpan rencana anggaran</Button>
     {section === 'budget' && <p role="status">{busy ? 'Sedang memverifikasi…' : status}</p>}
   </form>;
