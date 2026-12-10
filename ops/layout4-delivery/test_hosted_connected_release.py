@@ -165,21 +165,44 @@ class HostedConnectedReleaseTests(unittest.TestCase):
         target.upload.assert_called_once_with(Path("fixture"), set(gate.RETAINED_DEPLOYMENTS), gate.UPDATE_CANDIDATE, "GT2 Hosted Connected 123")
         self.assertTrue(postflight.call_args.kwargs["update"])
 
+    def test_update_preflight_accepts_only_current_candidate_and_never_uploads(self):
+        target = Mock()
+        entries = {"index.html": "dummy"}
+        with (patch.object(gate, "manifest", return_value=entries),
+              patch.object(gate.common, "manifest_digest", return_value=gate.UPDATE_MANIFEST),
+              patch.object(gate.common, "dispatch_commit", return_value="a" * 40),
+              patch.dict(gate.os.environ, {"GITHUB_TOKEN": "fixture", "GT2_HOSTED_CANDIDATE": gate.PREDECESSOR_COMMIT}),
+              patch.object(gate, "authorize") as authorize, patch.object(gate, "live", return_value=target) as live):
+            with self.assertRaisesRegex(gate.GateError, "PR #96"):
+                gate.main("update-preflight", Path("fixture"), gate.UPDATE_MANIFEST)
+            live.assert_not_called()
+            with patch.dict(gate.os.environ, {"GT2_HOSTED_CANDIDATE": gate.UPDATE_CANDIDATE}):
+                gate.main("update-preflight", Path("fixture"), gate.UPDATE_MANIFEST)
+            live.assert_called_once_with("fixture", "a" * 40, entries, update=True)
+            authorize.assert_not_called()
+            target.upload.assert_not_called()
+
     def test_predecessor_must_match_current_project_and_verified_identity(self):
         previous = {"id": gate.PREDECESSOR, "url": f"https://{gate.PREDECESSOR[:8]}.{gate.HOST}", "environment": "production",
                     "latest_stage": {"status": "success"}, "deployment_trigger": {"metadata": {
                         "branch": "main", "commit_hash": gate.PREDECESSOR_COMMIT, "commit_message": f"GT2 Hosted Connected {gate.PREDECESSOR_RUN}",
                     }}}
         service = Mock()
-        retained = {"id": next(iter(gate.RETAINED_DEPLOYMENTS - {gate.PREDECESSOR}))}
-        service.deployments.return_value = [retained, previous]
+        retained = [{"id": identity} for identity in sorted(gate.RETAINED_DEPLOYMENTS - {gate.PREDECESSOR})]
+        service.deployments.return_value = [previous, *retained]
         service.production.return_value = previous
         self.assertEqual(gate.predecessor_host(service), f"{gate.PREDECESSOR[:8]}.{gate.HOST}")
         service.production.return_value = {"id": "unrelated"}
         with self.assertRaisesRegex(gate.GateError, "bukan pendahulu"):
             gate.predecessor_host(service)
         service.production.return_value = previous
-        for inventory in ([previous], [previous, {"id": "other"}], [previous, retained, {"id": "other"}]):
+        for inventory in ([previous], [previous, retained[0]], [previous, *retained, {"id": "other"}]):
             service.deployments.return_value = inventory
             with self.assertRaisesRegex(gate.GateError, "bukan pendahulu"):
                 gate.predecessor_host(service)
+
+    def test_inventory_looks_past_the_four_expected_postflight_deployments(self):
+        target = gate.Target("fixture-account", "fixture-token", {})
+        with patch.object(target, "pages", return_value=[]) as pages:
+            self.assertEqual(target.deployments(), [])
+        pages.assert_called_once_with("/deployments?per_page=5")
