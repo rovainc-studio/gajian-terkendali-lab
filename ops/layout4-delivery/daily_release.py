@@ -363,25 +363,35 @@ class Target:
         client_id = self.auth["CF-Access-Client-Id"]
         if evidence_id:
             return access_window_from_owner(git_token, evidence_id, client_id)
-        query = urlencode({"name": "GT2 GitHub Actions", "per_page": 10})
-        status, _, body = common.request(
-            f"https://api.cloudflare.com/client/v4/accounts/{self.account}/access/service_tokens?{query}",
-            {"Authorization": f"Bearer {self.token}"},
-        )
-        require(status not in (401, 403),
-                "Scope token Pages saat ini tidak dapat membaca waktu kedaluwarsa Access. Bukti kredensial Access diperlukan.")
-        require(status == 200, f"Cloudflare menolak pembacaan metadata Access (HTTP {status}).")
-        document = json.loads(body)
-        items = document.get("result")
-        require(document.get("success") is True and isinstance(items, list), "Metadata token Access tidak sah.")
-        matches = [item for item in items if item.get("client_id") == client_id]
-        require(len(matches) == 1 and matches[0].get("name") == "GT2 GitHub Actions" and
-                matches[0].get("enabled") is not False and matches[0].get("expires_at"),
-                "Waktu kedaluwarsa kredensial Access yang digunakan belum dapat diverifikasi.")
+        name = "GT2 GitHub Actions"
+        matches = []
+        for page in range(1, 5):
+            query = urlencode({"name": name, "per_page": 10, "page": page})
+            status, _, body = common.request(
+                f"https://api.cloudflare.com/client/v4/accounts/{self.account}/access/service_tokens?{query}",
+                {"Authorization": f"Bearer {self.token}"},
+            )
+            require(status not in (401, 403),
+                    "Scope token Pages saat ini tidak dapat membaca waktu kedaluwarsa Access. Bukti kredensial Access diperlukan.")
+            require(status == 200, f"Cloudflare menolak pembacaan metadata Access (HTTP {status}).")
+            document = json.loads(body)
+            items = document.get("result")
+            require(document.get("success") is True and isinstance(items, list) and
+                    all(isinstance(item, dict) for item in items), "Metadata token Access tidak sah.")
+            matches.extend(item for item in items if item.get("client_id") == client_id)
+            if len(items) < 10:
+                break
+        else:
+            raise GateError("Daftar metadata token Access melebihi batas pemeriksaan.")
+        require(matches, "Client ID dari Actions tidak ditemukan dalam metadata token Access yang difilter.")
+        require(len(matches) == 1 and matches[0].get("name") == name, "Identitas token Access dari Actions tidak unik atau nama token berbeda.")
+        metadata = matches[0]
+        require(metadata.get("enabled") is not False, "Metadata Cloudflare menunjukkan token Access dari Actions dinonaktifkan.")
+        require(metadata.get("expires_at"), "Metadata token Access yang cocok tidak menyertakan waktu kedaluwarsa.")
         # An identifier survives secret rotation. During overlap, a valid probe may still use the older secret.
-        overlap = matches[0].get("previous_client_secret_expires_at")
+        overlap = metadata.get("previous_client_secret_expires_at")
         require(overlap, "Metadata provider tidak membuktikan jendela secret Access yang dipakai. Bukti owner diperlukan.")
-        token_expiry, old_expiry = timestamp(matches[0]["expires_at"]), timestamp(overlap)
+        token_expiry, old_expiry = timestamp(metadata["expires_at"]), timestamp(overlap)
         return min(token_expiry, old_expiry) if old_expiry > now() else token_expiry
 
     def observe(self, baseline, commit, message):
