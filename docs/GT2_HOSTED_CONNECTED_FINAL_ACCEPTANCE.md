@@ -55,6 +55,18 @@ Oracle fungsi lulus di fixture. Dari tujuh batch tulis sintetis, satu adalah see
 
 Pembaca baru memakai kembali identitas Drive yang sudah diverifikasi dengan token Google yang sama untuk membuka file dan memulai replay checkpoint. Pada kedua tahap itu, metadata dan izin workbook tetap diperiksa langsung. Setelah replay, aplikasi memeriksa ulang identitas, metadata, izin, dan head sebelum menyimpan checkpoint. Pemeriksaan histori, unduh arsip, dan penulisan tetap memeriksa akun serta izin langsung. Gate pembaca tetap 12 Drive dan 0 tulis. Gunakan `--candidate --drive-budget` pada rehearsal untuk membuktikan kedua profil masih dalam batas sebelum acceptance aktual.
 
+### Precheck perangkat lokal untuk PR #116
+
+Gunakan Windows atau Local Codex yang bisa membuka `https://gt2-connected-alpha.pages.dev/`. Siapkan Node 24, Python 3, GitHub CLI yang dapat membaca repository, Playwright Core melalui `GT_BROWSER_TOOLS`, dan Edge atau Chromium yang sudah terpasang. Set `CHROMIUM_PATH` jika perlu memilih browser. Siapkan artefak dari merge PR #116 `c9a1a6b72591152b6acd2d73b2d7e0f2ced67c92` menggunakan `npm run build:gt2-hosted-connected`, `GT_ALPHA_ORIGIN=https://gt2-connected-alpha.pages.dev`, dan ID klien publik M1 yang sudah tercatat di [infrastruktur](INFRASTRUCTURE.md). Set `GT_ACCEPTANCE_BUNDLE` ke direktori artefak hasil build, lalu jalankan `node tests/layout4-hosted-local-precheck.mjs` dari checkout yang memiliki runner.
+
+Pemilik menyelesaikan Cloudflare Access pada jendela uji. Runner memeriksa postflight GitHub, manifest lokal, serta byte halaman dan aset yang disajikan melalui akses browser. Jendela uji dipisah dari profil biasa, dan permintaan GIS aplikasi, Drive, serta Sheets diblokir. Keluaran hanya memuat SHA, manifest, jumlah aset, dan hasil readback. Bila byte sudah berubah atau origin gagal dijangkau, hentikan dan ikat ulang kandidat melalui gate yang berlaku.
+
+Siapkan tindakan pemilik dalam satu sesi lokal setelah prasyarat siap:
+
+1. Buka origin privat di perangkat utama dan selesaikan Access untuk precheck. Untuk penerimaan perangkat fisik, buka origin yang sama di perangkat kedua.
+2. Catat izin Google baru di Issue #41 yang terikat SHA, manifest, satu akun uji, satu workbook fiktif privat, scope `drive.file`, dan anggaran yang diperiksa pengawas. Bukti fixture PR #116 untuk alur produk adalah A 62 Drive, 25 baca, 7 tulis dan B 12 Drive, 6 baca, 0 tulis. Pertahankan plafon lama 76 Drive, 64 baca dan 13 tulis gabungan, alokasi profil, pacing, serta guard percobaan tunggal. Verifikasi dan aktifkan pengawas transport aktual sebelum pemilik memberi consent Google. Precheck browser di atas hanya mengesahkan Access dan artefak. Replay fixture hanya mengesahkan bentuk trace dan penolakan anggaran.
+3. Untuk kapasitas, gunakan persetujuan baru bagi kandidat terisolasi dan workbook fiktif baru. Lampirkan kuota total, batas per sesi OAuth, nomor head, skenario recovery tanpa kirim ulang, dan perkiraan Rp0. Profil kapasitas fixture dan acceptance produk memakai penanda berbeda. Tunggu pengawas Google yang hanya mengizinkan satu workbook dan membatasi seluruh panggilan sebelum membuka consent untuk kapasitas.
+
 ## PR #96 dan keputusan kontinuitas sesi
 
 Pemilik mengonfirmasi bahwa transaksi pada PR #94 masih ada setelah reload dan login ulang. Ini bukti persistensi yang diamati pemilik. [Laporan pemilik](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/96#issuecomment-7436865205)

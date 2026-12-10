@@ -223,6 +223,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 @media (prefers-reduced-motion: no-preference) {
   .product-shell .product-mini-track > span { transform-origin: bottom; animation: product-chart-in .7s ease-out; transition: height .25s ease; }
   .product-shell :is(.product-distribution svg, .product-balance-trend svg) { animation: product-fade-in .65s ease-out; }
+  .product-shell .product-donut-segment { transform-origin: 60px 60px; animation: product-donut-in .72s cubic-bezier(.2,.8,.2,1); }
   .product-shell .product-view:not([hidden]) { animation: product-fade-in .18s ease-out; }
   .product-shell dialog.product-sheet[open] { animation: product-sheet-in .38s cubic-bezier(.2,.8,.2,1); }
   .product-shell dialog.product-sheet[open]:not([data-dragging]) { transition: translate .22s cubic-bezier(.2,.8,.2,1); }
@@ -234,6 +235,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 @keyframes product-status-spin { to { transform: rotate(1turn); } }
 @keyframes product-status-check { from { opacity: 0; transform: scale(.75); } to { opacity: 1; transform: scale(1); } }
 @keyframes product-chart-in { from { transform: scaleY(0); } }
+@keyframes product-donut-in { from { opacity: 0; transform: scale(.9); } }
 @keyframes product-fade-in { from { opacity: .2; } to { opacity: 1; } }
 @keyframes product-sheet-in { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
 
