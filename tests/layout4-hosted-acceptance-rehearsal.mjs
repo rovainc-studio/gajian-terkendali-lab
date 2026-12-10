@@ -10,7 +10,8 @@ import { createServer } from 'vite';
 const origin = 'https://gt2-connected-alpha.pages.dev';
 const persistentUx = process.argv.includes('--persistent-ux');
 const sessionUx = process.argv.includes('--session-ux') || persistentUx;
-const manifest = sessionUx ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
+const candidate = process.argv.includes('--candidate');
+const manifest = sessionUx || candidate ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
 assert.match(manifest ?? '', /^[a-f0-9]{64}$/);
 assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE to the verified PR #94 build directory.');
 const bundle = resolve(process.env.GT_ACCEPTANCE_BUNDLE);
@@ -59,7 +60,7 @@ try {
   });
 
   async function open(role, viewport) {
-    const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+    const context = await browser.newContext({ viewport, serviceWorkers: 'block', ...(candidate && role === 'B' ? { reducedMotion: 'reduce' } : {}) });
     let authenticated = false;
     const csrf = 'a'.repeat(43);
     await context.exposeBinding('recordFixturePrompt', (_source, prompt) => { prompts.push(prompt); });
@@ -168,8 +169,11 @@ try {
   await verify(a, 0, 'Rp980.000', 'Rp80.000', 'Rp900.000');
 
   async function post(kind, nominal, fee) {
-    await click(a, 'Catat');
+    const quick = candidate && kind === 'Masuk';
+    if (quick) await click(a.getByRole('group', { name: 'Catat cepat' }), kind);
+    else await click(a, 'Catat');
     const form = journal(a);
+    if (quick) assert.equal(await form.getByLabel('Nominal (Rp)', { exact: true }).evaluate(input => input === document.activeElement), true);
     await form.getByRole('radio', { name: kind, exact: true }).check();
     await form.getByLabel('Nominal (Rp)', { exact: true }).fill(nominal);
     if (kind === 'Pindah') {
@@ -182,6 +186,7 @@ try {
     }
     await click(form, 'Simpan transaksi');
     await confirmed(a);
+    if (candidate) assert.equal(await a.locator('.product-status-check').count(), 1);
   }
 
   if (persistentUx) {
@@ -314,6 +319,7 @@ try {
     const b = await open('B', { width: 390, height: 844 });
     await login(b);
     await verify(b, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
+    if (candidate) assert.equal(await b.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
     await click(b, 'Riwayat');
     const history = b.getByRole('region', { name: 'Riwayat transaksi aktif' });
     assert.equal(await history.getByRole('button', { name: /Rp1\.000\b/ }).count(), 1);

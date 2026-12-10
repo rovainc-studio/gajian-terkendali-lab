@@ -227,7 +227,11 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   .product-shell dialog.product-sheet[open] { animation: product-sheet-in .38s cubic-bezier(.2,.8,.2,1); }
   .product-shell :is(.product-quick-action, .product-nav button) { transition: transform .18s ease; }
   .product-shell :is(.product-quick-action, .product-nav button):active { transform: scale(.96); transition-duration: 90ms; }
+  .product-shell .product-status-spinner { animation: product-status-spin .65s linear infinite; }
+  .product-shell .product-status-check { animation: product-status-check .22s cubic-bezier(.2,.8,.2,1); }
 }
+@keyframes product-status-spin { to { transform: rotate(1turn); } }
+@keyframes product-status-check { from { opacity: 0; transform: scale(.75); } to { opacity: 1; transform: scale(1); } }
 @keyframes product-chart-in { from { transform: scaleY(0); } }
 @keyframes product-fade-in { from { opacity: .2; } to { opacity: 1; } }
 @keyframes product-sheet-in { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }

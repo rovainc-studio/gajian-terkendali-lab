@@ -6,7 +6,7 @@ on:
       mode:
         description: Build only, inspect private infrastructure, or publish the approved candidate
         type: choice
-        options: [verify, preflight, publish, update-preflight, update, session-readiness, session-preflight, session-update, session-observe, session-rollback]
+        options: [verify, preflight, publish, update-preflight, update, session-readiness, session-preflight, session-update, session-observe, session-rollback, daily-preflight, daily-update]
         default: verify
       reviewed_sha:
         description: Exact reviewed candidate merge SHA
@@ -142,8 +142,8 @@ jobs:
         run: python3 -B ops/layout4-delivery/hosted_session_rollback.py
 
   live:
-    name: ${{ inputs.mode == 'session-update' && 'Update Hosted Connected with persistent sessions' || inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 104' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
-    if: inputs.mode == 'publish' || inputs.mode == 'preflight' || inputs.mode == 'update' || inputs.mode == 'update-preflight' || inputs.mode == 'session-preflight' || inputs.mode == 'session-update'
+    name: ${{ inputs.mode == 'daily-update' && 'Update Hosted Connected daily readiness' || inputs.mode == 'session-update' && 'Update Hosted Connected with persistent sessions' || inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 104' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
+    if: inputs.mode == 'publish' || inputs.mode == 'preflight' || inputs.mode == 'update' || inputs.mode == 'update-preflight' || inputs.mode == 'session-preflight' || inputs.mode == 'session-update' || inputs.mode == 'daily-preflight' || inputs.mode == 'daily-update'
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -157,10 +157,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: inputs.mode == 'publish' || inputs.mode == 'update' || inputs.mode == 'session-update'
+        if: inputs.mode == 'publish' || inputs.mode == 'update' || inputs.mode == 'session-update' || inputs.mode == 'daily-update'
         with:
           node-version: 24.22.3
-      - if: inputs.mode == 'publish' || inputs.mode == 'update' || inputs.mode == 'session-update'
+      - if: inputs.mode == 'publish' || inputs.mode == 'update' || inputs.mode == 'session-update' || inputs.mode == 'daily-update'
         run: |
           npm ci --prefix ops/layout4-delivery --ignore-scripts --no-audit --no-fund
           python3 -B ops/layout4-delivery/daily_wrangler.py
@@ -186,4 +186,5 @@ jobs:
         run: |
           gate=hosted_connected_release
           if [[ "$GT2_HOSTED_MODE" == session-* ]]; then gate=hosted_session_release; fi
+          if [[ "$GT2_HOSTED_MODE" == daily-* ]]; then gate=hosted_connected_daily; fi
           python3 -B "ops/layout4-delivery/$gate.py" "$GT2_HOSTED_MODE" "$RUNNER_TEMP/gt2-hosted-connected" "$GT2_HOSTED_MANIFEST"
