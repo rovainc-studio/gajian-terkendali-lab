@@ -6,7 +6,7 @@ on:
       mode:
         description: Build only, inspect private infrastructure, or publish the approved candidate
         type: choice
-        options: [verify, preflight, publish, update-preflight, update, session-readiness, session-preflight, session-update, session-observe]
+        options: [verify, preflight, publish, update-preflight, update, session-readiness, session-preflight, session-update, session-observe, session-rollback]
         default: verify
       reviewed_sha:
         description: Exact reviewed candidate merge SHA
@@ -38,7 +38,7 @@ concurrency:
 
 jobs:
   verify:
-    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.mode != 'session-readiness' && inputs.mode != 'session-observe'
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.mode != 'session-readiness' && inputs.mode != 'session-observe' && inputs.mode != 'session-rollback'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -113,6 +113,33 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
         run: python3 -B ops/layout4-delivery/hosted_session_observe.py
+
+  session-rollback:
+    name: Restore Hosted Connected PR 104
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.mode == 'session-rollback'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Restore the existing deployment once, then verify it
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GT2_REVIEWED_SHA: ${{ github.sha }}
+          GT2_HOSTED_CANDIDATE: ${{ inputs.reviewed_sha }}
+          GT2_HOSTED_MANIFEST: ${{ inputs.candidate_manifest }}
+          GT2_HOSTED_AUTHORIZATION: ${{ inputs.authorization }}
+          GT2_HOSTED_ACCESS_WINDOW: ${{ inputs.access_window }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: python3 -B ops/layout4-delivery/hosted_session_rollback.py
 
   live:
     name: ${{ inputs.mode == 'session-update' && 'Update Hosted Connected with persistent sessions' || inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 104' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
