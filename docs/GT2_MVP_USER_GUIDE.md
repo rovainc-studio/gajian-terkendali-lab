@@ -15,6 +15,8 @@ Pada kandidat refinement v02, **Rencana → Ubah jadwal** dan **Susun anggaran**
 
 Pada kandidat kapasitas Hosted berikutnya, peringatan muncul saat sisa penulisan terverifikasi tinggal 20 perubahan. Pilih **Unduh arsip jurnal** untuk menyimpan salinan terverifikasi. Setelah batas tercapai, riwayat, laporan, dan arsip tetap tersedia. Jika simpan tertunda, periksa hasil simpan sebelum mengunduh arsip.
 
+Tombol **Catat cepat** di Ringkasan memilih jenis transaksi dan memfokuskan nominal. Saat menyimpan, ikuti pesan verifikasi sebelum mencatat transaksi berikutnya. Tanda centang muncul setelah perubahan terverifikasi. Preferensi pengurangan gerak perangkat menonaktifkan animasi tanda centang dan indikator verifikasi.
+
 ## Pilot lama dengan pengawas
 
 1. Pada perangkat A, buka origin lokal yang disiapkan pengawas, isi kode perangkat yang diberikan secara privat, dan pilih **Siapkan koneksi**. Gunakan akun uji M1 yang sudah disetujui. Aktifkan checkpoint lokal pada perangkat uji sesuai arahan pengawas.

@@ -10,7 +10,8 @@ import { createServer } from 'vite';
 const origin = 'https://gt2-connected-alpha.pages.dev';
 const persistentUx = process.argv.includes('--persistent-ux');
 const sessionUx = process.argv.includes('--session-ux') || persistentUx;
-const manifest = sessionUx ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
+const candidate = process.argv.includes('--candidate');
+const manifest = sessionUx || candidate ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
 assert.match(manifest ?? '', /^[a-f0-9]{64}$/);
 assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE to the verified PR #94 build directory.');
 const bundle = resolve(process.env.GT_ACCEPTANCE_BUNDLE);
@@ -59,7 +60,7 @@ try {
   });
 
   async function open(role, viewport) {
-    const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+    const context = await browser.newContext({ viewport, serviceWorkers: 'block', ...(candidate && role === 'B' ? { reducedMotion: 'reduce' } : {}) });
     let authenticated = false;
     const csrf = 'a'.repeat(43);
     await context.exposeBinding('recordFixturePrompt', (_source, prompt) => { prompts.push(prompt); });
@@ -148,6 +149,9 @@ try {
   const journal = page => page.locator('section[aria-labelledby="transaction"]');
   const metric = (page, label, amount) =>
     report(page).getByText(label, { exact: true }).locator('..').getByText(amount, { exact: true }).waitFor();
+  const expenseTotal = (page, amount) =>
+    report(page).locator('.product-metrics').getByText('Pengeluaran dan biaya', { exact: true })
+      .locator('..').getByText(amount, { exact: true }).waitFor();
   const confirmed = page => page.getByRole('status').getByText('Perubahan terverifikasi.').waitFor();
   async function verify(page, head, total, savings, operational) {
     await click(page, 'Ringkasan');
@@ -158,7 +162,7 @@ try {
     await metric(page, 'Selisih', 'Rp0');
   }
 
-  const a = await open('A', { width: 1280, height: 900 });
+  const a = await open('A', candidate ? { width: 390, height: 844 } : { width: 1280, height: 900 });
   await login(a);
   const opening = a.getByLabel('Saldo operasional (Rp)', { exact: true });
   await opening.fill('900000');
@@ -168,8 +172,11 @@ try {
   await verify(a, 0, 'Rp980.000', 'Rp80.000', 'Rp900.000');
 
   async function post(kind, nominal, fee) {
-    await click(a, 'Catat');
+    const quick = candidate && kind === 'Masuk';
+    if (quick) await click(a.getByRole('group', { name: 'Catat cepat' }), kind);
+    else await click(a, 'Catat');
     const form = journal(a);
+    if (quick) assert.equal(await form.getByLabel('Nominal (Rp)', { exact: true }).evaluate(input => input === document.activeElement), true);
     await form.getByRole('radio', { name: kind, exact: true }).check();
     await form.getByLabel('Nominal (Rp)', { exact: true }).fill(nominal);
     if (kind === 'Pindah') {
@@ -182,6 +189,7 @@ try {
     }
     await click(form, 'Simpan transaksi');
     await confirmed(a);
+    if (candidate) assert.equal(await a.locator('.product-status-check').count(), 1);
   }
 
   if (persistentUx) {
@@ -263,11 +271,13 @@ try {
     await verify(a, 1, 'Rp981.000', 'Rp80.000', 'Rp901.000');
     await post('Keluar', '400', '20');
     await verify(a, 2, 'Rp980.580', 'Rp80.000', 'Rp900.580');
+    if (candidate) await expenseTotal(a, 'Rp420');
     await post('Pindah', '250', '10');
     await verify(a, 3, 'Rp980.570', 'Rp80.250', 'Rp900.320');
     await metric(a, 'Pemasukan', 'Rp1.000');
-    await metric(a, 'Pengeluaran', 'Rp400');
-    await metric(a, 'Pengeluaran dan biaya', 'Rp430');
+    if (!candidate) await metric(a, 'Pengeluaran', 'Rp400');
+    if (candidate) await expenseTotal(a, 'Rp430');
+    else await metric(a, 'Pengeluaran dan biaya', 'Rp430');
 
     await click(a, 'Utang');
     await a.getByText('Daftarkan utang baru', { exact: true }).click();
@@ -311,9 +321,10 @@ try {
     assert(byRole.A.drive > beforeReopen.drive);
     assert.equal(byRole.A.writes, beforeReopen.writes);
 
-    const b = await open('B', { width: 390, height: 844 });
+    const b = await open('B', candidate ? { width: 1280, height: 900 } : { width: 390, height: 844 });
     await login(b);
     await verify(b, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
+    if (candidate) assert.equal(await b.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
     await click(b, 'Riwayat');
     const history = b.getByRole('region', { name: 'Riwayat transaksi aktif' });
     assert.equal(await history.getByRole('button', { name: /Rp1\.000\b/ }).count(), 1);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Layout4, verifyArchive } from '../engineering/layout4/client';
 import type { CheckpointDevice, WorkbookTransport } from '../engineering/layout4/client';
@@ -1025,10 +1026,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
               <dl className="product-total-cash"><div><dt>Total kas</dt><dd>{money(report.tracked)}</dd></div></dl>
             </div>
           </div>
-          {!readOnly && <div className="product-quick-actions" aria-label="Catat cepat">
+          {!readOnly && <div className="product-quick-actions" role="group" aria-label="Catat cepat">
             {(['income', 'expense', 'transfer'] as const).map(kind =>
-              <Button key={kind} className="product-quick-action" data-kind={kind} onClick={() => {
-                setEdit(undefined); setEntryKind(kind); setEntryForm(value => value + 1); openView('entry');
+              <Button key={kind} className="product-quick-action" data-kind={kind}
+                disabled={busy || pending || unavailable || needsRefresh || limitReached} onClick={() => {
+                // Keep focus in the tap event so Safari can open the software keyboard.
+                flushSync(() => {
+                  setEdit(undefined); setEntryKind(kind); setEntryForm(value => value + 1); setView('entry');
+                });
+                document.querySelector<HTMLInputElement>('section[aria-labelledby="transaction"] form input[name="amount"]')?.focus();
               }}><span className="product-quick-icon"><ProductGlyph name={kind} /></span><span>{shortKinds[kind]}</span></Button>)}
           </div>}
           <div className="product-cycle">
@@ -1220,7 +1226,14 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     <div className={mvpShell ? 'product-status' : undefined}
       data-tone={pending || needsRefresh ? 'warning' : unavailable || statusError ? 'danger' : status === 'Perubahan terverifikasi.' ? 'success' : undefined}
       data-attention={pending || unavailable || needsRefresh ? 'true' : undefined}>
-      <p role={mvpShell && statusError && !pending ? 'alert' : 'status'}>{mvpShell && busy ? 'Sedang memverifikasi…' : status}</p>
+      <p role={mvpShell && statusError && !pending ? 'alert' : 'status'}>
+        {mvpShell && busy && <span aria-hidden="true" className="product-status-spinner" />}
+        {mvpShell && !busy && status === 'Perubahan terverifikasi.' && <svg aria-hidden="true" className="product-status-check"
+          viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m4.5 10 3.5 3.5 7.5-7.5" />
+        </svg>}
+        {mvpShell && busy ? 'Sedang memverifikasi…' : status}
+      </p>
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
     </div>
     {__GT2_DAILY_CONNECTED__ && (!mvpShell || !state || needsRefresh) ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
