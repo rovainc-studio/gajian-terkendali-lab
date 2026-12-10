@@ -20,6 +20,7 @@ ORIGIN = f"https://{HOST}"
 PRODUCT_QC_ID = "70ed9d37-b851-43c2-a37a-e3f77eaa77a8"
 WORKFLOW = "gt2-hosted-connected.yml"
 JOB = "Publish Hosted Connected Alpha"
+COST_EVIDENCE = 7581725234
 UPDATE_JOB = "Update Hosted Connected Alpha PR 96"
 UPDATE_CANDIDATE = "d531a2ca11dddf79a32f987d640bdf426d914a2f"
 UPDATE_MANIFEST = "1b537f220f720bcb4f4e5d1347c58c05349e608eeaa4d946cf5d8adf496119ac"
@@ -197,7 +198,7 @@ def verify_empty_origin(host, auth):
 
 def live(token, gate_commit, entries, *, update=False):
     require(common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate_commit, "Main berubah.")
-    daily.cost_sources(token, {"freePlanEvidence": daily.FREE_PLAN, "githubBudgetEvidence": daily.GITHUB_BUDGET})
+    daily.cost_sources(token, {"freePlanEvidence": COST_EVIDENCE, "githubBudgetEvidence": COST_EVIDENCE})
     service = Target(*common.pages_credentials(), common.access_credentials())
     if update:
         verify_predecessor(service)
