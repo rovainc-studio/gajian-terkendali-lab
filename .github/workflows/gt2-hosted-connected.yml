@@ -6,7 +6,7 @@ on:
       mode:
         description: Build only, inspect private infrastructure, or publish the approved candidate
         type: choice
-        options: [verify, preflight, publish, update-preflight, update]
+        options: [verify, preflight, publish, update-preflight, update, session-readiness]
         default: verify
       reviewed_sha:
         description: Exact reviewed candidate merge SHA
@@ -38,7 +38,7 @@ concurrency:
 
 jobs:
   verify:
-    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main'
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.mode != 'session-readiness'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -74,6 +74,25 @@ jobs:
           path: dist-layout4-hosted-connected
           retention-days: 1
           if-no-files-found: error
+
+  session-readiness:
+    name: Read-only session deployment readiness
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.mode == 'session-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check session bindings without provider writes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 -B ops/layout4-delivery/hosted_session_readiness.py
 
   live:
     name: ${{ inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 104' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
