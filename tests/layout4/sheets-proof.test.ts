@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { Layout4, MemoryDevice, verifyArchive } from '../../engineering/layout4/client';
 import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
 import { ProofHttp, ProofHttpResponseTooLarge } from '../../engineering/layout4/sheets-proof/http';
+import * as protocol from '../../engineering/layout4/sheets-proof/protocol';
 import { CAP, appProperties, batchCall, fileCreate, findHostedWorkbook, maxVersion, metadataGuard, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
+import { compactGuard } from '../../src/native-preview/alpha/incremental/sheet';
 import { clock, expense, opening } from './fixtures';
 import { FILE, OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
 import type { LocalState } from '../../engineering/layout4/client';
@@ -128,6 +130,44 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     await expect(findHostedWorkbook(async () => ({ incompleteSearch: true, files: [] }), RUN)).rejects.toThrow(/belum lengkap/);
     await expect(findHostedWorkbook(async () => ({ files: [{ id: FILE }, { id: FILE }] }), RUN)).rejects.toThrow(/lebih dari satu/);
   });
+
+  it('reads and exports a future Hosted head without writing beyond the current limit', async () => {
+    const provider = new SheetsProvider('hosted-alpha');
+    class OwnedDevice extends MemoryDevice {
+      async adoptOwnedHead(revision: number, next: LocalState) { return this.compareAndSet(revision, next); }
+    }
+    const { workbook, invitation } = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER,
+      undefined, undefined, 'hosted-alpha');
+    const writer = new Layout4(workbook, new OwnedDevice(), clock);
+    await writer.pair(invitation.witness);
+    for (let version = 1; version <= 512; version++) await writer.commit(draft(writer, 'hosted-cap-' + version, '1'));
+    const beforeLimit = writes(provider).length;
+    const checkpoint = writer.device.read();
+    await expect(writer.commit(draft(writer, 'blocked-513', '1'))).rejects.toThrow(/512/);
+    expect(writes(provider)).toHaveLength(beforeLimit);
+    expect(writer.device.read()).toEqual(checkpoint);
+
+    // Let only the isolated fixture produce a future record, then restore the real write guard before testing the reader.
+    const fixtureGuard = vi.spyOn(protocol, 'metadataGuard').mockImplementation(version =>
+      ({ createDeveloperMetadata: { developerMetadata: compactGuard(version) } }));
+    try {
+      await writer.commit(draft(writer, 'future-513', '1'));
+    } finally {
+      fixtureGuard.mockRestore();
+    }
+    const beforeRead = writes(provider).length;
+    const witness = writer.witness();
+    const reopened = new Layout4(await RestProofWorkbook.openHosted(FILE, RUN, provider.send, OWNER), new OwnedDevice(), clock);
+    expect(await reopened.adoptOwnedWorkbook()).toBe('current');
+    expect(reopened.witness()).toEqual(witness);
+    const archive = await reopened.exportArchive();
+    expect(verifyArchive(workbook.binding, archive, witness).projection).toMatchObject({ tracked: amount(513 * 24), difference: '0', count: 513 });
+    await expect(reopened.commit(draft(reopened, 'blocked-514', '1'))).rejects.toThrow(/512/);
+    expect(reopened.device.read().state?.pending).toBeUndefined();
+    expect(writes(provider)).toHaveLength(beforeRead);
+    provider.guards.delete(514);
+    await expect(reopened.exportArchive()).rejects.toThrow(/Jumlah guard/);
+  }, 120_000);
 
   it('bounds the pilot history at 512 versions and verifies each segment from the independently supplied head', async () => {
     const provider = new SheetsProvider('pilot-fixture');

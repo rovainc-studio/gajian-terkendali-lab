@@ -12,6 +12,8 @@ export const PILOT_ACTUAL_VERSIONS = 12;
 export type WorkbookProfile = 'proof' | 'pilot-fixture' | 'pilot-actual' | 'hosted-alpha';
 export const maxVersion = (profile: WorkbookProfile) =>
   profile === 'proof' ? CAP.versions : profile === 'pilot-actual' ? PILOT_ACTUAL_VERSIONS : PILOT_VERSIONS;
+// Stage a rollback reader before allowing Hosted writers to cross the current limit.
+export const maxReadableVersion = (profile: WorkbookProfile) => profile === 'hosted-alpha' ? 1024 : maxVersion(profile);
 const profileMarkers = {
   proof: ['GT2_LAYOUT4_SHEETS_PROOF_V1', 'dummy-sheets-'],
   'pilot-fixture': ['GT2_LAYOUT4_PILOT_FIXTURE_V1', 'dummy-pilot-'],
@@ -192,7 +194,7 @@ export function metadataGuard(version: number, profile: WorkbookProfile = 'proof
 }
 
 export function verifyGuards(metadata: unknown[], version: number, profile: WorkbookProfile = 'proof') {
-  check(Number.isInteger(version) && version >= 0 && version <= maxVersion(profile) && metadata.length === version + 1,
+  check(Number.isInteger(version) && version >= 0 && version <= maxReadableVersion(profile) && metadata.length === version + 1,
     'Jumlah guard Sheet berbeda dari head.');
   const seen = new Set<number>();
   for (const item of metadata) {
