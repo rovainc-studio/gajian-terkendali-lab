@@ -9,9 +9,11 @@ import { MARKER, check, encodeEqual, hash, keys } from '../wire';
 export const CAP = { versions: 64, minutes: 60, reads: 120, writes: 45, drive: 15 } as const;
 export const PILOT_VERSIONS = 512;
 export const PILOT_ACTUAL_VERSIONS = 12;
-export type WorkbookProfile = 'proof' | 'pilot-fixture' | 'pilot-actual' | 'hosted-alpha';
+export const CAPACITY_FIXTURE_VERSIONS = 514;
+export type WorkbookProfile = 'proof' | 'pilot-fixture' | 'pilot-actual' | 'hosted-alpha' | 'capacity-fixture';
 export const maxVersion = (profile: WorkbookProfile) =>
-  profile === 'proof' ? CAP.versions : profile === 'pilot-actual' ? PILOT_ACTUAL_VERSIONS : PILOT_VERSIONS;
+  profile === 'proof' ? CAP.versions : profile === 'pilot-actual' ? PILOT_ACTUAL_VERSIONS :
+    profile === 'capacity-fixture' ? CAPACITY_FIXTURE_VERSIONS : PILOT_VERSIONS;
 // Stage a rollback reader before allowing Hosted writers to cross the current limit.
 export const maxReadableVersion = (profile: WorkbookProfile) => profile === 'hosted-alpha' ? 1024 : maxVersion(profile);
 const profileMarkers = {
@@ -19,6 +21,7 @@ const profileMarkers = {
   'pilot-fixture': ['GT2_LAYOUT4_PILOT_FIXTURE_V1', 'dummy-pilot-'],
   'pilot-actual': ['GT2_LAYOUT4_PILOT_ACTUAL_V1', 'dummy-pilot-actual-'],
   'hosted-alpha': ['GT2_LAYOUT4_HOSTED_ALPHA_V1', 'dummy-pilot-actual-hosted-'],
+  'capacity-fixture': ['GT2_LAYOUT4_CAPACITY_FIXTURE_V1', 'dummy-capacity-fixture-'],
 } as const;
 export const TITLE = 'GT2 Layout 4 dummy';
 export const MIME = 'application/vnd.google-apps.spreadsheet';

@@ -63,7 +63,7 @@ export class RestProofWorkbook implements WorkbookTransport {
       ['guard/0', encode(initial.guard)], ['checkpoint', initial.checkpoint], ['setup', encode(setup)]], () => null);
     const requests = [{ updateSheetProperties: { properties: { sheetId, title: TITLE, gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } },
       fields: 'title,gridProperties.rowCount,gridProperties.columnCount' } }, ...updateCells(sheetId, cells), metadataGuard(0, profile)];
-    if (profile === 'pilot-actual' || profile === 'hosted-alpha') {
+    if (profile === 'pilot-actual' || profile === 'hosted-alpha' || profile === 'capacity-fixture') {
       check(encodeEqual(await ownerBinding(send, fileId, run, approvedOwner, profile), binding),
         'Kepemilikan privat berubah sebelum provisioning pilot.');
     }
@@ -227,7 +227,7 @@ export class RestProofWorkbook implements WorkbookTransport {
     const checkpoint = read('checkpoint');
     check(typeof checkpoint === 'string', 'Checkpoint arsip hilang.');
     const rows: string[] = [], guards: string[] = [], manifests: string[] = [];
-    let pageSize = this.profile === 'hosted-alpha' ? 16 : 8;
+    let pageSize = this.profile === 'hosted-alpha' || this.profile === 'capacity-fixture' ? 16 : 8;
     for (let first = 0; first <= version;) {
       const count = Math.min(pageSize, version + 1 - first);
       const r = first === 0 ? records(1, count - 1) : records(first, count);

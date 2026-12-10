@@ -562,11 +562,23 @@ function DashboardTrend({ source, period, today, monthly, tracked }: {
     (high === low ? 42 : 72 - Number((value - low) * 6000n / (high - low)) / 100);
   const label = (key: string) => monthly ? months[Number(key.slice(5)) - 1] : calendarLabel(key);
   const height = (value: bigint) => max ? Number(value * 10000n / max) / 100 + '%' : '0%';
+  const activeIndex = rows.findIndex(([key]) => key === activeKey);
+  const [markerX, markerY] = position(balances[activeIndex], activeIndex).split(',');
   return <div className="product-mini-chart">
     {max > 0n ? <>
       <p className="product-chart-label"><span>Pemasukan / Pengeluaran · {label(activeKey)}</span>
         <strong>{amount(String(active.income))} / {amount(String(active.expense))}</strong></p>
-      <div className="product-mini-bars" role="group" aria-label="Grafik arus kas">
+      <div className="product-mini-bars" role="group" aria-label="Grafik arus kas" onKeyDown={event => {
+        const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const buttons = [...event.currentTarget.querySelectorAll('button')];
+        const current = buttons.findIndex(button => button === event.target);
+        if (current < 0) return;
+        const index = Math.max(0, Math.min(buttons.length - 1, current + direction));
+        event.preventDefault();
+        setSelected(rows[index][0]);
+        buttons[index].focus();
+      }}>
         {rows.map(([key, row]) => <button type="button" key={key} aria-pressed={key === activeKey}
           aria-label={label(key) + ' · Pemasukan ' + amount(String(row.income)) + ' · Pengeluaran ' + amount(String(row.expense))}
           onClick={() => setSelected(key)}><span className="product-mini-track">
@@ -575,10 +587,10 @@ function DashboardTrend({ source, period, today, monthly, tracked }: {
       </div>
     </> : <p>Belum ada pemasukan atau pengeluaran terklasifikasi pada periode ini.</p>}
     <figure className="product-balance-trend">
-      <figcaption>Tren saldo total · {label(activeKey)} <strong>{amount(String(balances[rows.findIndex(([key]) => key === activeKey)]))}</strong></figcaption>
+      <figcaption aria-live="polite">Tren saldo total · {label(activeKey)} <strong>{amount(String(balances[activeIndex]))}</strong></figcaption>
       <svg viewBox="0 0 300 84" aria-hidden="true">
         <polyline points={balances.map(position).join(' ')} fill="none" stroke="currentColor" strokeWidth="2" />
-        {balances.length === 1 && <circle cx="10" cy="42" r="3" fill="currentColor" />}
+        <circle className="product-trend-marker" cx={markerX} cy={markerY} r="3" fill="currentColor" />
       </svg>
     </figure>
   </div>;
