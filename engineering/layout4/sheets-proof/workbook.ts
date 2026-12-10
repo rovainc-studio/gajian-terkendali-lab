@@ -8,7 +8,7 @@ import { DENSE_COLUMNS, DENSE_ROWS, readDenseCell, stageDenseWrites } from '../s
 import type { StoredCell } from '../sheets-grid';
 import { LIMIT, bytes, check, decode, encode, encodeEqual, guardFor } from '../wire';
 import type { Active, Binding, Proof } from '../wire';
-import { TITLE, batchCall, decodeGrid, fileCreate, maxReadableVersion, maxVersion, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
+import { TITLE, batchCall, decodeGrid, fileCreate, googleOwner, maxReadableVersion, maxVersion, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
   updateCells, verifiedOwner, verifyGuards } from './protocol';
 import type { Call, Send, WorkbookProfile } from './protocol';
 import { ProofHttpError, ProofHttpResponseTooLarge } from './http';
@@ -46,7 +46,8 @@ export class RestProofWorkbook implements WorkbookTransport {
   private staged?: { raw: string; call: Call; count: number; checked: Cells };
 
   private constructor(readonly binding: Binding, private readonly identity: Identity, private readonly send: Send, private readonly approvedOwner: string,
-    private readonly beforeWrite: (() => Promise<void>) | undefined, private readonly profile: WorkbookProfile) {}
+    private readonly beforeWrite: (() => Promise<void>) | undefined, private readonly profile: WorkbookProfile,
+    private readonly authenticated?: Awaited<ReturnType<typeof googleOwner>>) {}
 
   static async create(run: string, setup: Setup, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>,
     bindCreated?: (fileId: string) => Promise<void>, profile: WorkbookProfile = 'proof') {
@@ -72,9 +73,10 @@ export class RestProofWorkbook implements WorkbookTransport {
       invitation: { ...identity, witness: initial.proof } satisfies Invitation };
   }
 
-  static async openHosted(fileId: string, run: string, send: Send, account: string) {
+  static async openHosted(fileId: string, run: string, send: Send, account: string,
+    authenticated?: Awaited<ReturnType<typeof googleOwner>>) {
     const profile = 'hosted-alpha';
-    const binding = await ownerBinding(send, fileId, run, account, profile);
+    const binding = await ownerBinding(send, fileId, run, account, profile, authenticated);
     const response = await send(topology(fileId)) as {
       spreadsheetId?: string; sheets?: { properties?: { sheetId?: number; sheetType?: string } }[];
     };
@@ -82,7 +84,7 @@ export class RestProofWorkbook implements WorkbookTransport {
     check(response?.spreadsheetId === fileId && Array.isArray(response.sheets) && response.sheets.length === 1 &&
       properties?.sheetType === 'GRID' && Number.isSafeInteger(properties.sheetId) && properties.sheetId! >= 0,
     'Topologi workbook Hosted Connected berbeda.');
-    return new RestProofWorkbook(binding, { fileId, run, sheetId: properties.sheetId! }, send, account, undefined, profile);
+    return new RestProofWorkbook(binding, { fileId, run, sheetId: properties.sheetId! }, send, account, undefined, profile, authenticated);
   }
 
   static async join(invitation: Invitation, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>,
@@ -96,8 +98,13 @@ export class RestProofWorkbook implements WorkbookTransport {
   }
 
   async recheckOwner() {
+    await this.verifyFile();
+  }
+
+  private async verifyFile(authenticated?: Awaited<ReturnType<typeof googleOwner>>) {
     const { fileId, run } = this.identity;
-    check(encodeEqual(await ownerBinding(this.send, fileId, run, this.approvedOwner, this.profile), this.binding), 'Pemilik workbook berbeda.');
+    check(encodeEqual(await ownerBinding(this.send, fileId, run, this.approvedOwner, this.profile, authenticated), this.binding),
+      'Pemilik workbook berbeda.');
   }
 
   private async cells(addresses: readonly string[], includeMetadata = true) {
@@ -208,8 +215,9 @@ export class RestProofWorkbook implements WorkbookTransport {
     return { records: rows, manifest: segment > 0 ? read(manifest) : null };
   }
 
-  async exportRaw(): Promise<string> {
-    await this.recheckOwner();
+  async exportRaw(ownership?: 'verify-again-after-read'): Promise<string> {
+    // The adoption caller performs a fresh account and ownership check after the archive and head reads.
+    await this.verifyFile(ownership === 'verify-again-after-read' ? this.authenticated : undefined);
     const initial = await this.cells([...core, 'setup']);
     const trusted = this.head(initial.cells, initial.metadata);
     const { version, active } = trusted.head;

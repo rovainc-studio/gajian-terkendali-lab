@@ -38,7 +38,8 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       throw error;
     }
   };
-  const { ownerId, account } = await googleOwner(request);
+  const authenticated = await googleOwner(request);
+  const { ownerId, account } = authenticated;
   const identity = hash('gt2-hosted-alpha:' + ownerId);
   if ((expectedIdentity && identity !== expectedIdentity) || (serverIdentity && identity !== serverIdentity)) {
     throw new HostedAccountMismatch();
@@ -70,7 +71,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       pinned = await navigator.locks.request(marker, async () => {
         signal.throwIfAborted();
         fileId = await findHostedWorkbook(request, run);
-        if (fileId) return RestProofWorkbook.openHosted(fileId, run, send, account);
+        if (fileId) return RestProofWorkbook.openHosted(fileId, run, send, account, authenticated);
         check(!localStorage.getItem(marker), 'Pembuatan sebelumnya belum terkonfirmasi. Hubungkan ulang untuk mencari workbook.');
         const created = await RestProofWorkbook.create(run, setup, send, account, undefined, async id => {
           fileId = id;
@@ -82,7 +83,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       });
     } else {
       check(fileId, 'Workbook GT2 tidak ditemukan.');
-      pinned = await RestProofWorkbook.openHosted(fileId, run, send, account);
+      pinned = await RestProofWorkbook.openHosted(fileId, run, send, account, authenticated);
     }
     check(fileId, 'Identitas workbook GT2 belum terverifikasi.');
     const spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/' + fileId + '/edit';

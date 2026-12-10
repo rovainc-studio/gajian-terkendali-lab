@@ -30,7 +30,7 @@ export interface WorkbookTransport {
   preflight?(plan: ReadPlan, raw: string): void | Promise<void>;
   restorePending?(plan: ReadPlan, raw: string): void | Promise<void>;
   atomic(raw: string, fault?: Fault): void | Promise<void>;
-  exportRaw(): string | Promise<string>;
+  exportRaw(ownership?: 'verify-again-after-read'): string | Promise<string>;
   recheckOwner?(): Promise<void>;
   readHistorySegment?(trusted: Proof, range: Active): Promise<HistorySegment>;
 }
@@ -107,7 +107,7 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
   }
 
   private async inspectWorkbook(ancestor?: Proof) {
-    const archive = readArchive(await this.workbook.exportRaw());
+    const archive = readArchive(await this.workbook.exportRaw('verify-again-after-read'));
     const candidate = decode<Proof>(archive.proof);
     const replay = replayArchive(this.workbook.binding, archive, candidate, undefined, ancestor);
     const plan = readPlan(replay.proof, undefined);
