@@ -50,6 +50,7 @@ export function hostedApp<Entry, History>(
     const [chooseAccount, setChooseAccount] = useState(false);
     const [reconnect, setReconnect] = useState(false);
     const [expiresAt, setExpiresAt] = useState<number>();
+    const [sessionOpen, setSessionOpen] = useState(false);
     const [logoutPending, setLogoutPending] = useState(() => supported && persistent && pendingLogout());
     const controller = useRef<AbortController>(new AbortController());
     const opened = useRef<Active | undefined>(undefined);
@@ -133,6 +134,8 @@ export function hostedApp<Entry, History>(
     }
 
     async function connectToken(token: GoogleSession, signal: AbortSignal, serverIdentity?: string) {
+      signal.throwIfAborted();
+      if (persistent) setSessionOpen(true);
       const next = await hostedConnection(token, signal, account, serverIdentity);
       signal.throwIfAborted();
       if (next.found) await open(next);
@@ -183,6 +186,7 @@ export function hostedApp<Entry, History>(
         run(async () => {
           await closePersistentAuth(controller.current.signal);
           try { sessionStorage.removeItem(logoutKey); } catch { /* The server session is already closed. */ }
+          setSessionOpen(false);
           setLogoutPending(false);
           setMessage('Sesi Google sudah ditutup.');
         });
@@ -232,7 +236,7 @@ export function hostedApp<Entry, History>(
           <Button disabled={!ready || busy || logoutPending} variant="primary" onClick={login}>
             {account ? chooseAccount ? 'Pilih akun Google' : 'Hubungkan ulang Google' : 'Masuk dengan Google'}
           </Button>
-          {(account || logoutPending) && <Button disabled={busy} onClick={endSession}>Tutup sesi Google</Button>}
+          {(account || sessionOpen || logoutPending) && <Button disabled={busy} onClick={endSession}>Tutup sesi Google</Button>}
         </> :
           <form onSubmit={setup}>
             <fieldset disabled={busy}>

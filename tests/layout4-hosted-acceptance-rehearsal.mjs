@@ -202,6 +202,13 @@ try {
     await a.reload();
     await a.getByRole('button', { name: 'Masuk dengan Google', exact: true }).waitFor();
     assert.equal(sessionLogouts, 1);
+    refuseNext = true;
+    await login(a);
+    await click(a, 'Tutup sesi Google');
+    await a.getByRole('status').getByText('Sesi Google sudah ditutup.').waitFor();
+    assert.equal(sessionStarts, 2);
+    assert.equal(sessionLogouts, 2);
+    assert.equal(byRole.A.writes, before);
     assert.deepEqual(prompts, []);
     assert.deepEqual(routeFailures, []);
     assert.deepEqual(pageErrors, []);
