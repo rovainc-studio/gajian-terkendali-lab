@@ -21,25 +21,25 @@ PRODUCT_QC_ID = "70ed9d37-b851-43c2-a37a-e3f77eaa77a8"
 WORKFLOW = "gt2-hosted-connected.yml"
 JOB = "Publish Hosted Connected Alpha"
 COST_EVIDENCE = 7581725234
-UPDATE_JOB = "Update Hosted Connected Alpha PR 101"
-UPDATE_CANDIDATE = "c2b2d28d854fce99343449ce21f2a688b4cb269c"
-UPDATE_MANIFEST = "a445096e17bfda342ff15256e35e67e46c6fd07ab517f6bb57d6fbf8fb33ddc4"
-PREDECESSOR = "949edcad-ba61-4fff-9773-a6da4abb4596"
-PREDECESSOR_COMMIT = "d531a2ca11dddf79a32f987d640bdf426d914a2f"
-PREDECESSOR_RUN = "48522353861"
-PREDECESSOR_MANIFEST = "1b537f220f720bcb4f4e5d1347c58c05349e608eeaa4d946cf5d8adf496119ac"
+UPDATE_JOB = "Update Hosted Connected Alpha PR 104"
+UPDATE_CANDIDATE = "70c6b13e0ba342ed5f4e0d54e08bfe82341885ae"
+UPDATE_MANIFEST = "3cb6bb811f44bbdba710be50abd0a82a21c4f7752bad4e087e3cb4f8032814a6"
+PREDECESSOR = "bb75d1af-6eea-4cce-874e-795ec7722756"
+PREDECESSOR_COMMIT = "c2b2d28d854fce99343449ce21f2a688b4cb269c"
+PREDECESSOR_RUN = "48527084701"
+PREDECESSOR_MANIFEST = "a445096e17bfda342ff15256e35e67e46c6fd07ab517f6bb57d6fbf8fb33ddc4"
 RETAINED_DEPLOYMENTS = frozenset({
-    PREDECESSOR, "dc59129f-c739-48c3-bd37-a25890307bc5",
+    PREDECESSOR, "949edcad-ba61-4fff-9773-a6da4abb4596", "dc59129f-c739-48c3-bd37-a25890307bc5",
     "50db98ee-5291-422e-95ab-80c5802964a3", "8110d0d9-a7ec-4e1a-8af9-a5c9aa22429a",
 })
 PREDECESSOR_ENTRIES = {
     "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
     "_headers": "000a18a148b04a3d907bf3b007c2d0de44164c67b79887e8812553afd9c75d55",
     "assets/hosted-app-BO93X1bU.css": "279b5ee3222d64b10add828d008a240a9c013348dd3867b216d5f68824ba61f9",
-    "assets/hosted-app-kwRXO0KS.js": "84fc9d8963fb06b8f3758e88c70ae79ef1159a67001809903806bf9d92f5e75c",
-    "assets/index-BqX0l2pZ.js": "3186d5f6a3105adf110a0dda6bc8a2e7226741256ed4d43e4ac5a6422489eadf",
-    "assets/index-o0EWvGAa.css": "c3eeb1bc0283dfe3b8db4554fb980742769168012e4fa600efe05aebb52407db",
-    "index.html": "9e3ca235754f6d1979299f1bff6c0de8fb23d90ef858af32562b680c33bd255e",
+    "assets/hosted-app-DRgTRrzX.js": "9d5867884b1ed295f7fb56bb7fca90c6abaa5cbd704e9a9545fecdeedce7e88a",
+    "assets/index-BLY2BCKO.css": "b2b0d25bae3867ebedbae933471bceeaeb77fa3ee3e57a12b3702ac689305969",
+    "assets/index-D20RsHRd.js": "9580b1d1b36d66dacfb4e70703cb9cd4c5510f9c17203e37a55f03b3fe4f6c28",
+    "index.html": "07da089e989af70f7194b0be696add26349aa5ca03f971edad3b5369b1ca6eb3",
     "licenses/THIRD-PARTY.txt": "f68fb41c743192a94777fffe19577fb88d0e42454f26d10808303a770e72f272",
 }
 # This exact job failed parsing the review note before any Cloudflare request or upload.
@@ -82,8 +82,8 @@ def authorize(token, commit, digest, *, update=False):
                 "manifestSha256": digest, "candidatePosts": 1, "googleSmokeRuns": 0 if update else 1,
                 "scope": "drive.file", "data": "fictional", "additionalCostIdr": 0}
     if update:
-        require((pr_number, commit, digest) == (101, UPDATE_CANDIDATE, UPDATE_MANIFEST),
-                "Jalur update hanya untuk kandidat PR #101.")
+        require((pr_number, commit, digest) == (104, UPDATE_CANDIDATE, UPDATE_MANIFEST),
+                "Jalur update hanya untuk kandidat PR #104.")
         expected.update(previousDeployment=PREDECESSOR, previousManifestSha256=PREDECESSOR_MANIFEST)
     require(record == expected and
             all(type(record[key]) is int for key in ("candidatePosts", "googleSmokeRuns", "additionalCostIdr")),
@@ -304,7 +304,7 @@ def main(mode, directory, expected=None):
     token = os.environ.get("GITHUB_TOKEN")
     require(token, "Token GitHub Actions diperlukan.")
     if update:
-        require((commit, digest) == (UPDATE_CANDIDATE, UPDATE_MANIFEST), "Jalur update hanya untuk kandidat PR #101.")
+        require((commit, digest) == (UPDATE_CANDIDATE, UPDATE_MANIFEST), "Jalur update hanya untuk kandidat PR #104.")
     if publish:
         review_deadline = authorize(token, commit, digest, update=True) if update else authorize(token, commit, digest)
         require(daily.now() + daily.WINDOW <= review_deadline, "Jendela review tidak cukup.")

@@ -76,7 +76,7 @@ jobs:
           if-no-files-found: error
 
   live:
-    name: ${{ inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 101' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
+    name: ${{ inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 104' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
     if: inputs.mode == 'publish' || inputs.mode == 'preflight' || inputs.mode == 'update' || inputs.mode == 'update-preflight'
     needs: verify
     runs-on: ubuntu-24.04
