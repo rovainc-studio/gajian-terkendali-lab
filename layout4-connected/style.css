@@ -2,6 +2,13 @@
   max-width: 70rem;
   margin: 1rem auto;
   padding: 0 1rem;
+  background-color: light-dark(#fff, #232a25);
+  border-color: light-dark(#e0e6df, #354239);
+}
+
+.connected-session .button {
+  color: light-dark(#fff, #1a3024);
+  background: light-dark(#365e49, #b8d8bd);
 }
 
 #root textarea {

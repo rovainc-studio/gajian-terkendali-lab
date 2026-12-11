@@ -216,14 +216,18 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-ledger-row strong { font-size: 13px; font-weight: 650; }
 .product-shell .product-ledger-meta { font-size: 12px; }
 .product-shell .product-ledger-amount { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.product-shell .product-transfer-fee { display: block; margin-block-start: 2px; color: var(--muted); font-size: 12px; font-weight: 550; }
 .product-shell .product-ledger-icon { width: 34px; height: 34px; border-radius: 50%; }
 .product-shell .product-cycle,.product-shell .product-accounts { border-radius: var(--panel-radius); padding: var(--panel-pad); }
 .product-shell .product-compose { display: flex; flex-direction: column; min-width: 0; }
 .product-shell .product-compose .product-section-head { margin-bottom: 12px; }
 .product-shell .product-compose form { display: flex; flex-direction: column; gap: 12px; margin: 0; }
 .product-shell .product-compose form > .fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; margin: 0; }
-.product-shell .product-entry-amount { border-radius: 16px; padding: 16px; }
-.product-shell .product-entry-amount input { font-size: clamp(25px,2.6vw,36px); font-weight: 650; }
+.product-shell .product-entry-amount {
+  border-radius: 16px; border: 1px solid var(--control); padding: 16px;
+  min-block-size: 122px; cursor: text;
+}
+.product-shell .product-entry-amount:focus-within { outline: 2px solid var(--action); outline-offset: 2px; }
 .product-shell .product-entry .field label { font-size: 13px; font-weight: 600; }
 .product-shell .product-entry :is(input,select,textarea):not([type="radio"]):not([type="checkbox"]) { border-radius: 12px; min-height: 44px; font-size: 14px; }
 .product-shell .product-entry-total {
@@ -233,14 +237,23 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-entry-total :is(dt, dd) { color: var(--ink); margin: 0; font-size: 14px; font-weight: 650; }
 .product-shell .product-entry-total small { display: block; color: var(--muted); font-size: 12px; font-weight: 450; }
 .product-shell .product-entry .product-entry-amount input[name="amount"] {
-  font-size: clamp(25px, 2.6vw, 36px);
-  min-block-size: 48px;
+  font-size: clamp(36px, 10vw, 44px); font-weight: 720; font-variant-numeric: tabular-nums;
+  min-block-size: 64px;
 }
-.product-shell .product-entry-amount input::placeholder { color: var(--muted); opacity: 1; }
+.product-shell .product-entry-amount input::placeholder { color: var(--muted); font-size: 24px; font-weight: 550; opacity: 1; }
 .product-shell .product-entry-kinds legend { font-size: 12px; font-weight: 550; }
 .product-shell .product-entry .product-segments { border: 0; border-radius: 12px; padding: 4px; gap: 4px; }
 .product-shell .product-entry .product-segments span { font-size: 12px; font-weight: 600; min-height: 40px; border-radius: 8px; }
 .product-shell .product-entry .product-installment { border-radius: 16px; padding: 12px; }
+.product-shell .product-payment-breakdown .storage { gap: 8px; }
+.product-shell .product-payment-breakdown [role="alert"] { color: var(--out); }
+.product-shell .product-payment-summary { display: grid; gap: 8px; margin: 12px 0 0; padding: 12px; border-radius: 12px; background: var(--tint); }
+.product-shell .product-payment-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.product-shell .product-payment-summary dd { margin: 0; font-weight: 650; text-align: end; overflow-wrap: anywhere; }
+.product-shell .product-payment-summary > div:last-child { padding-block-start: 8px; border-block-start: 1px solid var(--control); }
+.product-shell .product-debt-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin-block: 8px; }
+.product-shell .product-debt-actions p { flex-basis: 100%; margin: 0; }
+.product-shell .product-debt-actions .button { min-block-size: 44px; }
 .product-shell [aria-labelledby="pilot-installments"] > details > summary { min-block-size: 44px; padding-block: 10px; font-weight: 650; }
 .product-shell .product-entry > .button.primary { font-weight: 600; min-height: 48px; border-radius: 12px; margin-top: auto; }
 .product-shell .product-entry p { font-size: 12px; }
@@ -291,7 +304,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   .product-shell .product-history-options label { grid-column: span 2; }
   .product-shell .product-history-options label:nth-child(n+4) { grid-column: span 3; }
   .product-shell .product-history-options label > span { padding-inline: 4px; font-size: 12px; }
-  .product-shell :is(.product-entry, dialog.product-sheet) :is(input, select, textarea):not([type="radio"]):not([type="checkbox"]) {
+  .product-shell :is(.product-entry, dialog.product-sheet) :is(input, select, textarea):not([type="radio"]):not([type="checkbox"]):not(.product-entry-amount input) {
     font-size: 16px;
   }
   .product-shell .product-rail { border-radius: 18px 18px 0 0; box-shadow: none; }
