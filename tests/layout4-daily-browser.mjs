@@ -307,17 +307,33 @@ try {
         const period = page.getByRole('region', { name: 'Laporan periode' });
         const installmentCost = period.locator('figure').getByRole('listitem').filter({ hasText: 'Biaya utang' });
         await installmentCost.getByText('Rp20', { exact: true }).waitFor();
-        const [csv] = await Promise.all([page.waitForEvent('download'), period.getByRole('button', { name: 'Unduh CSV laporan' }).click()]);
-        const [header, row] = (await readFile(await csv.path(), 'utf8')).trimEnd().split('\r\n').map(line => line.split(','));
-        assert.equal(row[header.indexOf('principal_idr')], '80');
-        assert.equal(row[header.indexOf('akhir_tercakup')], '2026-12-01');
+        const cashDistribution = period.locator('figure');
+        await cashDistribution.getByRole('listitem').filter({ hasText: 'Pokok cicilan' }).getByText('Rp80').waitFor();
+        await cashDistribution.getByRole('listitem').filter({ hasText: 'Biaya transfer' }).getByText('Rp30').waitFor();
+        const checkPeriodCsv = async expected => {
+          const [csv] = await Promise.all([page.waitForEvent('download'), period.getByRole('button', { name: 'Unduh CSV laporan' }).click()]);
+          const [header, row] = (await readFile(await csv.path(), 'utf8')).trimEnd().replace(/^\uFEFF/, '').split('\r\n').map(line => line.split(','));
+          for (const [name, value] of Object.entries(expected)) assert.equal(row[header.indexOf(name)], value);
+        };
+        const cashSummary = period.getByText('Total kas keluar', { exact: true }).filter({ visible: true }).first().locator('..');
+        await cashSummary.getByText('Rp650', { exact: true }).waitFor();
+        await cashDistribution.locator('.product-donut-total').getByText('Rp650', { exact: true }).waitFor();
+        await checkPeriodCsv({ principal_idr: '80', cash_out_idr: '650', net_cash_flow_idr: '-650', akhir_tercakup: '2026-12-01' });
         await period.getByText('Bandingkan dengan 1 hari sebelumnya').click();
         assert.deepEqual(await period.getByRole('row').filter({ hasText: 'Pokok terbayar' }).getByRole('cell').allTextContents(), ['Rp0', 'Rp80']);
         await period.getByLabel('Periode laporan').selectOption('calendar');
         await period.getByLabel('Bulan laporan').selectOption('11');
         await period.getByText('Mulai 2026-11-01', { exact: true }).waitFor();
+        await cashSummary.getByText('Rp0', { exact: true }).waitFor();
+        await checkPeriodCsv({ awal_periode: '2026-11-01', akhir_tercakup: '2026-11-30', cash_out_idr: '0' });
         await period.getByLabel('Periode laporan').selectOption('year');
-        await period.getByRole('heading', { name: 'Pengeluaran per bulan' }).waitFor();
+        await period.getByRole('heading', { name: 'Kas keluar per bulan' }).waitFor();
+        await checkPeriodCsv({ awal_periode: '2026-11-01', akhir_tercakup: '2026-12-01', cash_out_idr: '650' });
+        await go('Ringkasan');
+        await page.getByRole('radio', { name: 'Bulan', exact: true }).check();
+        await page.getByRole('group', { name: 'Grafik arus kas' }).getByRole('button', { name: /Kas keluar Rp650/ }).waitFor();
+        await activate('Buka Laporan');
+        assert.equal(await period.getByLabel('Periode laporan').inputValue(), 'calendar');
         await go('Kelola');
         await page.getByText('Buka rekening baru', { exact: true }).click();
         await page.getByLabel('Nama rekening baru').fill('Kas baru hari ini');
@@ -477,12 +493,12 @@ try {
       await accessible();
       const dashboard = page.locator('.product-overview');
       const distribution = dashboard.locator('.product-expense-detail');
-      await distribution.getByText('Distribusi pengeluaran', { exact: true }).click();
-      await distribution.getByText('Pengeluaran per kategori', { exact: true }).waitFor();
+      await distribution.getByText('Distribusi kas keluar', { exact: true }).click();
+      await distribution.getByText('Kas keluar per kategori', { exact: true }).waitFor();
       const distributionBounds = await distribution.locator('.product-donut svg').boundingBox();
       assert(distributionBounds.width >= 160 && distributionBounds.height >= 160);
       await accessible();
-      await distribution.getByText('Distribusi pengeluaran', { exact: true }).click();
+      await distribution.getByText('Distribusi kas keluar', { exact: true }).click();
       for (const area of ['metrics', 'income-card', 'debt-card', 'recent']) {
         assert(await dashboard.locator('.product-' + area).evaluate(node => {
           const rect = node.getBoundingClientRect();
@@ -533,10 +549,10 @@ try {
         };
         const lowerPanel = width >= 1120 ? journal : width >= 768 ? dashboard.locator('.product-debt-card') : undefined;
         await capture('dashboard', lowerPanel);
-        await distribution.getByText('Distribusi pengeluaran', { exact: true }).click();
+        await distribution.getByText('Distribusi kas keluar', { exact: true }).click();
         await distribution.locator('.product-distribution').screenshot({ path: resolve(process.env.GT_SCREENSHOTS,
           `donut-${width}-${colorScheme}.png`), animations: 'disabled' });
-        await distribution.getByText('Distribusi pengeluaran', { exact: true }).click();
+        await distribution.getByText('Distribusi kas keluar', { exact: true }).click();
         if (width === 390) {
           await go('Catat');
           await capture('catat', journal);

@@ -458,6 +458,7 @@ function reportEvents(records: readonly RecordEntry[]) {
 }
 
 type CalendarMode = 'week' | 'calendar' | 'year';
+export type SummaryPeriod = CalendarMode | 'cycle';
 const months = Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('id-ID', {
   month: 'long', timeZone: 'UTC',
 }).format(new Date(Date.UTC(2020, index, 1))));
@@ -485,6 +486,14 @@ function inPeriod(event: LedgerEvent, period: Cycle, today: string) {
 
 const expenseOf = (flow: ReturnType<typeof classifyFlows>) =>
   (flow.ordinaryExpenses ?? 0n) + (flow.transactionFees ?? 0n) + (flow.financingFees ?? 0n);
+
+const cashOutOf = (flow: ReturnType<typeof classifyFlows>) =>
+  expenseOf(flow) + (flow.principalRepayment ?? 0n) + (flow.unclassifiedOutflow ?? 0n);
+
+function cashTotals(report: NonNullable<ReturnType<typeof cycleActual>>) {
+  const cashOut = BigInt(report.expense) + BigInt(report.principal) + BigInt(report.unknown);
+  return { cash_out: String(cashOut), net_cash_flow: String(BigInt(report.income) + BigInt(report.financing) - cashOut) };
+}
 
 export function HistoryFlow({ records, ids }: { records: readonly RecordEntry[]; ids: readonly string[] }) {
   const selected = new Set(ids);
@@ -529,7 +538,7 @@ function Distribution({ rows, label, totalLabel }: { rows: readonly [string, big
   </figure>;
 }
 
-function ExpenseBreakdown({ source, period, today, monthly, summary = false }: {
+function CashOutBreakdown({ source, period, today, monthly, summary = false }: {
   source: ReturnType<typeof reportEvents>; period: Cycle; today: string; monthly: boolean; summary?: boolean;
 }) {
   const categories = new Map<string, bigint>();
@@ -545,16 +554,18 @@ function ExpenseBreakdown({ source, period, today, monthly, summary = false }: {
     const financingFees = flow.financingFees ?? 0n;
     const names = source.categoryNames.get(event.id);
     byCategory(names?.label ?? 'Tanpa kategori', ordinary);
-    byCategory(names?.feeLabel ?? 'Biaya transaksi', transactionFees);
+    byCategory(event.kind === 'transfer' || event.kind === 'combined_transfer' ? 'Biaya transfer' : names?.feeLabel ?? 'Biaya transaksi', transactionFees);
+    byCategory('Pokok cicilan', flow.principalRepayment ?? 0n);
     byCategory('Biaya utang', financingFees);
+    byCategory('Debit belum terklasifikasi', flow.unclassifiedOutflow ?? 0n);
     if (!summary) {
       const key = monthly ? event.date.slice(0, 7) : event.date;
-      const expense = expenseOf(flow);
-      if (expense > 0n) timeline.set(key, (timeline.get(key) ?? 0n) + expense);
+      const cashOut = cashOutOf(flow);
+      if (cashOut > 0n) timeline.set(key, (timeline.get(key) ?? 0n) + cashOut);
     }
   }
   const total = [...categories.values()].reduce((sum, value) => sum + value, 0n);
-  if (!total) return <p>Belum ada pengeluaran terklasifikasi pada periode ini.</p>;
+  if (!total) return <p>Belum ada kas keluar pada periode ini.</p>;
   const list = (title: string, rows: readonly [string, bigint][]) => <section className="product-report-breakdown">
     <h3>{title}</h3>
     <ul>{rows.map(([label, value]) => <li key={label}>
@@ -563,9 +574,9 @@ function ExpenseBreakdown({ source, period, today, monthly, summary = false }: {
     </li>)}</ul>
   </section>;
   return <>
-    <Distribution label="Pengeluaran per kategori" totalLabel="Total pengeluaran" rows={[...categories].sort((a, b) =>
+    <Distribution label="Kas keluar per kategori" totalLabel="Total kas keluar" rows={[...categories].sort((a, b) =>
       a[1] === b[1] ? a[0].localeCompare(b[0]) : a[1] > b[1] ? -1 : 1)} />
-    {!summary && list(monthly ? 'Pengeluaran per bulan' : 'Hari dengan pengeluaran',
+    {!summary && list(monthly ? 'Kas keluar per bulan' : 'Hari dengan kas keluar',
       [...timeline].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) =>
         [monthly ? months[Number(key.slice(5, 7)) - 1] + ' ' + key.slice(0, 4) : calendarLabel(key), value]))}
   </>;
@@ -592,7 +603,7 @@ function DashboardTrend({ source, period, today, monthly, tracked }: {
     const flow = classifyFlows(event);
     const row = points.get(groupDate(new Date(event.date + 'T00:00:00Z')))!;
     row.income += flow.externalIncome ?? 0n;
-    row.expense += expenseOf(flow);
+    row.expense += cashOutOf(flow);
     row.balance += accountPostings(event).reduce((sum, posting) => sum + posting.delta, 0n);
   }
   const [selected, setSelected] = useState<string>();
@@ -617,7 +628,7 @@ function DashboardTrend({ source, period, today, monthly, tracked }: {
   const [markerX, markerY] = position(balances[activeIndex], activeIndex).split(',');
   return <div className="product-mini-chart">
     {max > 0n ? <>
-      <p className="product-chart-label"><span>Pemasukan / Pengeluaran · {label(activeKey)}</span>
+      <p className="product-chart-label"><span>Pemasukan / Kas keluar · {label(activeKey)}</span>
         <strong>{amount(String(active.income))} / {amount(String(active.expense))}</strong></p>
       <div className="product-mini-bars" role="group" aria-label="Grafik arus kas" onKeyDown={event => {
         const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
@@ -631,12 +642,12 @@ function DashboardTrend({ source, period, today, monthly, tracked }: {
         buttons[index].focus();
       }}>
         {rows.map(([key, row]) => <button type="button" key={key} aria-pressed={key === activeKey}
-          aria-label={label(key) + ' · Pemasukan ' + amount(String(row.income)) + ' · Pengeluaran ' + amount(String(row.expense))}
+          aria-label={label(key) + ' · Pemasukan ' + amount(String(row.income)) + ' · Kas keluar ' + amount(String(row.expense))}
           onClick={() => setSelected(key)}><span className="product-mini-track">
           <span data-flow="income" style={{ height: height(row.income) }} /><span data-flow="expense" style={{ height: height(row.expense) }} />
           </span><small>{monthly ? label(key).slice(0, 3) : Number(key.slice(8))}</small></button>)}
       </div>
-    </> : <p>Belum ada pemasukan atau pengeluaran terklasifikasi pada periode ini.</p>}
+    </> : <p>Belum ada pemasukan atau kas keluar pada periode ini.</p>}
     <figure className="product-balance-trend">
       <figcaption aria-live="polite">Tren saldo total · {label(activeKey)} <strong>{amount(String(balances[activeIndex]))}</strong></figcaption>
       <svg viewBox="0 0 300 84" aria-hidden="true">
@@ -667,9 +678,9 @@ function BudgetProgress({ rows }: { rows: ReturnType<typeof budgetProgress> }) {
 
 export function ProductInsights({ state, records, tracked, operational, openReports, openDebts, openBudget }: {
   state: State; records?: readonly RecordEntry[]; tracked: string; operational: string;
-  openReports: () => void; openDebts?: () => void; openBudget?: () => void;
+  openReports: (mode: SummaryPeriod) => void; openDebts?: () => void; openBudget?: () => void;
 }) {
-  const [mode, setMode] = useState<CalendarMode | 'cycle'>('week');
+  const [mode, setMode] = useState<SummaryPeriod>('week');
   const source = useMemo(() => records && reportEvents(records), [records]);
   const cycle = state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
   const period = mode === 'cycle' ? cycle : calendarPeriod(mode, state.today);
@@ -679,6 +690,7 @@ export function ProductInsights({ state, records, tracked, operational, openRepo
     ...source, accountTypes: accounts, cycle: { ...period, start: from },
     baseline: state.baseline.date, asOf: state.today, complete: true,
   });
+  const totals = actual && cashTotals(actual);
   const cycleReport = source && cycle && cycleActual({
     ...source, accountTypes: accounts, cycle, baseline: state.baseline.date, asOf: state.today, complete: true,
   });
@@ -698,26 +710,27 @@ export function ProductInsights({ state, records, tracked, operational, openRepo
     })() : undefined;
   return <div className="product-insights">
     <section className="product-income-card" aria-label="Arus kas">
-      <div className="product-section-head"><h3>Arus kas</h3><Button variant="quiet" onClick={openReports}>Buka Laporan</Button></div>
+      <div className="product-section-head"><h3>Arus kas</h3><Button variant="quiet" onClick={() => openReports(mode)}>Buka Laporan</Button></div>
       <fieldset className="product-entry-kinds"><legend>Periode ringkasan</legend>
         <div className="product-segments">{([['week', 'Minggu'], ['calendar', 'Bulan'], ['cycle', 'Gajian'], ['year', 'Tahun']] as const)
           .map(([key, label]) => <label key={key}><input type="radio" name="summary-period" checked={mode === key}
             onChange={() => setMode(key)} /><span>{label}</span></label>)}</div>
       </fieldset>
-      {actual && from ? <>
+      {actual && totals && from ? <>
         <p>{calendarLabel(from)} – {calendarLabel(state.today)}{from !== period?.start && ' · Sejak saldo awal'}</p>
         <dl className="product-insight-totals">
           <div className="product-income-primary"><dt>Pemasukan</dt><dd>{amount(actual.income)}</dd></div>
-          <div><dt>Pengeluaran dan biaya</dt><dd>{amount(actual.expense)}</dd></div>
-          <div><dt>Pokok utang dibayar</dt><dd>{amount(actual.principal)}</dd></div>
+          <div><dt>Total kas keluar</dt><dd>{amount(totals.cash_out)}</dd></div>
+          <div><dt>Arus kas bersih</dt><dd>{amount(totals.net_cash_flow)}</dd></div>
+          {actual.financing !== '0' && <div><dt>Pencairan utang bruto</dt><dd>{amount(actual.financing)}</dd></div>}
         </dl>
         {source && period && <DashboardTrend source={source} period={{ ...period, start: from }} today={state.today} monthly={mode === 'year'} tracked={tracked} />}
         {source && period && <details className="product-expense-detail">
-          <summary>Distribusi pengeluaran</summary>
-          <ExpenseBreakdown source={source} period={{ ...period, start: from }} today={state.today} monthly={mode === 'year'} summary />
+          <summary>Distribusi kas keluar</summary>
+          <CashOutBreakdown source={source} period={{ ...period, start: from }} today={state.today} monthly={mode === 'year'} summary />
         </details>}
         {actual.unknown !== '0' && <p>Debit belum terklasifikasi {amount(actual.unknown)}</p>}
-      </> : <p>Histori lengkap diperlukan untuk menghitung periode ini.</p>}
+      </> : <p>{mode === 'cycle' && !cycle ? 'Atur jadwal gajian di Rencana untuk melihat siklus.' : 'Histori lengkap diperlukan untuk menghitung periode ini.'}</p>}
     </section>
     <section className="product-debt-card" aria-label="Utang aktif">
       <div className="product-section-head"><h3>Utang aktif</h3>{openDebts && <Button variant="quiet" onClick={openDebts}>Lihat utang</Button>}</div>
@@ -749,6 +762,7 @@ const reportMetrics = [
   ['savings', 'Perpindahan neto ke simpanan'], ['adjustment', 'Penyesuaian saldo'],
   ['needs', 'Kebutuhan'], ['wants', 'Keinginan'], ['installments', 'Cicilan terklasifikasi'],
   ['unmapped', 'Biaya tanpa pemetaan anggaran'],
+  ['cash_out', 'Total kas keluar'], ['net_cash_flow', 'Arus kas bersih'],
 ] as const;
 
 function AllocationBar({ shares }: { shares: BudgetShares }) {
@@ -762,11 +776,11 @@ function AllocationBar({ shares }: { shares: BudgetShares }) {
   </div>;
 }
 
-export function PilotReports({ state, records, write, load, readOnly, productFixture, section, status, busy }: {
+export function PilotReports({ state, records, write, load, readOnly, productFixture, section, status, busy, initialMode = 'cycle' }: {
   state: State; records?: readonly RecordEntry[]; write: Write; load: () => void; readOnly?: boolean;
-  productFixture: boolean; section?: 'budget' | 'report'; status?: string; busy?: boolean;
+  productFixture: boolean; section?: 'budget' | 'report'; status?: string; busy?: boolean; initialMode?: SummaryPeriod;
 }) {
-  const [mode, setMode] = useState('cycle');
+  const [mode, setMode] = useState<SummaryPeriod | 'custom'>(initialMode);
   const [start, setStart] = useState(state.baseline.date);
   const [end, setEnd] = useState(state.today);
   const [year, setYear] = useState(state.today.slice(0, 4));
@@ -786,7 +800,8 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
     cycle, baseline: state.baseline.date, asOf: state.today, complete: true,
     ...source, accountTypes,
   }) : undefined;
-  const report = forRange(exclusive);
+  const actual = forRange(exclusive);
+  const report = actual && { ...actual, ...cashTotals(actual) };
   const reportLastDay = exclusive && addCalendarDays(exclusive.end, -1);
   const observedEnd = reportLastDay?.ok && reportLastDay.value < state.today ? reportLastDay.value : state.today;
   const currentActual = forRange(current);
@@ -847,7 +862,7 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
       <Button onClick={load}>{section === 'budget' ? 'Verifikasi histori untuk anggaran' : 'Verifikasi seluruh histori untuk laporan'}</Button>
     </>}
     {section !== 'budget' && <>
-    <Select label="Periode laporan" value={mode} onChange={event => setMode(event.target.value)}>
+    <Select label="Periode laporan" value={mode} onChange={event => setMode(event.target.value as typeof mode)}>
       <option value="cycle">Siklus gajian berjalan</option><option value="week">Minggu ini</option>
       <option value="calendar">Bulan kalender</option><option value="year">Tahun kalender</option>
       <option value="custom">Rentang tanggal</option>
@@ -869,18 +884,25 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
       <Input label="Tanggal awal laporan" type="date" max={state.today} value={start} onChange={event => setStart(event.target.value)} />
       <Input label="Tanggal akhir laporan" type="date" max={state.today} value={end} onChange={event => setEnd(event.target.value)} />
     </div>}
-    {records && (!report ? <p>Data periode belum tersedia atau mulai sebelum saldo awal.</p> : <>
+    {records && (!report ? <p>{mode === 'cycle' && !current ? 'Atur jadwal gajian di Rencana untuk melihat siklus.' : 'Data periode belum tersedia atau mulai sebelum saldo awal.'}</p> : <>
       <p>Mulai {exclusive?.start}{exclusive && exclusive.end > state.today ? ' · Data sampai ' + state.today : ''}
         {exclusive?.start !== requested?.start && ' · Histori periode ini dimulai dari saldo awal.'}</p>
+      <dl className="product-insight-totals" aria-label="Ringkasan kas periode">
+        <div className="product-income-primary"><dt>Pemasukan</dt><dd>{amount(report.income)}</dd></div>
+        <div><dt>Total kas keluar</dt><dd>{amount(report.cash_out)}</dd></div>
+        <div><dt>Arus kas bersih</dt><dd>{amount(report.net_cash_flow)}</dd></div>
+      </dl>
       {section === 'report' && exclusive && reportLastDay?.ok && <Button onClick={() => downloadReportCsv(
         'gt2-laporan-' + exclusive.start + '_' + observedEnd + '.csv',
         ['awal_periode', 'akhir_periode', 'akhir_tercakup', 'klasifikasi', ...reportMetrics.map(([key]) => key + '_idr')],
         [exclusive.start, reportLastDay.value, observedEnd, report.unknown === '0' ? 'confirmed' : 'partial',
           ...reportMetrics.map(([key]) => report[key])],
       )}>Unduh CSV laporan</Button>}
-      {section === 'report' && source && exclusive && <ExpenseBreakdown source={source} period={exclusive}
+      {section === 'report' && source && exclusive && <CashOutBreakdown source={source} period={exclusive}
         today={state.today} monthly={mode === 'year' || Date.parse(observedEnd) - Date.parse(exclusive.start) >= 31 * 86_400_000} />}
-      <dl>{reportMetrics.map(([key, label]) => <div key={label}><dt>{label}</dt><dd>{amount(report[key])}</dd></div>)}</dl>
+      <dl>{reportMetrics.filter(([key]) => key !== 'income' && key !== 'cash_out' && key !== 'net_cash_flow')
+        .map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{amount(report[key])}</dd></div>)}</dl>
+      <p>Arus kas bersih adalah pemasukan dan pencairan utang bruto dikurangi kas keluar. Penyesuaian saldo dicatat terpisah.</p>
       {report.unknown !== '0' && <p>Klasifikasi biaya dan pokok masih parsial.</p>}
     </>)}
     {(productFixture || mode === 'week') && report && (periods && previousActual ? <details>

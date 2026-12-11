@@ -1,5 +1,14 @@
 # GT2 · Kesiapan komersial Hosted Connected
 
+## GT2 v1.0 · Penjualan pertama
+
+Scope fitur v1.0 dibekukan setelah batch laporan kas. Fokus berikutnya adalah onboarding calon pembeli, kepemilikan workbook, privasi, dan dukungan penggunaan. Gunakan [panduan singkat](GT2_MVP_USER_GUIDE.md#mulai-menggunakan-gt2) pada sesi pendampingan pertama.
+
+- **Akses dan workbook calon pembeli.** Sebelum menerima pembayaran, buktikan satu onboarding terotorisasi dengan akun Google non-pemilik dan data fiktif. Cocokkan undangan Access dan kelayakan akun Google pada konfigurasi yang berlaku, lalu verifikasi satu workbook privat milik akun itu, pemutusan akses akun lain, simpan dan buka ulang, serta ekspor. Bukti fixture dan uji pemilik belum membuktikan jalur pembeli.
+- **Batas produk yang dijual.** Layanan harian tanpa batas 512 perubahan memerlukan kelanjutan workbook yang teruji. Penjualan pertama sebagai pilot berbayar berbatas memerlukan persetujuan pemilik atas batas yang ditawarkan, panduan ekspor, dan penanganan ketika batas habis. Deployment privat tetap berada dalam lingkup uji dan tidak mengaktifkan penjualan.
+
+Bagian berikutnya menyimpan bukti dan keputusan historis untuk rujukan.
+
 **Penilaian baca-saja, 5 Desember 2026.** Hosted Connected Alpha PR #94 aktif di `https://gt2-connected-alpha.pages.dev/` pada SHA `dd3f5d4e3fcd596165327096fe15f295166127dc`, deployment `dc59129f-c739-48c3-bd37-a25890307bc5`. Postflight membuktikan artefak dan Access. Acceptance Google untuk versi aktif masih tertahan sebelum OAuth. PR #96 sedang menyiapkan perbaikan penanganan sesi dan pengawas acceptance. Gunakan Alpha untuk acceptance fiktif terotorisasi. Kesiapan komersial bergantung pada kapasitas jurnal, buka ulang di perangkat baru, pemulihan, dan kesiapan akun pelanggan. Penilaian ini tidak menjalankan deployment atau panggilan Google. [Postflight PR #94](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7436505293) · [Checkpoint acceptance](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7436645991)
 
 ## Batas 512 dan umur jurnal
