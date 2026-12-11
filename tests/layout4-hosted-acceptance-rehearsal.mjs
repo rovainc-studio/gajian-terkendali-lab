@@ -12,6 +12,8 @@ const persistentUx = process.argv.includes('--persistent-ux');
 const sessionUx = process.argv.includes('--session-ux') || persistentUx;
 const candidate = process.argv.includes('--candidate');
 const driveBudget = process.argv.includes('--drive-budget');
+const segmentedHistory = process.argv.includes('--segmented-history');
+assert(!segmentedHistory || candidate && !sessionUx && !driveBudget);
 const manifest = sessionUx || candidate ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
 assert.match(manifest ?? '', /^[a-f0-9]{64}$/);
 assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE to the verified PR #94 build directory.');
@@ -138,7 +140,7 @@ try {
       }
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(25_000);
+    page.setDefaultTimeout(segmentedHistory ? 70_000 : 25_000);
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.goto(origin);
     return page;
@@ -163,14 +165,35 @@ try {
     await metric(page, 'Selisih', 'Rp0');
   }
 
+  if (segmentedHistory) {
+    const { Layout4, MemoryDevice } = await server.ssrLoadModule('/engineering/layout4/client.ts');
+    const { RestProofWorkbook } = await server.ssrLoadModule('/engineering/layout4/sheets-proof/workbook.ts');
+    const { LIMIT } = await server.ssrLoadModule('/engineering/layout4/wire.ts');
+    const { clock, opening, income } = await server.ssrLoadModule('/tests/layout4/fixtures.ts');
+    const { workbook, invitation } = await RestProofWorkbook.create(runId, opening, provider.send,
+      hash(provider.email), undefined, undefined, 'hosted-alpha');
+    const writer = new Layout4(workbook, new MemoryDevice(), clock);
+    await writer.pair(invitation.witness);
+    for (let version = 1; version <= LIMIT.operations; version++) {
+      await writer.commit({ ...writer.stamp('histori-fiktif-' + version), kind: 'post', payload: income('1') });
+    }
+    const stamp = writer.stamp('buat-kategori-fiktif');
+    await writer.commit({ ...stamp, kind: 'category', payload: {
+      action: 'create', expectedVersion: stamp.expectedVersion, categoryId: 'kategori-fiktif', kind: 'expense',
+      style: { name: 'Kategori sebelum ubah', budgetGroup: 'needs', icon: 'list', color: 'sage' },
+    } });
+    assert.equal(writer.witness().head.active.segment, 1);
+  }
   const a = await open('A', candidate ? { width: 390, height: 844 } : { width: 1280, height: 900 });
   await login(a);
-  const opening = a.getByLabel('Saldo operasional (Rp)', { exact: true });
-  await opening.fill('900000');
-  assert.equal(await opening.inputValue(), '900.000');
-  await a.getByLabel('Saldo simpanan (Rp)', { exact: true }).fill('80000');
-  await click(a, 'Buat spreadsheet pribadi');
-  await verify(a, 0, 'Rp980.000', 'Rp80.000', 'Rp900.000');
+  if (!segmentedHistory) {
+    const opening = a.getByLabel('Saldo operasional (Rp)', { exact: true });
+    await opening.fill('900000');
+    assert.equal(await opening.inputValue(), '900.000');
+    await a.getByLabel('Saldo simpanan (Rp)', { exact: true }).fill('80000');
+    await click(a, 'Buat spreadsheet pribadi');
+    await verify(a, 0, 'Rp980.000', 'Rp80.000', 'Rp900.000');
+  }
 
   async function post(kind, nominal, fee) {
     const quick = candidate && kind === 'Masuk';
@@ -180,6 +203,7 @@ try {
     if (quick) assert.equal(await form.getByLabel('Nominal (Rp)', { exact: true }).evaluate(input => input === document.activeElement), true);
     await form.getByRole('radio', { name: kind, exact: true }).check();
     await form.getByLabel('Nominal (Rp)', { exact: true }).fill(nominal);
+    if (segmentedHistory) await form.getByLabel('Kategori transaksi').selectOption('kategori-fiktif');
     if (kind === 'Pindah') {
       await form.getByLabel('Rekening tujuan').selectOption('save');
       await form.getByLabel('Nominal diterima (Rp)').fill('250');
@@ -193,7 +217,56 @@ try {
     if (candidate) assert.equal(await a.locator('.product-status-check').count(), 1);
   }
 
-  if (persistentUx) {
+  if (segmentedHistory) {
+    await a.getByRole('button', { name: 'Ringkasan', exact: true }).waitFor().catch(async error => {
+      throw new Error(`Workbook fixture tidak terbuka: ${await a.getByRole('status').allTextContents()}; ${routeFailures}`, { cause: error });
+    });
+    await verify(a, 251, 'Rp980.250', 'Rp80.000', 'Rp900.250');
+    await click(a, 'Riwayat');
+    const history = a.getByRole('region', { name: 'Riwayat transaksi aktif' });
+    await history.getByRole('button', { name: 'Baca segmen sebelumnya' }).waitFor();
+    await post('Keluar', '400', '20');
+    await verify(a, 252, 'Rp979.830', 'Rp80.000', 'Rp899.830');
+    await click(a, 'Pengaturan');
+    await click(a, 'Kelola');
+    const category = a.locator('details').filter({ has: a.getByText('Kategori sebelum ubah · Pengeluaran', { exact: true }) });
+    await category.locator('summary').click();
+    await category.getByLabel('Nama kategori', { exact: true }).fill('Kategori setelah ubah');
+    await click(category, 'Simpan kategori');
+    await confirmed(a);
+    await verify(a, 253, 'Rp979.830', 'Rp80.000', 'Rp899.830');
+    await click(a, 'Riwayat');
+    await history.getByRole('button', { name: /Kategori sebelum ubah.*Rp400\b/ }).click({ timeout: 7_000 });
+    await click(a.getByRole('dialog'), 'Tinjau untuk koreksi');
+    await journal(a).getByLabel('Nominal (Rp)', { exact: true }).fill('550');
+    await journal(a).getByLabel('Alasan koreksi').fill('Koreksi fiktif lintas segmen');
+    await click(journal(a), 'Simpan koreksi');
+    await confirmed(a);
+    await verify(a, 254, 'Rp979.680', 'Rp80.000', 'Rp899.680');
+    await click(a, 'Riwayat');
+    await history.getByRole('button', { name: /Kategori sebelum ubah.*Rp550\b/ }).waitFor();
+    assert.equal(await history.getByRole('button', { name: /Rp400\b/ }).count(), 0);
+    assert.equal(await history.getByRole('button', { name: 'Unduh rekap transaksi' }).count(), 0);
+    await click(history, 'Periksa histori terbaru');
+    await click(history, 'Baca segmen sebelumnya');
+    await history.getByRole('radio', { name: 'Pengeluaran', exact: true }).check();
+    const [download] = await Promise.all([a.waitForEvent('download'), click(history, 'Unduh rekap transaksi')]);
+    const csv = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n');
+    assert.equal(csv.length, 2);
+    assert.match(csv[1], /,"Pengeluaran","Kategori sebelum ubah",.*?,550,"",20,"",""$/);
+    const writes = byRole.A.writes;
+    await a.reload();
+    await click(a, 'Hubungkan ulang Google');
+    await verify(a, 254, 'Rp979.680', 'Rp80.000', 'Rp899.680');
+    await click(a, 'Riwayat');
+    await history.getByRole('button', { name: /Rp550\b/ }).waitFor();
+    assert.equal(await history.getByRole('button', { name: /Rp400\b/ }).count(), 0);
+    assert.equal(writes, 3);
+    assert.equal(byRole.A.writes, writes, 'Reload and export must not write.');
+    assert.deepEqual(routeFailures, []);
+    assert.deepEqual(pageErrors, []);
+    console.log(JSON.stringify({ manifest, segmentedHistory, head: 254, writes, reconciliation: '0', realProviderCalls: 0 }));
+  } else if (persistentUx) {
     await click(a, 'Pengaturan');
     assert.equal(await a.getByRole('link', { name: 'Buka spreadsheet', exact: true }).getAttribute('href'),
       'https://docs.google.com/spreadsheets/d/' + FILE + '/edit');
