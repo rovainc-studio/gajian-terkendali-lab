@@ -13,7 +13,9 @@ const sessionUx = process.argv.includes('--session-ux') || persistentUx;
 const candidate = process.argv.includes('--candidate');
 const driveBudget = process.argv.includes('--drive-budget');
 const segmentedHistory = process.argv.includes('--segmented-history');
+const functionalCompletion = process.argv.includes('--functional-completion');
 assert(!segmentedHistory || candidate && !sessionUx && !driveBudget);
+assert(!functionalCompletion || candidate && !sessionUx && !segmentedHistory);
 const manifest = sessionUx || candidate ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
 assert.match(manifest ?? '', /^[a-f0-9]{64}$/);
 assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE to the verified PR #94 build directory.');
@@ -398,10 +400,19 @@ try {
     await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
     const beforeReopen = { ...byRole.A };
 
+    if (functionalCompletion) {
+      await click(a, 'Pengaturan');
+      const workbook = a.getByRole('link', { name: 'Buka spreadsheet', exact: true });
+      assert.equal(await workbook.getAttribute('href'), 'https://docs.google.com/spreadsheets/d/' + FILE + '/edit');
+      assert.equal(await workbook.getAttribute('rel'), 'noopener noreferrer');
+      await a.getByLabel('Tema', { exact: true }).selectOption('dark');
+    }
+
     await a.reload();
     if (candidate) await click(a, 'Hubungkan ulang Google');
     else await login(a);
     await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
+    if (functionalCompletion) assert.equal(await a.getByLabel('Tema', { exact: true }).inputValue(), 'dark');
     await click(a, 'Tutup sesi Google');
     await login(a);
     await verify(a, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
@@ -411,6 +422,7 @@ try {
     const b = await open('B', candidate ? { width: 1280, height: 900 } : { width: 390, height: 844 });
     await login(b);
     await verify(b, 6, 'Rp980.490', 'Rp80.250', 'Rp900.240');
+    if (functionalCompletion) assert.equal(await b.getByLabel('Tema', { exact: true }).inputValue(), 'system');
     if (candidate) assert.equal(await b.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
     await click(b, 'Riwayat');
     const history = b.getByRole('region', { name: 'Riwayat transaksi aktif' });

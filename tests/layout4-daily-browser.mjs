@@ -237,6 +237,11 @@ try {
         await activate('Simpan rencana anggaran');
         await version(++current);
         await page.getByText('Preset tersimpan', { exact: false }).getByText('70/20/10').waitFor();
+        const actual = page.getByRole('region', { name: 'Realisasi anggaran' });
+        await actual.getByText('Rp230 / Rp80', { exact: true }).waitFor();
+        await actual.getByText('Melebihi target Rp150').waitFor();
+        assert.equal(await actual.getByRole('progressbar', { name: 'Simpanan' }).getAttribute('data-over'), null);
+        await actual.getByText(/Belum dipetakan ke anggaran Rp/).waitFor();
         await activate('Ubah anggaran');
         assert.equal(await page.getByLabel('Pembagian anggaran', { exact: true }).inputValue(), '70/20/10');
         await page.keyboard.press('Escape');
@@ -330,6 +335,9 @@ try {
       await historyPanel.getByRole('button', { name: /Rp250/ }).click();
       const detail = page.getByRole('dialog');
       await detail.getByText('Rp250', { exact: true }).waitFor();
+      await detail.getByText('Total debit rekening asal').locator('..').getByText('Rp260', { exact: true }).waitFor();
+      await detail.getByText('Diterima', { exact: true }).locator('..').getByText('Rp230', { exact: true }).waitFor();
+      await detail.getByText('Total biaya transfer').locator('..').getByText('Rp30', { exact: true }).waitFor();
       await accessible();
       await page.keyboard.press('Escape');
       assert.equal(await detail.count(), 0);
@@ -425,6 +433,21 @@ try {
         await version(++current);
         assert.equal(await mistaken.count(), 0);
         await cash('Rp979.710');
+        await go('Kelola');
+        const savingsAccount = page.getByText('Dana simpanan · Aktif', { exact: true }).locator('..');
+        await savingsAccount.locator('summary').click();
+        await savingsAccount.getByRole('button', { name: 'Sembunyikan', exact: true }).click();
+        await version(++current);
+        await go('Ringkasan');
+        const accounts = page.locator('.product-accounts');
+        assert.equal(await accounts.getByText('Dana simpanan', { exact: true }).count(), 0);
+        await accounts.getByText('Total kas tetap mencakup rekening tersembunyi.').waitFor();
+        await cash('Rp979.710');
+        await go('Kelola');
+        const hiddenAccount = page.getByText('Dana simpanan · Disembunyikan', { exact: true }).locator('..');
+        if (!(await hiddenAccount.evaluate(node => node.open))) await hiddenAccount.locator('summary').click();
+        await hiddenAccount.getByRole('button', { name: 'Tampilkan', exact: true }).click();
+        await version(++current);
       }
       await accessible();
       await go('Ringkasan');
@@ -504,6 +527,19 @@ try {
       await other.getByRole('button', { name: 'Mulai sesi latihan' }).click();
       await other.getByRole('region', { name: 'Laporan terverifikasi' }).getByText('Total kas', { exact: true })
         .locator('..').getByText('Rp980.000', { exact: true }).waitFor();
+      if (width === 390 && colorScheme === 'light') {
+        const otherClick = name => other.getByRole('button', { name, exact: true }).click();
+        await otherClick('Rencana');
+        await otherClick('Ubah jadwal');
+        await other.getByLabel('Hari gajian', { exact: true }).fill('1');
+        await other.getByLabel('Perkiraan gaji (Rp)', { exact: true }).fill('800');
+        await otherClick('Simpan jadwal gajian');
+        await otherClick('Susun anggaran');
+        await other.getByLabel('Pembagian anggaran', { exact: true }).selectOption('70/20/10');
+        await otherClick('Simpan rencana anggaran');
+        await otherClick('Ringkasan');
+        await other.getByText('Aman dibelanjakan (perkiraan) · Rp160', { exact: true }).waitFor();
+      }
       await page.reload();
       await page.getByRole('button', { name: 'Mulai sesi latihan' }).waitFor();
       assert.equal(await report.count(), 0);

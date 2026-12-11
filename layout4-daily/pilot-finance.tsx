@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { addCalendarDays, parseBusinessDate } from '../engineering/m3_1-native/business-date';
 import { allocate, basisFor, budgetNeedsReview, budgetPresets, comparablePeriods, cycleActual, cycleAt } from '../engineering/m3_1-native/payday-plan';
-import type { BudgetPreset, BudgetShares, Cycle, PlanningTransaction } from '../engineering/m3_1-native/payday-plan';
+import type { BudgetPlan, BudgetPreset, BudgetShares, Cycle, PlanningTransaction } from '../engineering/m3_1-native/payday-plan';
 import { accountPostings, classifyFlows } from '../engineering/m3_1-native/ledger-events';
 import type { LedgerEvent } from '../engineering/m3_1-native/ledger-events';
 import type { Intent, RecordEntry, Stamp, State } from '../engineering/layout4/finance';
@@ -14,6 +14,7 @@ import { downloadReportCsv } from '../src/v050/report-download';
 
 type Write = (make: (stamp: Stamp) => Intent, accepted?: () => void) => void;
 const amount = (value: string) => 'Rp' + BigInt(value).toLocaleString('id-ID');
+const shareNames = ['Kebutuhan dan cicilan', 'Keinginan', 'Simpanan'] as const;
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 const form = (event: FormEvent<HTMLFormElement>) => {
   event.preventDefault();
@@ -598,6 +599,24 @@ function DashboardTrend({ source, period, today, monthly, tracked }: {
   </div>;
 }
 
+function budgetProgress(plan: BudgetPlan, actual: NonNullable<ReturnType<typeof cycleActual>>) {
+  const used = [BigInt(actual.needs) + BigInt(actual.installments), BigInt(actual.wants), BigInt(actual.savings)];
+  return shareNames.map((label, index) => ({ label, used: used[index], target: BigInt(plan.shares[index]), savings: index === 2 }));
+}
+
+function BudgetProgress({ rows }: { rows: ReturnType<typeof budgetProgress> }) {
+  return <ul className="product-budget-bars">{rows.map(({ label, used, target, savings }) => {
+    const over = used > target;
+    const percent = target > 0n ? Number((used > 0n ? used : 0n) * 100n / target) : undefined;
+    return <li key={label}>
+      <div><span>{label}</span><strong>{amount(String(used))} / {amount(String(target))}</strong></div>
+      {percent !== undefined && <progress aria-label={label} data-over={over && !savings || undefined} max={100} value={Math.min(100, percent)} />}
+      <small>{over ? (savings ? 'Melebihi target ' : 'Melebihi alokasi ') + amount(String(used - target))
+        : percent === undefined ? 'Belum ada target' : percent + '% dari alokasi'}</small>
+    </li>;
+  })}</ul>;
+}
+
 export function ProductInsights({ state, records, tracked, operational, openReports, openDebts, openBudget }: {
   state: State; records?: readonly RecordEntry[]; tracked: string; operational: string;
   openReports: () => void; openDebts?: () => void; openBudget?: () => void;
@@ -621,11 +640,7 @@ export function ProductInsights({ state, records, tracked, operational, openRepo
   const shownPrincipal = visibleDebts.reduce((sum, debt) => sum + (remainingPrincipal(debt) > 0n ? remainingPrincipal(debt) : 0n), 0n);
   const income = basisFor(cycleReport, state.estimate, false);
   const plan = cycle && state.pilot?.budgets.find(row => row.start === cycle.start);
-  const budgetRows = plan && cycleReport ? [
-    { label: 'Kebutuhan dan cicilan', used: BigInt(cycleReport.needs) + BigInt(cycleReport.installments), target: BigInt(plan.shares[0]) },
-    { label: 'Keinginan', used: BigInt(cycleReport.wants), target: BigInt(plan.shares[1]) },
-    { label: 'Simpanan', used: BigInt(cycleReport.savings), target: BigInt(plan.shares[2]) },
-  ] : undefined;
+  const budgetRows = plan && cycleReport && budgetProgress(plan, cycleReport);
   const nonnegative = (value: bigint) => value > 0n ? value : 0n;
   const safeToSpend = plan && budgetRows && cycleReport && cycleReport.unknown === '0' && cycleReport.unmapped === '0' &&
     !budgetNeedsReview(plan, basisFor(cycleReport, state.estimate, plan.includeExtra)) ? (() => {
@@ -672,15 +687,7 @@ export function ProductInsights({ state, records, tracked, operational, openRepo
     </section>
     <section className="product-budget-card" aria-label="Anggaran siklus gajian">
       <div className="product-section-head"><h3>Anggaran siklus gajian</h3>{openBudget && <Button variant="quiet" onClick={openBudget}>Lihat anggaran</Button>}</div>
-      {budgetRows ? <ul className="product-budget-bars">{budgetRows.map(row => {
-        const used = row.used > 0n ? row.used : 0n;
-        const percent = row.target > 0n ? Number(used * 100n / row.target) : undefined;
-        return <li key={row.label}>
-          <div><span>{row.label}</span><strong>{amount(String(row.used))} / {amount(String(row.target))}</strong></div>
-          <progress aria-label={row.label} data-over={percent !== undefined && percent > 100 ? 'true' : undefined} max={100} value={percent === undefined ? 0 : Math.min(100, percent)} />
-          <small>{percent === undefined ? 'Belum ada target' : percent + '% dari alokasi'}</small>
-        </li>;
-      })}</ul> : <p>{plan ? 'Histori lengkap diperlukan untuk melihat realisasi.' : 'Belum ada anggaran untuk siklus ini.'}</p>}
+      {budgetRows ? <BudgetProgress rows={budgetRows} /> : <p>{plan ? 'Histori lengkap diperlukan untuk melihat realisasi.' : 'Belum ada anggaran untuk siklus ini.'}</p>}
       {safeToSpend !== undefined ? <p><strong>Aman dibelanjakan (perkiraan) · {amount(String(safeToSpend))}</strong><br />
         Dibatasi oleh sisa alokasi keinginan dan kas setelah mencadangkan kebutuhan, cicilan, dan simpanan.</p>
         : plan && <p>Perkiraan belanja tersedia setelah histori, kategori biaya dan dasar anggaran terverifikasi.</p>}
@@ -747,7 +754,6 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
   const basis = basisFor(currentActual, state.estimate, includeExtra);
   const plan = state.pilot?.budgets.find(row => row.start === current?.start);
   const savedBasis = plan && basisFor(currentActual, state.estimate, plan.includeExtra);
-  const shareNames = ['Kebutuhan dan cicilan', 'Keinginan', 'Simpanan'] as const;
   const preview = basis.total && preset !== 'manual' ? allocate(basis.total, preset) : undefined;
   const budgetForm = !readOnly && current && currentActual && basis.total && <form onSubmit={event => {
     const data = form(event);
@@ -851,6 +857,12 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
       {plan && <>
         <p>Preset tersimpan <strong>{plan.preset === 'manual' ? 'Manual' : plan.preset}</strong> · {plan.includeExtra ? 'Termasuk pemasukan tambahan' : 'Gaji saja'}</p>
         <Distribution label="Pembagian anggaran" rows={plan.shares.map((value, index) => [shareNames[index], BigInt(value)])} />
+        {currentActual && <div role="region" aria-labelledby="budget-actual">
+          <h3 id="budget-actual">Realisasi anggaran</h3>
+          <BudgetProgress rows={budgetProgress(plan, currentActual)} />
+          {currentActual.unmapped !== '0' && <p>Belum dipetakan ke anggaran {amount(currentActual.unmapped)}.</p>}
+          {currentActual.unknown !== '0' && <p>Debit belum terklasifikasi {amount(currentActual.unknown)}.</p>}
+        </div>}
       </>}
       {budgetForm && <Button onClick={() => {
         setPreset(plan?.preset ?? '50/30/20');
