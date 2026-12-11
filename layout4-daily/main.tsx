@@ -763,10 +763,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           setStatus('Histori contoh tidak cocok. Muat ulang untuk memulai sesi baru.');
           return;
         }
-        if (intent.kind === 'reclassify' || intent.kind === 'debt-pay' || intent.kind === 'debt-allocate' ||
-          intent.kind === 'debt-correct' || intent.kind === 'debt-cancel') {
-          setEntries(rows => activeEntries([receipt.record], rows));
-        }
+        // A write invalidates the segment cursor. Keep applying verified receipts to visible rows
+        // until history is reloaded, without treating those rows as a complete history for reports.
+        setEntries(rows => receipt.proof.digest === next.digest ? activeEntries([receipt.record], rows) : []);
       }
       setConfirmed(next);
       setStatus('Perubahan terverifikasi.');
