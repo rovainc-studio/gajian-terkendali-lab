@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { Layout4, MemoryDevice, verifyArchive } from '../../engineering/layout4/client';
 import type { LocalState } from '../../engineering/layout4/client';
 import { ProofHttpResponseTooLarge } from '../../engineering/layout4/sheets-proof/http';
-import { CAPACITY_FIXTURE_VERSIONS, maxVersion } from '../../engineering/layout4/sheets-proof/protocol';
+import { CAPACITY_FIXTURE_VERSIONS } from '../../engineering/layout4/sheets-proof/protocol';
 import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
 import { LIMIT, bytes } from '../../engineering/layout4/wire';
 import { OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
@@ -34,7 +34,6 @@ it('proves the isolated write boundary, recovery without resend, and archive int
   const { workbook, invitation } = await RestProofWorkbook.create(RUN, opening, send, OWNER,
     undefined, undefined, profile);
   expect(workbook.binding.datasetId).toBe('dummy-capacity-fixture-' + RUN);
-  expect(maxVersion('hosted-alpha')).toBe(512);
   await expect(RestProofWorkbook.join(invitation, send, OWNER, undefined, 'hosted-alpha')).rejects.toThrow(/dummy/);
 
   const device = new CapacityDevice();

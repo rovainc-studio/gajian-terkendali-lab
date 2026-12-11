@@ -7,19 +7,31 @@ import { join, resolve } from 'node:path';
 
 const origin = 'https://gt2-connected-alpha.pages.dev';
 const accessHost = 'gt2-native-alpha-pages.cloudflareaccess.com';
-const candidate = 'c9a1a6b72591152b6acd2d73b2d7e0f2ced67c92';
-const manifest = 'fc3dc768069e080956e9a281a982dabf4b3c2beba4127d071b6dd22ff28d4829';
-const postflight = '48603457328';
+const buyer = process.argv.includes('--pr124');
+const releaseTarget = buyer ? {
+  pr: 124,
+  candidate: '227793fbbb854874e87037c035a5bd256692d381',
+  manifest: '122c19823b81ab1bc4bc5005c61614449eb859f3dbf58febf298c50346d924b6',
+  postflight: '48724847200',
+  jobName: 'Update Hosted Connected v1.0',
+} : {
+  pr: 116,
+  candidate: 'c9a1a6b72591152b6acd2d73b2d7e0f2ced67c92',
+  manifest: 'fc3dc768069e080956e9a281a982dabf4b3c2beba4127d071b6dd22ff28d4829',
+  postflight: '48603457328',
+  jobName: 'Update Hosted Connected Drive budget',
+};
+const { pr, candidate, manifest, postflight, jobName } = releaseTarget;
 
 if (process.argv.includes('--help')) {
-  console.log('Set GT_ACCEPTANCE_BUNDLE ke build PR #116. Gunakan --artifact-only untuk memeriksa manifest tanpa jaringan. Untuk readback, jalankan pada perangkat yang dapat membuka GT2 privat dan selesaikan Cloudflare Access di browser yang dibuka. Runner memblokir panggilan Drive dan Sheets.');
+  console.log('Gunakan --pr124 untuk onboarding dan set GT_ACCEPTANCE_BUNDLE ke artefak rilis tersebut. Gunakan --artifact-only untuk memeriksa manifest tanpa jaringan. Readback membutuhkan browser yang dapat membuka GT2 privat. Runner memblokir autentikasi Google aplikasi, Drive, dan Sheets.');
   process.exit(0);
 }
-assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE ke direktori build exact PR #116.');
+assert(process.env.GT_ACCEPTANCE_BUNDLE, 'Set GT_ACCEPTANCE_BUNDLE ke direktori build PR #' + pr + '.');
 const bundle = resolve(process.env.GT_ACCEPTANCE_BUNDLE);
 const python = process.env.GT_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
 assert.equal(execFileSync(python, ['-B', 'ops/layout4-delivery/hosted_connected_release.py', 'manifest', bundle],
-  { encoding: 'utf8', timeout: 15_000 }).trim(), manifest, 'Build lokal berbeda dari manifest PR #116.');
+  { encoding: 'utf8', timeout: 15_000 }).trim(), manifest, 'Build lokal berbeda dari manifest PR #' + pr + '.');
 if (process.argv.includes('--artifact-only')) {
   console.log(JSON.stringify({ candidate, manifest, localArtifact: 'pass' }));
   process.exit(0);
@@ -30,7 +42,7 @@ const release = JSON.parse(execFileSync('gh', ['run', 'view', postflight,
 { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'ignore'] }));
 assert.equal(release.headSha, candidate, 'SHA postflight berbeda.');
 assert(release.conclusion === 'success' && release.jobs.some(job =>
-  job.name === 'Update Hosted Connected Drive budget' && job.conclusion === 'success'), 'Postflight PR #116 belum terbukti.');
+  job.name === jobName && job.conclusion === 'success'), 'Postflight PR #' + pr + ' belum terbukti.');
 
 const { chromium } = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'))('playwright-core');
 const browser = await chromium.launch({ headless: false,
@@ -54,7 +66,7 @@ try {
   if (landed.origin !== origin) process.stdout.write('Selesaikan Cloudflare Access di jendela uji dalam tiga menit.\n');
 
   const homepage = await root;
-  assert.equal(hash(await homepage.body()), hash(await readFile(join(bundle, 'index.html'))), 'Halaman aktif berbeda dari PR #116.');
+  assert.equal(hash(await homepage.body()), hash(await readFile(join(bundle, 'index.html'))), 'Halaman aktif berbeda dari PR #' + pr + '.');
   const files = ['licenses/THIRD-PARTY.txt', ...(await readdir(join(bundle, 'assets'))).map(name => 'assets/' + name)];
   for (const file of files) {
     const response = await context.request.get(origin + '/' + file, { maxRedirects: 0, timeout: 12_000 });
