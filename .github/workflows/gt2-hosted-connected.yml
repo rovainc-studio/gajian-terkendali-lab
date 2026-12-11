@@ -142,7 +142,7 @@ jobs:
         run: python3 -B ops/layout4-delivery/hosted_session_rollback.py
 
   live:
-    name: ${{ inputs.mode == 'daily-update' && 'Update Hosted Connected Drive budget' || inputs.mode == 'session-update' && 'Update Hosted Connected with persistent sessions' || inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 104' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
+    name: ${{ inputs.mode == 'daily-update' && 'Update Hosted Connected PR 118' || inputs.mode == 'session-update' && 'Update Hosted Connected with persistent sessions' || inputs.mode == 'update' && 'Update Hosted Connected Alpha PR 104' || inputs.mode == 'publish' && 'Publish Hosted Connected Alpha' || 'Read-only Hosted Connected preflight' }}
     if: inputs.mode == 'publish' || inputs.mode == 'preflight' || inputs.mode == 'update' || inputs.mode == 'update-preflight' || inputs.mode == 'session-preflight' || inputs.mode == 'session-update' || inputs.mode == 'daily-preflight' || inputs.mode == 'daily-update'
     needs: verify
     runs-on: ubuntu-24.04

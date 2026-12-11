@@ -1,4 +1,4 @@
-"""One reviewed static update, preserving the PR #114 rollback and existing candidates."""
+"""One reviewed static update, preserving the PR #116 rollback and existing candidates."""
 
 from datetime import timedelta
 import json
@@ -13,29 +13,31 @@ from hosted_session_rollback import EXPECTED as RETAINED
 from hosted_connected_release import common, daily, qc, require
 
 hosted = session.hosted
-JOB = "Update Hosted Connected Drive budget"
-PREVIOUS = "3ecb0676-8e19-4e92-a11d-bf0152e0e697"
-PREVIOUS_COMMIT = "aedebad55fcbddbd752518b59b58988f93e465b7"
-PREVIOUS_MANIFEST = "e34917942ccb34b20e58c6da9ac12dcb1471baef1924d03f6a1d30aa182a7dd8"
-EXPECTED = RETAINED | {PREVIOUS}
+JOB = "Update Hosted Connected PR 118"
+CANDIDATE = "b53b097044aa71de82093fb93fc8d4ae58791b5d"
+CANDIDATE_MANIFEST = "c1ea379875abf0c7ea03a2c38e1e58891bf4778ed10fd8c1077267beb65c7434"
+PREVIOUS = "2625c927-a4c1-447f-bda4-2d7bc003524b"
+PREVIOUS_COMMIT = "c9a1a6b72591152b6acd2d73b2d7e0f2ced67c92"
+PREVIOUS_MANIFEST = "fc3dc768069e080956e9a281a982dabf4b3c2beba4127d071b6dd22ff28d4829"
+EXPECTED = RETAINED | {"3ecb0676-8e19-4e92-a11d-bf0152e0e697", PREVIOUS}
 PREVIOUS_ENTRIES = {name: session.PREVIOUS_ENTRIES[name] for name in (
     "404.html", "_headers", daily.LICENSE, "assets/hosted-app-BO93X1bU.css",
 )} | {
-    "index.html": "30fa516327a5ba2660d1780fb8960b2ab5a724aaaa070be51c40d2ec0b0692fe",
-    "assets/index-DmNZsNei.js": "251c4eef7945809b76b4c306be64f18011945a619720a0260a1dbb988a04cf44",
-    "assets/index-occLbmfd.css": "f8fa3344ae60d6ce2e7c468edaa58f00bf58914e6e37d3648ef69246bcb71345",
-    "assets/hosted-app-P7SXtVrb.js": "93619a1131a6357c453073c0fa854d99043db84b44674eea119c9d92ab3cb59f",
+    "index.html": "4ade0c59f4dbe92d2aa5a4504838636b3ba415c36d04924382917bf069f3983d",
+    "assets/index-CQ0ya_t_.js": "399a7450004131e119e6498444cb94a3422c56df6b85fec8a44f319bf6b545cd",
+    "assets/index-DeeSYlSN.css": "0a5c7ec7e6a04996cfda33e3eaf7f9fa77c831bb327a5f070a502a47096b503b",
+    "assets/hosted-app-Dx2OLSVW.js": "d8d30f6da834fa13c96ec71b7fd0fe526c4ebc1546a01c6c6f530716dcb47c69",
 }
 
 
 def previous(service, deployments, *, canonical):
-    require(common.manifest_digest(PREVIOUS_ENTRIES) == PREVIOUS_MANIFEST, "Manifest rollback PR #114 berubah.")
+    require(common.manifest_digest(PREVIOUS_ENTRIES) == PREVIOUS_MANIFEST, "Manifest rollback PR #116 berubah.")
     prior = [item for item in deployments if item["id"] == PREVIOUS]
-    require(len(prior) == 1, "Deployment rollback PR #114 tidak tersedia.")
+    require(len(prior) == 1, "Deployment rollback PR #116 tidak tersedia.")
     info = daily.deployment_info(prior[0])
     require((info.get("branch"), info.get("commit_hash"), info.get("commit_message")) ==
-            (hosted.BRANCH, PREVIOUS_COMMIT, "GT2 Hosted Connected Daily Readiness 48587676629"),
-            "Metadata rollback PR #114 berbeda.")
+            (hosted.BRANCH, PREVIOUS_COMMIT, "GT2 Hosted Connected Drive Budget 48603457328"),
+            "Metadata rollback PR #116 berbeda.")
     immutable = hosted.deployment_host(prior[0])
     hosted.verify_content(service, (hosted.HOST, immutable) if canonical else (immutable,), PREVIOUS_ENTRIES)
 
@@ -84,7 +86,7 @@ def preflight(service, token, entries):
             hosted.verify_private(host, path)
     session.verify_auth_access((hosted.HOST, wildcard))
     hosted.verify_empty_origin(wildcard, service.auth)
-    print("Preflight statis lulus. Access, Rp0 dan rollback PR #114 terverifikasi.", flush=True)
+    print("Preflight statis lulus. Access, Rp0 dan rollback PR #116 terverifikasi.", flush=True)
 
 
 def postflight(service, deployment, entries):
@@ -105,7 +107,7 @@ def postflight(service, deployment, entries):
     previous(service, session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]}), canonical=False)
     hosted.check_legacy(service)
     session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]})
-    print(f"Postflight statis lulus. Deployment {deployment['id']}. Rollback PR #114 tersedia.", flush=True)
+    print(f"Postflight statis lulus. Deployment {deployment['id']}. Rollback PR #116 tersedia.", flush=True)
 
 
 def main(mode, directory, expected):
@@ -115,9 +117,12 @@ def main(mode, directory, expected):
     gate = common.dispatch_commit()
     candidate = os.environ.get("GT2_HOSTED_CANDIDATE")
     token = os.environ.get("GITHUB_TOKEN")
-    require(token and candidate == gate and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
-            "Main berbeda dari kandidat statis.")
-    reviewed = hosted.verify_review(token, candidate, digest, qc.input_id("GT2_HOSTED_REVIEW_PR"), qc.input_id("GT2_HOSTED_REVIEW"))
+    # Run the reviewed gate from current main while building only the pinned product merge.
+    require((candidate, digest) == (CANDIDATE, CANDIDATE_MANIFEST), "SHA atau manifest kandidat PR #118 berbeda.")
+    require(token and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
+            "Main berubah sejak dispatch.")
+    require(qc.input_id("GT2_HOSTED_REVIEW_PR") == 118, "Review harus tercatat pada PR #118.")
+    reviewed = hosted.verify_review(token, candidate, digest, 118, qc.input_id("GT2_HOSTED_REVIEW"))
     deadline = reviewed + timedelta(hours=24)
     require(reviewed <= daily.now() and daily.now() + daily.WINDOW <= deadline, "Jendela review tidak cukup.")
     daily.cost_sources(token, {"freePlanEvidence": hosted.COST_EVIDENCE, "githubBudgetEvidence": hosted.COST_EVIDENCE})
@@ -146,7 +151,7 @@ def main(mode, directory, expected):
     require(daily.now() + daily.WINDOW <= deadline and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
             "Main atau jendela review berubah.")
     session.inventory(service, PREVIOUS, EXPECTED)
-    deployment = service.upload(directory, EXPECTED, candidate, f"GT2 Hosted Connected Drive Budget {run}")
+    deployment = service.upload(directory, EXPECTED, candidate, f"GT2 Hosted Connected PR 118 {run}")
     postflight(service, deployment, entries)
 
 
