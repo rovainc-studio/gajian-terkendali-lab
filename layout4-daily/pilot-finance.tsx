@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { addCalendarDays, parseBusinessDate } from '../engineering/m3_1-native/business-date';
+import { parseIdr } from '../engineering/m3_1-native/money';
+import { statusAt } from '../engineering/m3_1-native/account-registry';
 import { allocate, basisFor, budgetNeedsReview, budgetPresets, comparablePeriods, cycleActual, cycleAt } from '../engineering/m3_1-native/payday-plan';
 import type { BudgetPlan, BudgetPreset, BudgetShares, Cycle, PlanningTransaction } from '../engineering/m3_1-native/payday-plan';
 import { accountPostings, classifyFlows } from '../engineering/m3_1-native/ledger-events';
@@ -9,7 +11,7 @@ import type { Intent, RecordEntry, Stamp, State } from '../engineering/layout4/f
 import { debtHasHistory, emptyPilot } from '../engineering/layout4/pilot-finance';
 import type { Debt, Payment, PaymentReference, PilotIntent } from '../engineering/layout4/pilot-finance';
 import { Button, Dialog, Input, Select } from '../src/m2/ui';
-import { RupiahField } from './rupiah-field';
+import { RupiahField, RupiahInput } from './rupiah-field';
 import { downloadReportCsv } from '../src/v050/report-download';
 
 type Write = (make: (stamp: Stamp) => Intent, accepted?: () => void) => void;
@@ -93,49 +95,85 @@ function PaymentAmendment({ state, target, min, write, mvp }: {
   </details>;
 }
 
-type PaymentMode = '' | 'pending' | 'principal' | 'split';
+type PaymentMode = 'pending' | 'principal' | 'split';
 type DebtPaymentIntent = Extract<PilotIntent, { kind: 'debt-pay' }>;
 export type DebtPaymentPayload = DebtPaymentIntent['payload'];
 
-export function paymentPayload(mode: PaymentMode, data: FormData, payment: Omit<DebtPaymentPayload, 'split'>) {
-  const allocation = mode === 'split' ? split(data) : mode === 'principal'
-    ? { principal: payment.observedDebit, interest: '0', admin: '0', penalty: '0' } : undefined;
-  return { ...payment, ...(allocation && { split: allocation }) };
+const noCosts = { interest: '0', admin: '0', penalty: '0' };
+const costLabels = { interest: 'Bunga (Rp)', admin: 'Admin (Rp)', penalty: 'Denda (Rp)' } as const;
+
+export function useInstallmentBreakdown(debit: string, remaining?: bigint) {
+  const [mode, setMode] = useState<PaymentMode>('principal');
+  const [costs, setCosts] = useState(noCosts);
+  const total = parseIdr(debit, 'positive');
+  const effectiveCosts = mode === 'split' ? costs : noCosts;
+  const values = Object.values(effectiveCosts).map(value => parseIdr(value || '0', 'nonnegative'));
+  const fee = values.every(value => value.ok) ? values.reduce((sum, value) => sum + (value.ok ? BigInt(value.value) : 0n), 0n) : undefined;
+  const principal = total.ok && fee !== undefined ? BigInt(total.value) - fee : undefined;
+  const error = mode === 'pending' || !total.ok ? undefined : principal === undefined ? 'Masukkan biaya dalam rupiah bulat.'
+    : principal < 0n ? 'Total biaya tidak boleh melebihi total debit.'
+    : remaining !== undefined && principal > remaining ? 'Pengurangan pokok melebihi sisa pokok. Periksa nominal atau rincian biaya.' : undefined;
+  const allocation = mode !== 'pending' && principal !== undefined && !error ? {
+    principal: String(principal), interest: effectiveCosts.interest || '0', admin: effectiveCosts.admin || '0', penalty: effectiveCosts.penalty || '0',
+  } : undefined;
+  return { mode, setMode, costs, setCosts, allocation, error, valid: total.ok && (mode === 'pending' || !!allocation),
+    total: total.ok ? total.value : undefined, fee };
 }
 
-export function PaymentBreakdown({ mode, setMode, formatted, explicit = false }: {
-  mode: PaymentMode; setMode: (mode: PaymentMode) => void; formatted: boolean; explicit?: boolean;
-}) {
-  return <>
-    <Select label="Rincian pembayaran" value={mode} required onChange={event => setMode(event.target.value as PaymentMode)}>
-      {explicit && <option value="">Pilih bagian pokok dan biaya</option>}
-      <option value="principal">Seluruh debit untuk pokok, tanpa biaya</option>
-      <option value="split">Masukkan rincian pokok dan biaya</option>
-      <option value="pending">Konfirmasi pokok dan biaya nanti</option>
-    </Select>
-    {mode === 'split' && <SplitFields formatted={formatted} />}
-    {mode === 'pending' && <p>Debit dicatat sekali. Sisa pokok berubah setelah pembagian dikonfirmasi.</p>}
-  </>;
+export function PaymentBreakdown({ breakdown }: { breakdown: ReturnType<typeof useInstallmentBreakdown> }) {
+  const { mode, setMode, costs, setCosts, allocation, error, total, fee } = breakdown;
+  return <div className="product-payment-breakdown">
+    {mode === 'principal' && <p>Seluruh pembayaran mengurangi pokok utang. Biaya Rp0.</p>}
+    <label className="storage"><input type="checkbox" checked={mode === 'split'}
+      onChange={event => setMode(event.target.checked ? 'split' : 'principal')} /> Pembayaran mencakup bunga atau biaya</label>
+    {mode === 'split' && <div className="fields">
+      {(Object.keys(costLabels) as (keyof typeof costLabels)[]).map(key => <RupiahInput key={key} label={costLabels[key]}
+        value={costs[key]} onValueChange={value => setCosts(current => ({ ...current, [key]: value }))} />)}
+    </div>}
+    <details open={mode === 'pending' ? true : undefined}>
+      <summary>Opsi jika rincian belum diketahui</summary>
+      <label className="storage"><input type="checkbox" checked={mode === 'pending'}
+        onChange={event => setMode(event.target.checked ? 'pending' : 'principal')} /> Konfirmasi pokok dan biaya nanti</label>
+      {mode === 'pending' && <p>Debit dicatat sekali. Sisa pokok berubah setelah pembagian dikonfirmasi.</p>}
+    </details>
+    {error && <p role="alert">{error}</p>}
+    {total !== undefined && <dl className="product-payment-summary" aria-label="Ringkasan pembayaran">
+      <div><dt>Pengurangan pokok</dt><dd>{allocation ? amount(allocation.principal) : 'Belum ditentukan'}</dd></div>
+      <div><dt>Biaya</dt><dd>{mode !== 'pending' && fee !== undefined ? amount(String(fee)) : 'Belum ditentukan'}</dd></div>
+      <div><dt>Total debit</dt><dd>{amount(total)}</dd></div>
+    </dl>}
+  </div>;
 }
 
 function DebtPayment({ state, debtId, min, write, formatted, mvp }: {
   state: State; debtId: string; min: string; write: Write; formatted: boolean; mvp: boolean;
 }) {
-  const [mode, setMode] = useState<PaymentMode>(mvp ? '' : 'pending');
+  const [debit, setDebit] = useState('');
+  const [account, setAccount] = useState('');
+  const [date, setDate] = useState(state.today);
+  const debt = state.pilot?.debts.find(row => row.id === debtId);
+  const breakdown = useInstallmentBreakdown(debit, debt && remainingPrincipal(debt));
+  const eligible = state.accounts.filter(row => ['active', 'hidden'].includes(statusAt(row, date)));
+  const valid = breakdown.valid && eligible.some(row => row.id === account) && date >= min && date <= state.today;
   return <form onSubmit={event => {
     const data = form(event);
-    if (!mode) return;
-    write(stamp => ({ ...stamp, kind: 'debt-pay', payload: paymentPayload(mode, data, { debtId,
+    if (mvp && !valid) return;
+    write(stamp => ({ ...stamp, kind: 'debt-pay', payload: { debtId,
       account: field(data, 'account'), date: field(data, 'date'), observedDebit: field(data, 'debit'),
-    }) }));
+      ...(mvp && breakdown.allocation && { split: breakdown.allocation }),
+    } }));
   }}>
     <div className="fields">
-      <CashAccount state={state} />
-      <Input label="Tanggal bayar" name="date" type="date" defaultValue={state.today} min={min} max={state.today} required />
-      <Rupiah formatted={formatted} label="Debit cicilan aktual (Rp)" name="debit" />
+      {mvp ? <Select label="Rekening kas" name="account" value={account} onChange={event => setAccount(event.target.value)} required>
+        <option value="">Pilih rekening</option>{eligible.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+      </Select> : <CashAccount state={state} />}
+      <Input label="Tanggal bayar" name="date" type="date" value={date} onChange={event => setDate(event.target.value)} min={min} max={state.today} required />
+      {mvp ? <RupiahInput label="Debit cicilan aktual (Rp)" value={debit} onValueChange={setDebit} required />
+        : <Rupiah formatted={formatted} label="Debit cicilan aktual (Rp)" name="debit" />}
+      {mvp && <input type="hidden" name="debit" value={debit} />}
     </div>
-    {mvp && <PaymentBreakdown mode={mode} setMode={setMode} formatted={formatted} explicit />}
-    <Button type="submit">Catat pembayaran</Button>
+    {mvp && <PaymentBreakdown breakdown={breakdown} />}
+    <Button type="submit" disabled={mvp && !valid}>Catat pembayaran</Button>
   </form>;
 }
 
@@ -182,7 +220,9 @@ function Payoff({ debt, partial }: { debt: Debt; partial: boolean }) {
 
 function DebtDetails({ debt, version, write, linked }: { debt: Debt; version: number; write: Write; linked?: boolean }) {
   const [confirm, setConfirm] = useState(false);
-  return <details>
+  const archived = debt.dashboard === false;
+  return <>
+    <details>
     <summary>Pengaturan utang</summary>
     <form key={version} onSubmit={event => {
       const data = form(event);
@@ -194,8 +234,14 @@ function DebtDetails({ debt, version, write, linked }: { debt: Debt; version: nu
         Tampilkan di Ringkasan</label>
       <Button type="submit">Simpan pengaturan utang</Button>
     </form>
-    {linked ? <p>Utang memiliki riwayat terkait dan tidak dapat dihapus.</p>
-      : <Button variant="quiet" onClick={() => setConfirm(true)}>Hapus utang salah input</Button>}
+    </details>
+    <div className="product-debt-actions">
+      {linked && <p>Riwayat terkait dipertahankan saat utang diarsipkan dari Ringkasan.</p>}
+      {!linked && <Button variant="quiet" className="product-danger" onClick={() => setConfirm(true)}>Hapus utang salah input</Button>}
+      {(linked !== false || archived) && <Button variant="quiet" onClick={() => write(stamp => ({ ...stamp, kind: 'debt-details', payload: {
+        debtId: debt.id, monthlyPayment: debt.monthlyPayment ?? null, dashboard: archived,
+      } }))}>{archived ? 'Tampilkan lagi di Ringkasan' : 'Arsipkan dari Ringkasan'}</Button>}
+    </div>
     {confirm && <Dialog title="Hapus utang salah input?" onClose={() => setConfirm(false)}>
       <p>GT2 akan memeriksa seluruh histori {debt.label}, termasuk pembayaran yang sudah dibatalkan.
         Penghapusan tercatat di jurnal dan tidak mengubah saldo.</p>
@@ -204,7 +250,7 @@ function DebtDetails({ debt, version, write, linked }: { debt: Debt; version: nu
         write(stamp => ({ ...stamp, kind: 'debt-remove', payload: { debtId: debt.id } }));
       }}>Periksa histori dan hapus</Button>
     </Dialog>}
-  </details>;
+  </>;
 }
 
 export function PilotCash({ state, write, records, version, productFixture, mvp = false, debtRefinement = false, section }: {
@@ -289,12 +335,13 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
           (intent.kind === 'debt-correct' || intent.kind === 'debt-cancel') && intent.payload.target.fact.debtId === debt.id);
         return <details key={debt.id}>
         <summary>{debt.label} · {mvp && <>{debtStatus(debt, state.today, hasPending)} · </>}
-          Sisa pokok {amount(String(remaining > 0n ? remaining : 0n))}</summary>
+          Sisa pokok {amount(String(remaining > 0n ? remaining : 0n))}{debt.dashboard === false && ' · Diarsipkan dari Ringkasan'}</summary>
         <p>Jatuh tempo {debt.dueOn}{hasPending && ' · Sisa pokok masih parsial.'}</p>
         {mvp && debt.monthlyPayment && <p>Cicilan bulanan {amount(debt.monthlyPayment)}{
           remaining > 0n && !hasPending && ` · Minimum ${(remaining + BigInt(debt.monthlyPayment) - 1n) / BigInt(debt.monthlyPayment)} kali jika seluruh cicilan masuk pokok`}</p>}
         {mvp && debt.note && <p>{debt.note}</p>}
-        {debtRefinement && <DebtDetails debt={debt} version={version} write={write} linked={records && debtHasHistory(debt.id, records)} />}
+        {debtRefinement && <DebtDetails debt={debt} version={version} write={write}
+          linked={debt.disbursed || paid > 0n || hasPending || (records && debtHasHistory(debt.id, records))} />}
         {mvp && <>
           <p>Pokok terbayar {amount(String(paid))} dari {amount(debt.obligation)}</p>
           <Payoff debt={debt} partial={hasPending} />

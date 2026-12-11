@@ -161,6 +161,14 @@ try {
         await go('Catat');
       }
       const nominal = journal.getByLabel('Nominal (Rp)', { exact: true });
+      const amountCard = journal.locator('.product-entry-amount');
+      await amountCard.click({ position: { x: 6, y: 6 } });
+      assert(await nominal.evaluate(input => input === document.activeElement));
+      assert.equal(await nominal.getAttribute('placeholder'), 'Contoh 150.000');
+      assert(await nominal.evaluate(input => {
+        const size = parseFloat(getComputedStyle(input).fontSize);
+        return size >= 36 && size <= 44;
+      }));
       await nominal.pressSequentially('1000000');
       assert.equal(await nominal.getAttribute('inputmode'), 'numeric');
       assert.equal(await nominal.inputValue(), '1.000.000');
@@ -279,8 +287,11 @@ try {
         const pay = journal.getByRole('button', { name: 'Simpan pembayaran', exact: true });
         assert(await pay.isDisabled());
         await journal.getByLabel('Utang aktif', { exact: true }).selectOption({ label: 'Utang fiktif · Rp400' });
-        assert(await pay.isDisabled());
-        await journal.getByLabel('Rincian pembayaran').selectOption('pending');
+        assert(await pay.isEnabled());
+        const paymentSummary = journal.locator('.product-payment-summary');
+        await paymentSummary.getByText('Pengurangan pokok').locator('..').getByText('Rp100', { exact: true }).waitFor();
+        await journal.getByText('Opsi jika rincian belum diketahui', { exact: true }).click();
+        await journal.getByLabel('Konfirmasi pokok dan biaya nanti').check();
         await pay.click();
         await version(++current);
         await go('Utang');
@@ -333,6 +344,7 @@ try {
       assert.equal(await historyPanel.getByRole('button', { name: /Rp400/ }).count(), 0);
       await historyPanel.getByRole('heading', { name: '1 Desember 2026' }).waitFor();
       await historyPanel.locator('dl').getByText('Rp30', { exact: true }).waitFor();
+      await historyPanel.getByRole('button', { name: /Rp250.*Biaya Rp30/ }).waitFor();
       if (width === 390) {
         const [exported] = await Promise.all([page.waitForEvent('download'),
           historyPanel.getByRole('button', { name: 'Unduh rekap transaksi' }).click()]);
@@ -413,13 +425,16 @@ try {
         const payment = paymentTitle.locator('..').locator('form');
         await payment.getByLabel('Rekening kas').selectOption('ops');
         await payment.getByLabel('Debit cicilan aktual (Rp)').fill('50');
-        await payment.getByLabel('Rincian pembayaran').selectOption('split');
-        await payment.getByLabel('Pokok (Rp)', { exact: true }).fill('40');
-        await payment.getByLabel('Bunga (Rp)', { exact: true }).fill('10');
+        await payment.getByText('Seluruh pembayaran mengurangi pokok utang. Biaya Rp0.').waitFor();
         await payment.getByRole('button', { name: 'Catat pembayaran', exact: true }).click();
         await version(++current);
         await cash('Rp979.710');
-        await debt.getByText(/Sisa pokok Rp280/).waitFor();
+        await debt.getByText(/Sisa pokok Rp270/).waitFor();
+        assert.equal(await debt.getByRole('button', { name: 'Hapus utang salah input' }).count(), 0);
+        await debt.getByRole('button', { name: 'Arsipkan dari Ringkasan' }).click();
+        await version(++current);
+        await debt.getByText(/Sisa pokok Rp270 · Diarsipkan dari Ringkasan/).waitFor();
+        await cash('Rp979.710');
         await go('Riwayat');
         await filterBy('Cicilan');
         await historyPanel.getByRole('button', { name: /Cicilan.*Rp50/ }).waitFor();
@@ -435,7 +450,6 @@ try {
         const mistaken = dateLoan.locator('summary').filter({ hasText: /^Utang salah input/ });
         await mistaken.click();
         const card = mistaken.locator('..');
-        await card.getByText('Pengaturan utang', { exact: true }).click();
         await card.getByRole('button', { name: 'Hapus utang salah input' }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Periksa histori dan hapus' }).click();
         await version(++current);

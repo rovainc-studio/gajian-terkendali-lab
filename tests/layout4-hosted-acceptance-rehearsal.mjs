@@ -14,6 +14,8 @@ const candidate = process.argv.includes('--candidate');
 const driveBudget = process.argv.includes('--drive-budget');
 const segmentedHistory = process.argv.includes('--segmented-history');
 const functionalCompletion = process.argv.includes('--functional-completion');
+const userAcceptance = process.argv.includes('--user-acceptance');
+assert(!userAcceptance || functionalCompletion);
 assert(!segmentedHistory || candidate && !sessionUx && !driveBudget);
 assert(!functionalCompletion || candidate && !sessionUx && !segmentedHistory);
 const manifest = sessionUx || candidate ? process.env.GT_ACCEPTANCE_MANIFEST : '45d87fe671d10bef717acee40c7005d8a82d665b9d59ce3b83b1a5c5f6b4ab87';
@@ -367,9 +369,26 @@ try {
     await click(journal(a), 'Bayar cicilan');
     await journal(a).getByLabel('Total terdebit (Rp)').fill('500');
     await journal(a).getByLabel('Utang aktif').selectOption({ label: 'Cicilan fiktif · Rp10.000' });
-    await journal(a).getByLabel('Rincian pembayaran').selectOption('split');
-    await journal(a).getByLabel('Pokok (Rp)', { exact: true }).fill('450');
+    if (userAcceptance) {
+      const pay = journal(a).getByRole('button', { name: 'Simpan pembayaran', exact: true });
+      assert(await pay.isEnabled());
+      await journal(a).getByLabel('Total terdebit (Rp)').fill('10001');
+      assert(await pay.isDisabled());
+      await journal(a).getByText(/Pengurangan pokok melebihi sisa pokok/).waitFor();
+      await journal(a).getByLabel('Total terdebit (Rp)').fill('500');
+      await journal(a).getByLabel('Pembayaran mencakup bunga atau biaya').check();
+      await journal(a).getByLabel('Bunga (Rp)', { exact: true }).fill('501');
+      assert(await pay.isDisabled());
+    } else {
+      await journal(a).getByLabel('Rincian pembayaran').selectOption('split');
+      await journal(a).getByLabel('Pokok (Rp)', { exact: true }).fill('450');
+    }
     await journal(a).getByLabel('Bunga (Rp)', { exact: true }).fill('50');
+    if (userAcceptance) {
+      const paymentSummary = journal(a).locator('.product-payment-summary');
+      await paymentSummary.getByText('Pengurangan pokok').locator('..').getByText('Rp450', { exact: true }).waitFor();
+      await paymentSummary.getByText('Biaya', { exact: true }).locator('..').getByText('Rp50', { exact: true }).waitFor();
+    }
     const beforePayment = byRole.A.writes;
     await click(journal(a), 'Simpan pembayaran');
     await confirmed(a);
@@ -406,6 +425,8 @@ try {
       assert.equal(await workbook.getAttribute('href'), 'https://docs.google.com/spreadsheets/d/' + FILE + '/edit');
       assert.equal(await workbook.getAttribute('rel'), 'noopener noreferrer');
       await a.getByLabel('Tema', { exact: true }).selectOption('dark');
+      if (userAcceptance) assert.equal(await a.getByRole('region', { name: 'Sesi Google' }).evaluate(
+        element => getComputedStyle(element).backgroundColor), 'rgb(35, 42, 37)');
     }
 
     await a.reload();

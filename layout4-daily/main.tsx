@@ -31,7 +31,7 @@ import '../layout4-review/style.css';
 import './style.css';
 import './editorial.css';
 import './visual-grid.css';
-import { HistoryFlow, PaymentBreakdown, PilotCash, PilotReports, ProductInsights, paymentPayload, remainingPrincipal } from './pilot-finance';
+import { HistoryFlow, PaymentBreakdown, PilotCash, PilotReports, ProductInsights, remainingPrincipal, useInstallmentBreakdown } from './pilot-finance';
 import type { DebtPaymentPayload } from './pilot-finance';
 import type { Payment } from '../engineering/layout4/pilot-finance';
 
@@ -214,7 +214,6 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
   const [note, setNote] = useState(edit?.entry.draft.note ?? '');
   const [reason, setReason] = useState('');
   const [debtId, setDebtId] = useState('');
-  const [paymentMode, setPaymentMode] = useState<Parameters<typeof paymentPayload>[0]>('');
   // Catat's explicit debt action stays attached to the loan even if its ordinary category was archived.
   const installment = !!submitPayment && !edit && !historical && kind === 'expense' && category === installmentId;
   const categories = state.categories.filter(row => row.kind === kind &&
@@ -222,6 +221,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
   const categoryId = mvpShell && !installment && !categories.some(row => row.id === category) ? categories[0]?.id ?? '' : category;
   const debts = state.pilot?.debts.filter(debt => remainingPrincipal(debt) > 0n) ?? [];
   const debt = debts.find(item => item.id === debtId);
+  const breakdown = useInstallmentBreakdown(amount, debt && remainingPrincipal(debt));
   const nominal = parseIdr(amount, 'positive');
   const receipt = parseIdr(received, 'nonnegative');
   const debit = parseIdr(observedDebit, 'positive');
@@ -238,14 +238,16 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
       nominal.ok && !calculateDebit(nominal.value, charges.value).ok ? 'Jumlah nominal dan biaya melampaui batas rupiah.' : undefined
     : undefined;
   const debitError = mvpShell && zeroReceipt && observedDebit && !debit.ok ? 'Masukkan debit positif dalam rupiah bulat.' : undefined;
+  const eligible = eligibleOn(date);
   const canSave = !amountError && !receiptError && !feeError &&
     (!zeroReceipt || reviewed && (mvpShell ? debit.ok : /^[1-9][0-9]*$/.test(observedDebit))) &&
-    (!installment || !!debt && date >= debt.openedOn && !!paymentMode && nominal.ok);
+    (!installment || !!debt && date >= debt.openedOn && date <= lastDate && breakdown.valid &&
+      eligible.some(row => row.id === account));
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSave) return;
     if (installment) {
-      submitPayment(paymentPayload(paymentMode, new FormData(event.currentTarget), { debtId, date, account, observedDebit: amount }));
+      submitPayment({ debtId, date, account, observedDebit: amount, ...(breakdown.allocation && { split: breakdown.allocation }) });
       return;
     }
     const common = { kind, date, account, amount, categoryId, note: note.trim() };
@@ -265,7 +267,6 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
     if (!eligible.some(row => row.id === account)) setAccount('');
     if (!eligible.some(row => row.id === destination)) setDestination('');
   }
-  const eligible = eligibleOn(date);
   const options = (except?: string) => eligible.filter(row => row.id !== except)
     .map(row => <option key={row.id} value={row.id}>{row.label}</option>);
   function changeKind(next: Draft['kind']) {
@@ -273,13 +274,16 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
     setReviewed(false);
     setCategory(defaultCategory(next));
     setDebtId('');
-    setPaymentMode('');
+    breakdown.setMode('principal');
   }
 
-  const amountInput = <DailyAmount label={installment ? 'Total terdebit (Rp)' : 'Nominal (Rp)'} name="amount" required placeholder={mvpShell ? '0' : undefined} value={amount}
-    error={amountError} onValueChange={value => { setAmount(value); setReviewed(false); setPaymentMode(''); }} />;
+  const amountInput = <DailyAmount label={installment ? 'Total terdebit (Rp)' : 'Nominal (Rp)'} name="amount" required
+    placeholder={mvpShell ? 'Contoh 150.000' : undefined} value={amount}
+    error={amountError} onValueChange={value => { setAmount(value); setReviewed(false); }} />;
   return <form onSubmit={save} className={mvpShell ? 'product-entry' : undefined} data-kind={kind}>
-    {mvpShell && !historical && <div className="product-entry-amount">{amountInput}</div>}
+    {mvpShell && !historical && <div className="product-entry-amount" onClick={event => {
+      event.currentTarget.querySelector('input')?.focus();
+    }}>{amountInput}</div>}
     <div className="fields">
       {mvpShell && !edit && !historical ? <fieldset className="product-entry-kinds">
         <legend>Jenis transaksi</legend>
@@ -310,7 +314,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
         <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />
       </details> : <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />)}
       {(!mvpShell || kind !== 'transfer') && <Select label="Kategori transaksi" value={categoryId} disabled={kind === 'transfer'}
-        onChange={event => { setCategory(event.target.value); setDebtId(''); setPaymentMode(''); }}>
+        onChange={event => { setCategory(event.target.value); setDebtId(''); breakdown.setMode('principal'); }}>
         {installment && !categories.some(row => row.id === installmentId) && <option value={installmentId}>Cicilan</option>}
         {categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </Select>}
@@ -325,12 +329,12 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
     {installment && <div className="product-installment">
       {debts.length > 0 && <Select label="Utang aktif" value={debtId} required
         error={debt && date < debt.openedOn ? 'Tanggal pembayaran mendahului pendaftaran utang.' : undefined}
-        onChange={event => { setDebtId(event.target.value); setPaymentMode(''); }}>
+        onChange={event => setDebtId(event.target.value)}>
         <option value="">Pilih utang</option>
         {debts.map(item => <option key={item.id} value={item.id}>{item.label} · {money(String(remainingPrincipal(item)))}</option>)}
       </Select>}
       {!debts.length && <p>Belum ada utang aktif. <Button variant="quiet" onClick={openDebts}>Buka daftar utang</Button></p>}
-      {debt && <PaymentBreakdown mode={paymentMode} setMode={setPaymentMode} formatted explicit />}
+      {debt && <PaymentBreakdown breakdown={breakdown} />}
     </div>}
     {kind === 'transfer' && <p>{pilot
       ? 'Kosongkan nominal diterima bila sama dengan nominal kirim. Selisih dan biaya tambahan dihitung sekali.' +
@@ -965,7 +969,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {children}
     </div>;
     const ledger = (rows: readonly Entry[], showDate = true) => <ul className="product-ledger">
-      {rows.map(entry => <li key={entry.id}>
+      {rows.map(entry => {
+        const transferFee = entry.event?.kind === 'transfer' ? classifyFlows(entry.event).transactionFees : undefined;
+        return <li key={entry.id}>
         <button type="button" className="product-ledger-row" onClick={() => setSheetId(entry.id)}>
           <span className="product-ledger-icon" data-kind={entry.draft.kind} aria-hidden="true">
             <ProductGlyph name={entry.draft.kind} />
@@ -976,9 +982,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           </span>
           <span className="product-ledger-amount" data-direction={entry.draft.kind === 'income' ? 'inflow' : entry.draft.kind === 'expense' ? 'outflow' : undefined}>
             {entrySign(entry)}{money(entry.draft.observedDebit ?? entry.draft.amount)}
+            {!!transferFee && <span className="product-transfer-fee">Biaya {money(String(transferFee))}</span>}
           </span>
         </button>
-      </li>)}
+      </li>; })}
     </ul>;
 
     const groups = new Map<string, Entry[]>();
@@ -1214,7 +1221,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             <div><dt>Total biaya transfer</dt><dd>{money(String(classifyFlows(transfer).transactionFees ?? 0n))}</dd></div>
           </> : currentEntry.draft.received && <div><dt>Diterima</dt><dd>{money(currentEntry.draft.received)}</dd></div>}
           {currentEntry.draft.observedDebit && <div><dt>Debit teramati</dt><dd>{money(currentEntry.draft.observedDebit)}</dd></div>}
-          {!!currentEntry.draft.fee && currentEntry.draft.fee !== '0' && <div><dt>Biaya tambahan</dt><dd>{money(currentEntry.draft.fee)}</dd></div>}
+          {!transfer && !!currentEntry.draft.fee && currentEntry.draft.fee !== '0' && <div><dt>Biaya tambahan</dt><dd>{money(currentEntry.draft.fee)}</dd></div>}
         </dl>
         {currentEntry.payment && (currentEntry.payment.allocation ? <p>
           Pokok {money(currentEntry.payment.allocation.principal)} · Biaya {money(String(
