@@ -32,7 +32,7 @@ import './style.css';
 import './editorial.css';
 import './visual-grid.css';
 import { HistoryFlow, PaymentBreakdown, PilotCash, PilotReports, ProductInsights, remainingPrincipal, useInstallmentBreakdown } from './pilot-finance';
-import type { DebtPaymentPayload } from './pilot-finance';
+import type { DebtPaymentPayload, SummaryPeriod } from './pilot-finance';
 import type { Payment } from '../engineering/layout4/pilot-finance';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
@@ -538,6 +538,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [entryForm, setEntryForm] = useState(0);
   const [entryKind, setEntryKind] = useState<Draft['kind']>('expense');
   const [view, setView] = useState<ProductView>('summary');
+  const [reportShortcut, setReportShortcut] = useState<{ mode: SummaryPeriod; revision: number }>({ mode: 'cycle', revision: 0 });
   const [ledgerKind, setLedgerKind] = useState<(typeof historyFilters)[number][0]>('');
   const [theme, setTheme] = useState<Theme>(() => {
     if (__GT2_DAILY_CONNECTED__ && __GT2_HOSTED_CONNECTED__) {
@@ -1076,7 +1077,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             {cycle && <p className="product-cycle-next">Gajian berikutnya {dateLabel(cycle.end)}</p>}
             <Button variant="quiet" onClick={() => openView('plan')}>Buka Rencana</Button>
           </div>
-          <ProductInsights state={state} records={reportRecords} tracked={report.tracked} operational={report.operational} openReports={() => openView('reports')}
+          <ProductInsights state={state} records={reportRecords} tracked={report.tracked} operational={report.operational} openReports={mode => {
+            setReportShortcut(current => ({ mode, revision: current.revision + 1 }));
+            openView('reports');
+          }}
             openDebts={readOnly ? undefined : () => openView('debt')} openBudget={() => openView('plan')} />
           <section className="product-recent" aria-labelledby="recent-transactions">
             <div className="product-section-head"><h3 id="recent-transactions">Transaksi terbaru</h3>
@@ -1206,7 +1210,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <Categories state={state} write={write} />
         {productFixture && <OpeningAndHistory state={state} version={version} records={reportRecords} write={write} />}
       </>))}
-      {viewPanel('reports', control(<PilotReports section="report" state={state} write={write} records={reportRecords} readOnly={readOnly}
+      {viewPanel('reports', control(<PilotReports key={reportShortcut.revision} initialMode={reportShortcut.mode} section="report"
+        state={state} write={write} records={reportRecords} readOnly={readOnly}
         productFixture={productFixture} load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />))}
       {currentEntry && <Dialog key={currentEntry.id} drawer dragToClose className="product-sheet" closeText="Tutup"
         title={entryLabel(currentEntry)} busy={busy} onClose={() => setSheetId(undefined)}>

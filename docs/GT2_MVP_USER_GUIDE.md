@@ -2,6 +2,15 @@
 
 Gunakan nominal dan nama fiktif saat uji. [Product QC](https://product-qc-private.gt2-native-alpha.pages.dev/) adalah jurnal latihan dalam satu tab. Pilih **Mulai sesi latihan** untuk melihat contoh Rp980.000. Memuat ulang halaman memulai latihan baru. Untuk penggunaan Hosted Connected dari HP, masuk dengan Google dan buka workbook privat yang sama dari perangkat mana pun. [Panduan Hosted Connected Alpha](GT2_HOSTED_CONNECTED_ALPHA.md)
 
+## Mulai menggunakan GT2
+
+1. Setelah menerima undangan, buka tautan GT2 dan pilih **Masuk dengan Google** memakai akun pribadi yang akan memiliki workbook.
+2. Pada perangkat pertama, isi tanggal dan saldo awal, lalu pilih **Buat spreadsheet pribadi** satu kali. Jika hasilnya belum jelas, hubungkan ulang dengan akun yang sama dan periksa workbook yang ditemukan.
+3. Catat transaksi di GT2. Buka **Pengaturan → Penyimpanan pribadi → Buka spreadsheet** untuk melihat workbook Anda. Pertahankan workbook dalam kondisi privat dan lakukan koreksi dari GT2 agar jurnal tetap dapat diverifikasi.
+4. Untuk membuka GT2 di perangkat lain, gunakan akun Google yang sama. Jika penyimpanan tertunda, pilih **Periksa ulang simpan** sebelum mencatat ulang. Saat meminta bantuan, cukup laporkan pesan dan versi checkpoint. Simpan token, arsip, dan isi jurnal secara privat.
+
+Hosted Connected menggunakan izin Google `drive.file` dan menyimpan jurnal di satu workbook privat milik akun Anda. Batas saat ini 512 perubahan tersimpan per workbook, termasuk koreksi dan perubahan pengaturan. Saat batas tercapai, pembacaan dan ekspor tetap tersedia setelah verifikasi.
+
 ## Mencatat dan memeriksa saldo
 
 - **Ringkasan** memperlihatkan kas tersedia, tabungan, total kas, arus minggu/bulan/tahun, utang aktif, dan rekonsiliasi. Selama verifikasi simpan berlangsung, angka yang terlihat adalah saldo terakhir yang sudah diperiksa.
@@ -17,7 +26,7 @@ Pada kandidat kapasitas Hosted berikutnya, peringatan muncul saat sisa penulisan
 
 Tombol **Catat cepat** di Ringkasan memilih jenis transaksi dan memfokuskan nominal. Saat menyimpan, ikuti pesan verifikasi sebelum mencatat transaksi berikutnya. Tanda centang muncul setelah perubahan terverifikasi. Preferensi pengurangan gerak perangkat menonaktifkan animasi tanda centang dan indikator verifikasi.
 
-Sebelum menyimpan pengeluaran dengan biaya tambahan, cek **Total debit** di Catat. Di **Ringkasan → Arus kas**, buka **Distribusi pengeluaran** untuk melihat kategori pada periode yang dipilih. Di lembar **Sunting anggaran**, batang alokasi dan nominal mengikuti preset yang sedang dipilih.
+Sebelum menyimpan pengeluaran dengan biaya tambahan, cek **Total debit** di Catat. Di **Ringkasan → Arus kas**, buka **Distribusi kas keluar** untuk melihat pengeluaran, biaya, dan cicilan. **Laporan** memakai periode yang dipilih untuk ringkasan, grafik, dan CSV. Pilih **Siklus gajian berjalan**, **Bulan kalender**, atau **Tahun kalender**. Arus kas bersih menambahkan pencairan utang bruto ke pemasukan sebelum mengurangi total kas keluar. Biaya transfer masuk kas keluar, sedangkan perpindahan pokok antarrekening tetap netral. Di lembar **Sunting anggaran**, batang alokasi dan nominal mengikuti preset yang sedang dipilih.
 
 - **Rencana → Realisasi anggaran** membandingkan pengeluaran terpetakan, pembayaran cicilan, dan perpindahan neto ke simpanan dengan alokasi siklus. Nominal yang belum terpetakan atau belum terklasifikasi ditampilkan terpisah.
 - Detail **Transfer** di Riwayat menunjukkan debit rekening asal, dana yang diterima, dan total biaya termasuk selisih kirim dan terima. Rekening yang disembunyikan dari daftar Ringkasan tetap masuk hitungan total kas.

@@ -15,6 +15,8 @@ const driveBudget = process.argv.includes('--drive-budget');
 const segmentedHistory = process.argv.includes('--segmented-history');
 const functionalCompletion = process.argv.includes('--functional-completion');
 const userAcceptance = process.argv.includes('--user-acceptance');
+const cashFlow = process.argv.includes('--cash-flow');
+assert(!cashFlow || userAcceptance);
 assert(!userAcceptance || functionalCompletion);
 assert(!segmentedHistory || candidate && !sessionUx && !driveBudget);
 assert(!functionalCompletion || candidate && !sessionUx && !segmentedHistory);
@@ -396,6 +398,22 @@ try {
     await verify(a, 5, 'Rp980.070', 'Rp80.250', 'Rp899.820');
     await click(a, 'Utang');
     await a.getByText(/Cicilan fiktif.*Sisa pokok Rp9\.550/).waitFor();
+
+    if (cashFlow) {
+      await click(a, 'Ringkasan');
+      await a.getByRole('radio', { name: 'Bulan', exact: true }).check();
+      await click(a, 'Buka Laporan');
+      const reportPanel = a.getByRole('region', { name: 'Laporan periode' });
+      assert.equal(await reportPanel.getByLabel('Periode laporan').inputValue(), 'calendar');
+      await reportPanel.locator('.product-insight-totals').getByText('Rp930', { exact: true }).waitFor();
+      await reportPanel.locator('.product-donut-total').getByText('Rp930', { exact: true }).waitFor();
+      await reportPanel.locator('.product-insight-totals').getByText('Rp70', { exact: true }).waitFor();
+      const [download] = await Promise.all([a.waitForEvent('download'), click(reportPanel, 'Unduh CSV laporan')]);
+      const [header, row] = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n').map(line => line.split(','));
+      assert.equal(row[header.indexOf('cash_out_idr')], '930');
+      assert.equal(row[header.indexOf('net_cash_flow_idr')], '70');
+      assert.equal(row[header.indexOf('principal_idr')], '450');
+    }
 
     await click(a, 'Riwayat');
     await a.getByRole('region', { name: 'Riwayat transaksi aktif' }).getByRole('button', { name: /Rp400\b/ }).click();
