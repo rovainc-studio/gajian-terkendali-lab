@@ -18,6 +18,8 @@ import { addCalendarDays, resolveBusinessDate } from '../engineering/m3_1-native
 import { cycleAt } from '../engineering/m3_1-native/payday-plan';
 import { projectOpenings } from '../engineering/m3_1-native/baseline';
 import { calculateDebit, parseIdr } from '../engineering/m3_1-native/money';
+import { accountPostings, classifyFlows } from '../engineering/m3_1-native/ledger-events';
+import type { PostedTransaction } from '../engineering/m3_1-native/ledger-events';
 import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
 import { Button, Dialog, Input, Select } from '../src/m2/ui';
 import { CurrencyInput } from '../src/native-preview/CurrencyInput';
@@ -56,6 +58,8 @@ const shortKinds = { income: 'Masuk', expense: 'Keluar', transfer: 'Pindah' } as
 const installmentId = 'expense-installment';
 const format = new Intl.NumberFormat('id-ID');
 const money = (value: string) => 'Rp' + format.format(BigInt(value));
+type Theme = 'system' | 'light' | 'dark';
+const themePreference = 'gt2-hosted-theme';
 
 function AnimatedMoney({ value }: { value: string }) {
   const [display, setDisplay] = useState(value);
@@ -83,7 +87,7 @@ function AnimatedMoney({ value }: { value: string }) {
 }
 
 type Client = Layout4<WorkbookTransport, CheckpointDevice>;
-type Entry = Readonly<{ id: string; draft: Draft; category?: Category; payment?: Payment }>;
+type Entry = Readonly<{ id: string; draft: Draft; category?: Category; payment?: Payment; event?: PostedTransaction }>;
 type Edit = Readonly<{ entry: Entry; review: Review }>;
 const productViews = {
   summary: 'Ringkasan', history: 'Riwayat', entry: 'Catat', plan: 'Rencana', debt: 'Utang', manage: 'Kelola', reports: 'Laporan', settings: 'Pengaturan',
@@ -142,12 +146,12 @@ function activeEntries(records: readonly RecordEntry[], previous: readonly Entry
     } });
     if (transaction && (intent.kind === 'post' || intent.kind === 'correct')) {
       const id = transaction.event.id;
-      entries.set(id, { id, category: transaction.details.category,
+      entries.set(id, { id, event: transaction.event, category: transaction.details.category,
         draft: intent.kind === 'post' ? intent.payload : intent.payload.replacement });
     } else if (transaction && intent.kind === 'reclassify' && transaction.event.kind !== 'transfer') {
       const { id, kind, date, account, amount } = transaction.event;
       const { category, note } = transaction.details;
-      entries.set(id, { id, category, draft: { kind, date, account, amount, note, categoryId: category.id,
+      entries.set(id, { id, event: transaction.event, category, draft: { kind, date, account, amount, note, categoryId: category.id,
         ...(kind === 'expense' ? { fee: transaction.event.fee ?? '0' } : {}) } });
     }
   }
@@ -530,7 +534,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [entryKind, setEntryKind] = useState<Draft['kind']>('expense');
   const [view, setView] = useState<ProductView>('summary');
   const [ledgerKind, setLedgerKind] = useState<(typeof historyFilters)[number][0]>('');
-  const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
+  const [theme, setTheme] = useState<Theme>(() => {
+    if (__GT2_DAILY_CONNECTED__ && __GT2_HOSTED_CONNECTED__) {
+      try {
+        const stored = localStorage.getItem(themePreference);
+        if (stored === 'light' || stored === 'dark') return stored;
+      } catch { /* Device storage is optional. */ }
+    }
+    return 'system';
+  });
   const [sheetId, setSheetId] = useState<string>();
   const [paydayEditor, setPaydayEditor] = useState(false);
   const viewHeading = useRef<HTMLHeadingElement>(null);
@@ -932,6 +944,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     const exportBlocked = busy || pending || unavailable || needsRefresh;
     const savingBlocked = exportBlocked || readOnly;
     const currentEntry = entries.find(entry => entry.id === sheetId);
+    const transfer = currentEntry?.event?.kind === 'transfer' && currentEntry.event.received !== '0' ? currentEntry.event : undefined;
+    const transferPostings = transfer && accountPostings(transfer);
     const amendments = reportRecords?.filter(({ intent }) => ['correct', 'cancel', 'reclassify'].includes(intent.kind));
     const accountName = (id: string) => state.accounts.find(account => account.id === id)?.label ?? id;
     const entryLabel = (entry: Entry) => entry.payment
@@ -939,8 +953,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       state.categories.find(category => category.id === entry.draft.categoryId)?.name ??
       kinds[entry.draft.kind];
     const entrySign = (entry: Entry) => entry.draft.kind === 'income' ? '+' : entry.draft.kind === 'expense' || entry.draft.observedDebit ? '−' : '';
+    const visibleAccounts = state.accounts.filter(row => statusAt(row, state.today) !== 'hidden');
     const accountBalances = (type: 'operational' | 'savings') => report.accounts.filter(row =>
-      state.accounts.some(account => account.id === row.id && account.type === type));
+      visibleAccounts.some(account => account.id === row.id && account.type === type));
     const entryDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
     const dateLabel = (date: string) => entryDate.format(new Date(date + 'T00:00:00Z'));
     const cycle = state.payday.some(rule => rule.from <= state.today) ? cycleAt(state.today, state.payday) : undefined;
@@ -1072,6 +1087,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
                 <dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd>
               </div>)}</dl>
             </>}
+            {visibleAccounts.length < state.accounts.length && <p>Total kas tetap mencakup rekening tersembunyi.</p>}
             <dl className="product-reconciliation"><div><dt>Selisih</dt><dd>{money(report.difference)}</dd></div></dl>
           </div>
         </section>
@@ -1150,20 +1166,20 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           })}</ul>
         </details>}
       </section>)}
-      {viewPanel('plan', editable(<>
+      {viewPanel('plan', control(<>
         <section aria-labelledby="plan-payday">
           <div className="product-section-head"><h3 id="plan-payday">Jadwal gajian</h3>
-            {!readOnly && <Button variant="quiet" onClick={() => setPaydayEditor(true)}>Ubah jadwal</Button>}
+            {!readOnly && !limitReached && <Button variant="quiet" onClick={() => setPaydayEditor(true)}>Ubah jadwal</Button>}
           </div>
           {cycle ? <p>Siklus mulai {dateLabel(cycle.start)} · Gajian berikutnya {dateLabel(cycle.end)}</p> : <p>Belum ada jadwal gajian.</p>}
           <p>{state.estimate ? 'Perkiraan gaji ' + money(state.estimate) : 'Perkiraan gaji belum diisi.'}</p>
         </section>
-        {paydayEditor && !readOnly && <Dialog drawer dragToClose className="product-sheet" title="Ubah jadwal gajian" closeText="Tutup"
+        {paydayEditor && !readOnly && !limitReached && <Dialog drawer dragToClose className="product-sheet" title="Ubah jadwal gajian" closeText="Tutup"
           busy={busy} onClose={() => setPaydayEditor(false)}>
           <Payday key={refreshEpoch} state={state} write={make => write(make, () => setPaydayEditor(false))} />
           <p role="status">{status}</p>
         </Dialog>}
-        <PilotReports section="budget" state={state} write={write} records={reportRecords} readOnly={readOnly} productFixture={productFixture}
+        <PilotReports section="budget" state={state} write={write} records={reportRecords} readOnly={readOnly || limitReached} productFixture={productFixture}
           status={status} busy={busy}
           load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />
       </>))}
@@ -1185,7 +1201,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           <div><dt>Tanggal</dt><dd>{dateLabel(currentEntry.draft.date)}</dd></div>
           <div><dt>Rekening</dt><dd>{accountName(currentEntry.draft.account)}</dd></div>
           {currentEntry.draft.destination && <div><dt>Tujuan</dt><dd>{accountName(currentEntry.draft.destination)}</dd></div>}
-          {currentEntry.draft.received && <div><dt>Diterima</dt><dd>{money(currentEntry.draft.received)}</dd></div>}
+          {transfer && transferPostings ? <>
+            <div><dt>Total debit rekening asal</dt><dd>{money(String(-transferPostings[0].delta))}</dd></div>
+            <div><dt>Diterima</dt><dd>{money(String(transferPostings[1].delta))}</dd></div>
+            <div><dt>Total biaya transfer</dt><dd>{money(String(classifyFlows(transfer).transactionFees ?? 0n))}</dd></div>
+          </> : currentEntry.draft.received && <div><dt>Diterima</dt><dd>{money(currentEntry.draft.received)}</dd></div>}
           {currentEntry.draft.observedDebit && <div><dt>Debit teramati</dt><dd>{money(currentEntry.draft.observedDebit)}</dd></div>}
           {!!currentEntry.draft.fee && currentEntry.draft.fee !== '0' && <div><dt>Biaya tambahan</dt><dd>{money(currentEntry.draft.fee)}</dd></div>}
         </dl>
@@ -1212,7 +1232,13 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         </div>
       </div>
       <div className="product-header-actions">
-      <Select label="Tema" value={theme} onChange={event => setTheme(event.target.value as typeof theme)}>
+      <Select label="Tema" value={theme} onChange={event => {
+        const selected = event.target.value as Theme;
+        setTheme(selected);
+        if (__GT2_DAILY_CONNECTED__ && __GT2_HOSTED_CONNECTED__) {
+          try { localStorage.setItem(themePreference, selected); } catch { /* Device storage is optional. */ }
+        }
+      }}>
         <option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option>
       </Select>
         {state && client && <Button className="product-mobile-settings" variant="quiet" aria-label="Pengaturan"

@@ -19,6 +19,10 @@ Tombol **Catat cepat** di Ringkasan memilih jenis transaksi dan memfokuskan nomi
 
 Sebelum menyimpan pengeluaran dengan biaya tambahan, cek **Total debit** di Catat. Di **Ringkasan → Arus kas**, buka **Distribusi pengeluaran** untuk melihat kategori pada periode yang dipilih. Di lembar **Sunting anggaran**, batang alokasi dan nominal mengikuti preset yang sedang dipilih.
 
+- **Rencana → Realisasi anggaran** membandingkan pengeluaran terpetakan, pembayaran cicilan, dan perpindahan neto ke simpanan dengan alokasi siklus. Nominal yang belum terpetakan atau belum terklasifikasi ditampilkan terpisah.
+- Detail **Transfer** di Riwayat menunjukkan debit rekening asal, dana yang diterima, dan total biaya termasuk selisih kirim dan terima. Rekening yang disembunyikan dari daftar Ringkasan tetap masuk hitungan total kas.
+- Pilihan **Tema** di Hosted Connected tersimpan pada browser yang sama jika penyimpanan perangkat tersedia. Pilih **Sistem** untuk mengikuti tema perangkat.
+
 ## Pilot lama dengan pengawas
 
 1. Pada perangkat A, buka origin lokal yang disiapkan pengawas, isi kode perangkat yang diberikan secara privat, dan pilih **Siapkan koneksi**. Gunakan akun uji M1 yang sudah disetujui. Aktifkan checkpoint lokal pada perangkat uji sesuai arahan pengawas.
