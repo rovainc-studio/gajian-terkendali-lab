@@ -184,6 +184,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-history .product-ledger-groups h3 { margin: 0; padding: 6px 0; font-size: 13px; }
 .product-shell .product-history .product-ledger-row { min-height: 56px; }
 .product-shell .product-plan-payday .product-plan-facts { margin-block-start: 8px; }
+.product-shell .product-plan-payday ~ .product-plan-budget { margin-block-start: var(--grid-gap); }
 .product-shell .product-plan-facts > div:first-child { grid-column: 1 / -1; }
 .product-shell .product-plan-facts > div:first-child dd { font-size: 22px; letter-spacing: -.02em; }
 .product-shell .product-budget-preset { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; color: var(--muted); }

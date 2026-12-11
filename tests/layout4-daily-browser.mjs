@@ -240,6 +240,9 @@ try {
         const allocationChart = page.locator('.product-plan-budget .product-donut');
         const allocationBounds = await allocationChart.locator('svg').boundingBox();
         assert(allocationBounds.width >= 160 && allocationBounds.height >= 160);
+        const paydayBounds = await page.locator('.product-plan-payday').boundingBox();
+        const budgetBounds = await page.locator('.product-plan-budget').boundingBox();
+        assert(budgetBounds.y - paydayBounds.y - paydayBounds.height >= 12);
         await allocationChart.getByText('Rp800', { exact: true }).waitFor();
         const actual = page.getByRole('region', { name: 'Realisasi anggaran' });
         await actual.getByText('Rp230 / Rp80', { exact: true }).waitFor();
