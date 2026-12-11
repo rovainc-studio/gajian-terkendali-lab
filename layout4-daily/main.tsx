@@ -95,7 +95,7 @@ const productViews = {
 type ProductView = keyof typeof productViews;
 
 // Original SVG paths, consistent 24px outline family; no external icon runtime.
-type ProductIcon = ProductView | 'income' | 'expense' | 'transfer' | 'wallet' | 'savings';
+type ProductIcon = ProductView | 'income' | 'expense' | 'transfer' | 'wallet' | 'savings' | 'download';
 const navigationPaths: Record<ProductIcon, string> = {
   summary: 'M3 10.5 12 3l9 7.5M5 9v10a2 2 0 0 0 2 2h3v-6h4v6h3a2 2 0 0 0 2-2V9',
   entry: 'M12 5v14M5 12h14',
@@ -110,6 +110,7 @@ const navigationPaths: Record<ProductIcon, string> = {
   transfer: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
   wallet: 'M4 7h14a2 2 0 0 1 2 2v10H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10M20 11h-4a2 2 0 0 0 0 4h4',
   savings: 'M4 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10H4zM7 7V4h10v3M9 12h6',
+  download: 'M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4',
 };
 
 function ProductGlyph({ name }: { name: ProductIcon }) {
@@ -1129,26 +1130,28 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           </details>
         </section>
       </>)}
-      {viewPanel('history', <section aria-labelledby="history">
+      {viewPanel('history', <section className="product-history" aria-labelledby="history">
         <div className="product-section-head">
           <h2 id="history">Riwayat transaksi aktif</h2>
         </div>
         <fieldset className="product-history-filters">
           <legend>Saring jenis transaksi</legend>
-          {historyFilters.map(([kind, label]) => <label key={kind}>
-            <input type="radio" name="history-kind" checked={ledgerKind === kind} onChange={() => setLedgerKind(kind)} />
-            <span>{label}</span>
-          </label>)}
+          <div className="product-history-options">
+            {historyFilters.map(([kind, label]) => <label key={kind}>
+              <input type="radio" name="history-kind" checked={ledgerKind === kind} onChange={() => setLedgerKind(kind)} />
+              <span>{label}</span>
+            </label>)}
+          </div>
         </fieldset>
         {(!verifiedHistory || verifiedHistory.hasOlder) && <Button disabled={busy || pending || unavailable} onClick={() =>
           run(() => loadPilotHistory(client, digest, verifiedHistory))}>
           {verifiedHistory ? 'Baca segmen sebelumnya' : 'Periksa histori terbaru'}
         </Button>}
         {verifiedHistory?.hasOlder && <p>Histori mencakup segmen yang sudah diverifikasi.</p>}
-        {view === 'history' && reportRecords && filteredEntries.length > 0 && <>
+        {view === 'history' && reportRecords && filteredEntries.length > 0 && <div className="product-history-summary">
           <HistoryFlow records={reportRecords} ids={filteredEntries.map(entry => entry.id)} />
-          <Button onClick={exportHistory} disabled={exportBlocked}>Unduh rekap transaksi</Button>
-        </>}
+          <Button onClick={exportHistory} disabled={exportBlocked}><ProductGlyph name="download" />Unduh rekap transaksi</Button>
+        </div>}
         {groups.size > 0 ? <div className="product-ledger-groups">
           {historyRows.map(([date, rows]) => <div key={date}>
             <h3><time dateTime={date}>{dateLabel(date)}</time></h3>
@@ -1167,12 +1170,16 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         </details>}
       </section>)}
       {viewPanel('plan', control(<>
-        <section aria-labelledby="plan-payday">
-          <div className="product-section-head"><h3 id="plan-payday">Jadwal gajian</h3>
+        <section className="product-plan-payday" aria-labelledby="plan-payday">
+          <div className="product-section-head"><h2 id="plan-payday">Jadwal gajian</h2>
             {!readOnly && !limitReached && <Button variant="quiet" onClick={() => setPaydayEditor(true)}>Ubah jadwal</Button>}
           </div>
-          {cycle ? <p>Siklus mulai {dateLabel(cycle.start)} · Gajian berikutnya {dateLabel(cycle.end)}</p> : <p>Belum ada jadwal gajian.</p>}
-          <p>{state.estimate ? 'Perkiraan gaji ' + money(state.estimate) : 'Perkiraan gaji belum diisi.'}</p>
+          <dl className="product-plan-facts">
+            <div><dt>Perkiraan gaji</dt><dd>{state.estimate ? money(state.estimate) : 'Belum diisi'}</dd></div>
+            {cycle && <><div><dt>Siklus mulai</dt><dd>{dateLabel(cycle.start)}</dd></div>
+              <div><dt>Gajian berikutnya</dt><dd>{dateLabel(cycle.end)}</dd></div></>}
+          </dl>
+          {!cycle && <p>Belum ada jadwal gajian.</p>}
         </section>
         {paydayEditor && !readOnly && !limitReached && <Dialog drawer dragToClose className="product-sheet" title="Ubah jadwal gajian" closeText="Tutup"
           busy={busy} onClose={() => setPaydayEditor(false)}>

@@ -1,4 +1,4 @@
-"""One reviewed static update, preserving the PR #116 rollback and existing candidates."""
+"""One reviewed static update, preserving the PR #118 rollback and existing candidates."""
 
 from datetime import timedelta
 import json
@@ -13,31 +13,31 @@ from hosted_session_rollback import EXPECTED as RETAINED
 from hosted_connected_release import common, daily, qc, require
 
 hosted = session.hosted
-JOB = "Update Hosted Connected PR 118"
-CANDIDATE = "b53b097044aa71de82093fb93fc8d4ae58791b5d"
-CANDIDATE_MANIFEST = "c1ea379875abf0c7ea03a2c38e1e58891bf4778ed10fd8c1077267beb65c7434"
-PREVIOUS = "2625c927-a4c1-447f-bda4-2d7bc003524b"
-PREVIOUS_COMMIT = "c9a1a6b72591152b6acd2d73b2d7e0f2ced67c92"
-PREVIOUS_MANIFEST = "fc3dc768069e080956e9a281a982dabf4b3c2beba4127d071b6dd22ff28d4829"
-EXPECTED = RETAINED | {"3ecb0676-8e19-4e92-a11d-bf0152e0e697", PREVIOUS}
+JOB = "Update Hosted Connected final visual"
+PREVIOUS = "4dc3d3cf-d49e-4868-be63-5111f45b8108"
+PREVIOUS_COMMIT = "b53b097044aa71de82093fb93fc8d4ae58791b5d"
+PREVIOUS_MANIFEST = "c1ea379875abf0c7ea03a2c38e1e58891bf4778ed10fd8c1077267beb65c7434"
+EXPECTED = RETAINED | {
+    "3ecb0676-8e19-4e92-a11d-bf0152e0e697", "2625c927-a4c1-447f-bda4-2d7bc003524b", PREVIOUS,
+}
 PREVIOUS_ENTRIES = {name: session.PREVIOUS_ENTRIES[name] for name in (
     "404.html", "_headers", daily.LICENSE, "assets/hosted-app-BO93X1bU.css",
 )} | {
-    "index.html": "4ade0c59f4dbe92d2aa5a4504838636b3ba415c36d04924382917bf069f3983d",
-    "assets/index-CQ0ya_t_.js": "399a7450004131e119e6498444cb94a3422c56df6b85fec8a44f319bf6b545cd",
-    "assets/index-DeeSYlSN.css": "0a5c7ec7e6a04996cfda33e3eaf7f9fa77c831bb327a5f070a502a47096b503b",
-    "assets/hosted-app-Dx2OLSVW.js": "d8d30f6da834fa13c96ec71b7fd0fe526c4ebc1546a01c6c6f530716dcb47c69",
+    "index.html": "1fdd5546b675bc3afef8bd5c071ccabe936e3357449318a07bd784aa07ae1d7a",
+    "assets/index-ZJRo9OK5.js": "b65bef77b62d9b3faed7688f8908263a823dd12127dc08426075af87038f065f",
+    "assets/index-DRQEeIo5.css": "23cd3c20af49fe8d3338d1a16bf08c17322d48deac40883e38fc7ad0a227f70c",
+    "assets/hosted-app-VeVH5-Mw.js": "462b718677bf2d73cf54775cd00d4d4fe326a1022d0e5b1e54a0f499922f10ea",
 }
 
 
 def previous(service, deployments, *, canonical):
-    require(common.manifest_digest(PREVIOUS_ENTRIES) == PREVIOUS_MANIFEST, "Manifest rollback PR #116 berubah.")
+    require(common.manifest_digest(PREVIOUS_ENTRIES) == PREVIOUS_MANIFEST, "Manifest rollback PR #118 berubah.")
     prior = [item for item in deployments if item["id"] == PREVIOUS]
-    require(len(prior) == 1, "Deployment rollback PR #116 tidak tersedia.")
+    require(len(prior) == 1, "Deployment rollback PR #118 tidak tersedia.")
     info = daily.deployment_info(prior[0])
     require((info.get("branch"), info.get("commit_hash"), info.get("commit_message")) ==
-            (hosted.BRANCH, PREVIOUS_COMMIT, "GT2 Hosted Connected Drive Budget 48603457328"),
-            "Metadata rollback PR #116 berbeda.")
+            (hosted.BRANCH, PREVIOUS_COMMIT, "GT2 Hosted Connected PR 118 48690751015"),
+            "Metadata rollback PR #118 berbeda.")
     immutable = hosted.deployment_host(prior[0])
     hosted.verify_content(service, (hosted.HOST, immutable) if canonical else (immutable,), PREVIOUS_ENTRIES)
 
@@ -86,7 +86,7 @@ def preflight(service, token, entries):
             hosted.verify_private(host, path)
     session.verify_auth_access((hosted.HOST, wildcard))
     hosted.verify_empty_origin(wildcard, service.auth)
-    print("Preflight statis lulus. Access, Rp0 dan rollback PR #116 terverifikasi.", flush=True)
+    print("Preflight statis lulus. Access, Rp0 dan rollback PR #118 terverifikasi.", flush=True)
 
 
 def postflight(service, deployment, entries):
@@ -107,7 +107,7 @@ def postflight(service, deployment, entries):
     previous(service, session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]}), canonical=False)
     hosted.check_legacy(service)
     session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]})
-    print(f"Postflight statis lulus. Deployment {deployment['id']}. Rollback PR #116 tersedia.", flush=True)
+    print(f"Postflight statis lulus. Deployment {deployment['id']}. Rollback PR #118 tersedia.", flush=True)
 
 
 def main(mode, directory, expected):
@@ -117,12 +117,9 @@ def main(mode, directory, expected):
     gate = common.dispatch_commit()
     candidate = os.environ.get("GT2_HOSTED_CANDIDATE")
     token = os.environ.get("GITHUB_TOKEN")
-    # Run the reviewed gate from current main while building only the pinned product merge.
-    require((candidate, digest) == (CANDIDATE, CANDIDATE_MANIFEST), "SHA atau manifest kandidat PR #118 berbeda.")
-    require(token and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
-            "Main berubah sejak dispatch.")
-    require(qc.input_id("GT2_HOSTED_REVIEW_PR") == 118, "Review harus tercatat pada PR #118.")
-    reviewed = hosted.verify_review(token, candidate, digest, 118, qc.input_id("GT2_HOSTED_REVIEW"))
+    require(token and candidate == gate and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
+            "Main atau SHA kandidat statis berbeda dari dispatch.")
+    reviewed = hosted.verify_review(token, candidate, digest, qc.input_id("GT2_HOSTED_REVIEW_PR"), qc.input_id("GT2_HOSTED_REVIEW"))
     deadline = reviewed + timedelta(hours=24)
     require(reviewed <= daily.now() and daily.now() + daily.WINDOW <= deadline, "Jendela review tidak cukup.")
     daily.cost_sources(token, {"freePlanEvidence": hosted.COST_EVIDENCE, "githubBudgetEvidence": hosted.COST_EVIDENCE})
@@ -151,7 +148,7 @@ def main(mode, directory, expected):
     require(daily.now() + daily.WINDOW <= deadline and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
             "Main atau jendela review berubah.")
     session.inventory(service, PREVIOUS, EXPECTED)
-    deployment = service.upload(directory, EXPECTED, candidate, f"GT2 Hosted Connected PR 118 {run}")
+    deployment = service.upload(directory, EXPECTED, candidate, f"GT2 Hosted Connected Final Visual {run}")
     postflight(service, deployment, entries)
 
 

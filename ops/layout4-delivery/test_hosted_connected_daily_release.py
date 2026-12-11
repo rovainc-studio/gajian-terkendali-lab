@@ -14,28 +14,28 @@ class HostedConnectedDailyTests(unittest.TestCase):
                 gate.main("daily-update", Path("fixture"), "different")
             credentials.assert_not_called()
 
-    def test_gate_and_candidate_are_pinned_separately(self):
+    def test_gate_requires_the_exact_candidate_on_current_main(self):
         gate_commit = "a" * 40
-        for candidate, remote, message in (
-            (gate_commit, gate_commit, "kandidat PR #118 berbeda"),
-            (gate.CANDIDATE, "b" * 40, "Main berubah"),
+        for candidate, remote in (
+            ("b" * 40, gate_commit),
+            (gate_commit, "b" * 40),
         ):
             with (self.subTest(candidate=candidate, remote=remote),
                   patch.dict(os.environ, {"GT2_HOSTED_CANDIDATE": candidate, "GITHUB_TOKEN": "fixture"}),
                   patch.object(gate.hosted, "manifest", return_value={}),
-                  patch.object(gate.common, "manifest_digest", return_value=gate.CANDIDATE_MANIFEST),
+                  patch.object(gate.common, "manifest_digest", return_value="a" * 64),
                   patch.object(gate.common, "dispatch_commit", return_value=gate_commit),
                   patch.object(gate.common, "github", return_value={"object": {"sha": remote}}),
                   patch.object(gate.common, "pages_credentials") as credentials):
-                with self.assertRaisesRegex(gate.common.GateError, message):
-                    gate.main("daily-update", Path("fixture"), gate.CANDIDATE_MANIFEST)
+                with self.assertRaisesRegex(gate.common.GateError, "Main atau SHA kandidat statis berbeda"):
+                    gate.main("daily-update", Path("fixture"), "a" * 64)
                 credentials.assert_not_called()
 
-    def test_previous_checks_pr116_metadata_and_both_origins(self):
+    def test_previous_checks_pr118_metadata_and_both_origins(self):
         service = Mock()
         prior = {"id": gate.PREVIOUS, "deployment_trigger": {"metadata": {
-            "branch": "main", "commit_hash": "c9a1a6b72591152b6acd2d73b2d7e0f2ced67c92",
-            "commit_message": "GT2 Hosted Connected Drive Budget 48603457328",
+            "branch": "main", "commit_hash": "b53b097044aa71de82093fb93fc8d4ae58791b5d",
+            "commit_message": "GT2 Hosted Connected PR 118 48690751015",
         }}}
         immutable = "12345678." + gate.hosted.HOST
         with (patch.object(gate.hosted, "deployment_host", return_value=immutable),
@@ -43,7 +43,7 @@ class HostedConnectedDailyTests(unittest.TestCase):
             gate.previous(service, [prior], canonical=True)
             verify.assert_called_once_with(service, (gate.hosted.HOST, immutable), gate.PREVIOUS_ENTRIES)
             prior["deployment_trigger"]["metadata"]["commit_hash"] = "a" * 40
-            with self.assertRaisesRegex(gate.common.GateError, "Metadata rollback PR #116"):
+            with self.assertRaisesRegex(gate.common.GateError, "Metadata rollback PR #118"):
                 gate.previous(service, [prior], canonical=True)
 
     def test_release_retains_verified_rollback_and_preexisting_failed_candidate(self):
@@ -59,6 +59,7 @@ class HostedConnectedDailyTests(unittest.TestCase):
         previous.assert_called_once_with(service, [], canonical=False)
         self.assertIn(gate.session.PREVIOUS, inventory.call_args.args[2])
         self.assertIn("3ecb0676-8e19-4e92-a11d-bf0152e0e697", inventory.call_args.args[2])
+        self.assertIn("2625c927-a4c1-447f-bda4-2d7bc003524b", inventory.call_args.args[2])
         self.assertIn(gate.PREVIOUS, inventory.call_args.args[2])
         self.assertEqual(inventory.call_args.args[2], gate.EXPECTED | {"new"})
 

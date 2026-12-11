@@ -458,24 +458,25 @@ export function HistoryFlow({ records, ids }: { records: readonly RecordEntry[];
   </dl>;
 }
 
-function Distribution({ rows, label }: { rows: readonly [string, bigint][]; label: string }) {
+function Distribution({ rows, label, totalLabel }: { rows: readonly [string, bigint][]; label: string; totalLabel: string }) {
   const total = rows.reduce((sum, [, value]) => sum + value, 0n);
-  if (!total) return null;
   let offset = 0;
   return <figure className="product-distribution">
     <figcaption>{label}</figcaption>
-    <svg viewBox="0 0 120 120" aria-hidden="true">
-      <circle cx="60" cy="60" r="48" fill="none" stroke="var(--line)" strokeWidth="12" />
-      <g transform="rotate(-90 60 60)">{rows.map(([name, value], index) => {
-        const size = Number(value * 1000000n / total) / 10000;
-        const start = offset;
-        offset += size;
-        return <circle key={name} className="product-donut-segment" data-color={index % 5}
-          cx="60" cy="60" r="48" fill="none" stroke="currentColor" strokeWidth="12"
-          pathLength="100" strokeDasharray={size + ' ' + (100 - size)} strokeDashoffset={-start} />;
-      })}</g>
-      <text x="60" y="64" textAnchor="middle" fill="currentColor">{amount(String(total))}</text>
-    </svg>
+    <div className="product-donut">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="48" fill="none" stroke="var(--line)" strokeWidth="12" />
+        <g transform="rotate(-90 60 60)">{total > 0n && rows.map(([name, value], index) => {
+          const size = Number(value * 1000000n / total) / 10000;
+          const start = offset;
+          offset += size;
+          return <circle key={name} className="product-donut-segment" data-color={index % 5}
+            cx="60" cy="60" r="48" fill="none" stroke="currentColor" strokeWidth="12"
+            pathLength="100" strokeDasharray={size + ' ' + (100 - size)} strokeDashoffset={-start} />;
+        })}</g>
+      </svg>
+      <div className="product-donut-total"><span>{totalLabel}</span><strong>{amount(String(total))}</strong></div>
+    </div>
     <ul>{rows.map(([name, value], index) => <li key={name}><span className="product-chart-key" data-color={index % 5}
       aria-hidden="true" /> {name} <strong>{amount(String(value))}</strong></li>)}</ul>
   </figure>;
@@ -515,7 +516,7 @@ function ExpenseBreakdown({ source, period, today, monthly, summary = false }: {
     </li>)}</ul>
   </section>;
   return <>
-    <Distribution label="Pengeluaran per kategori" rows={[...categories].sort((a, b) =>
+    <Distribution label="Pengeluaran per kategori" totalLabel="Total pengeluaran" rows={[...categories].sort((a, b) =>
       a[1] === b[1] ? a[0].localeCompare(b[0]) : a[1] > b[1] ? -1 : 1)} />
     {!summary && list(monthly ? 'Pengeluaran per bulan' : 'Hari dengan pengeluaran',
       [...timeline].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) =>
@@ -782,8 +783,16 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
     {section === 'budget' && <p role="status">{busy ? 'Sedang memverifikasi…' : status}</p>}
   </form>;
   const titleId = section === 'budget' ? 'pilot-budget' : 'pilot-reports';
-  return <section aria-labelledby={titleId}>
-    <h2 id={titleId}>{section === 'budget' ? 'Anggaran gajian' : section === 'report' ? 'Laporan periode' : 'Laporan dan anggaran gajian'}</h2>
+  const editBudget = () => {
+    setPreset(plan?.preset ?? '50/30/20');
+    setIncludeExtra(plan?.includeExtra ?? false);
+    setEditingBudget(true);
+  };
+  return <section className={section === 'budget' ? 'product-plan-budget' : undefined} aria-labelledby={titleId}>
+    <div className="product-section-head">
+      <h2 id={titleId}>{section === 'budget' ? 'Anggaran gajian' : section === 'report' ? 'Laporan periode' : 'Laporan dan anggaran gajian'}</h2>
+      {section === 'budget' && budgetForm && <Button variant="quiet" onClick={editBudget}>{plan ? 'Ubah anggaran' : 'Susun anggaran'}</Button>}
+    </div>
     {!records && <>
       <p>{section === 'budget' ? 'Verifikasi histori lengkap sebelum menyimpan anggaran.'
         : section === 'report' ? 'Verifikasi histori lengkap sebelum melihat angka periode.'
@@ -848,15 +857,16 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
       <ul>{historicalPlans.map(row => <li key={row.start}>{row.start} · Kebutuhan dan cicilan {amount(row.shares[0])} ·
         Keinginan {amount(row.shares[1])} · Simpanan {amount(row.shares[2])}</li>)}</ul>
     </details>}
-    {plan && <p>Alokasi tersimpan · Kebutuhan dan cicilan {amount(plan.shares[0])} · Keinginan {amount(plan.shares[1])} ·
+    {plan && section !== 'budget' && <p>Alokasi tersimpan · Kebutuhan dan cicilan {amount(plan.shares[0])} · Keinginan {amount(plan.shares[1])} ·
       Simpanan {amount(plan.shares[2])}.
       {savedBasis && currentActual && budgetNeedsReview(plan, savedBasis) && ' Dasar pendapatan berubah. Tinjau rencana secara manual.'}</p>}
     {!current && <p>Atur hari gajian sebelum menyusun anggaran.</p>}
     {currentActual && !basis.total && <p>Catat pemasukan berkategori Gaji atau isi perkiraan gaji untuk menyusun anggaran.</p>}
     {section === 'budget' ? <>
       {plan && <>
-        <p>Preset tersimpan <strong>{plan.preset === 'manual' ? 'Manual' : plan.preset}</strong> · {plan.includeExtra ? 'Termasuk pemasukan tambahan' : 'Gaji saja'}</p>
-        <Distribution label="Pembagian anggaran" rows={plan.shares.map((value, index) => [shareNames[index], BigInt(value)])} />
+        <p className="product-budget-preset">Preset tersimpan <strong>{plan.preset === 'manual' ? 'Manual' : plan.preset}</strong> <span>{plan.includeExtra ? 'Termasuk pemasukan tambahan' : 'Gaji saja'}</span></p>
+        {savedBasis && currentActual && budgetNeedsReview(plan, savedBasis) && <p>Dasar pendapatan berubah. Tinjau rencana secara manual.</p>}
+        <Distribution label="Pembagian anggaran" totalLabel="Total alokasi" rows={plan.shares.map((value, index) => [shareNames[index], BigInt(value)])} />
         {currentActual && <div role="region" aria-labelledby="budget-actual">
           <h3 id="budget-actual">Realisasi anggaran</h3>
           <BudgetProgress rows={budgetProgress(plan, currentActual)} />
@@ -864,11 +874,6 @@ export function PilotReports({ state, records, write, load, readOnly, productFix
           {currentActual.unknown !== '0' && <p>Debit belum terklasifikasi {amount(currentActual.unknown)}.</p>}
         </div>}
       </>}
-      {budgetForm && <Button onClick={() => {
-        setPreset(plan?.preset ?? '50/30/20');
-        setIncludeExtra(plan?.includeExtra ?? false);
-        setEditingBudget(true);
-      }}>{plan ? 'Ubah anggaran' : 'Susun anggaran'}</Button>}
       {budgetForm && editingBudget && <Dialog drawer dragToClose className="product-sheet" title="Sunting anggaran" closeText="Tutup"
         busy={busy} onClose={() => setEditingBudget(false)}>{budgetForm}</Dialog>}
     </> : budgetForm}
