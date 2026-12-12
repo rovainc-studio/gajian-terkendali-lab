@@ -15,7 +15,9 @@ import { Button, Input, Select } from '../src/m2/ui';
 import { RupiahField } from '../layout4-daily/rupiah-field';
 import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError, hostedVersionCap } from './hosted-session';
 import { beginPersistentAuth, closePersistentAuth, restorePersistentAuth } from './persistent-auth';
+import { GoogleMark, HostedAuthPage, WorkbookHelp } from './hosted-auth-page';
 import './style.css';
+import './hosted-auth-page.css';
 
 declare const __GT2_HOSTED_CONNECTED_ORIGIN__: string;
 declare const __GT2_HOSTED_CONNECTED_CLIENT_ID__: string;
@@ -26,8 +28,6 @@ type Active = Awaited<ReturnType<Connection['open']>>;
 const accountKey = 'gt2-hosted-tab-account';
 const hintKey = 'gt2-hosted-tab-google-hint';
 const logoutKey = 'gt2-hosted-logout-pending';
-const alphaCopy = { notice: 'Akses awal. Gunakan data fiktif.' };
-const productCopy = { title: 'Gajian Terkendali', tagline: 'Atur keuanganmu, mulai dari gajian.' };
 const persistent = typeof __GT2_PERSISTENT_HOSTED_SESSION__ === 'boolean' && __GT2_PERSISTENT_HOSTED_SESSION__;
 
 function workbookRecovery(error: SheetsWorkbookError) {
@@ -35,13 +35,13 @@ function workbookRecovery(error: SheetsWorkbookError) {
     'GT2-SEARCH': 'Pencarian di Google Drive belum selesai. Coba hubungkan ulang dengan akun Google pemilik jurnal.',
     'GT2-DUPLICATE': 'Ada beberapa spreadsheet GT2 untuk akun ini. Biarkan file apa adanya dan hubungi tim GT2 untuk memeriksa jurnal yang benar.',
     'GT2-BOOK': 'Google mengirim spreadsheet yang berbeda. Coba hubungkan ulang dengan akun pemilik jurnal. Jika masih gagal, hubungi tim GT2.',
-    'GT2-TAB': 'Susunan tab spreadsheet ini belum bisa dibuka di GT2. Biarkan file apa adanya dan hubungi tim GT2.',
+    'GT2-TAB': error.detail === 'NAMA' ? 'Nama tab jurnal berbeda dari yang diharapkan GT2. Periksa detail bantuan.'
+      : 'Susunan tab spreadsheet ini belum bisa dibuka di GT2. Periksa detail bantuan.',
     'GT2-SIZE': 'Ukuran spreadsheet ini belum sesuai untuk GT2. Biarkan baris dan kolom apa adanya dan hubungi tim GT2.',
     'GT2-GUARD': 'GT2 belum bisa memverifikasi riwayat jurnal. Biarkan file apa adanya dan hubungi tim GT2.',
     'GT2-RANGE': 'Google belum mengirim bagian jurnal yang diperlukan. Coba hubungkan ulang. Jika masih gagal, hubungi tim GT2.',
   }[error.code];
-  const code = error.detail ? `${error.code}-${error.detail}` : error.code;
-  return `${advice} Sampaikan kode ${code} jika meminta bantuan.`;
+  return advice;
 }
 
 function tabAccount() {
@@ -71,7 +71,7 @@ export function hostedApp<Entry, History>(
     const supported = location.origin === __GT2_HOSTED_CONNECTED_ORIGIN__ && location.pathname === '/';
     const [ready, setReady] = useState(false);
     const [message, setMessage] = useState('');
-    const [workbookBlocked, setWorkbookBlocked] = useState(false);
+    const [workbookIssue, setWorkbookIssue] = useState<SheetsWorkbookError>();
     const [busy, setBusy] = useState(false);
     const [connection, setConnection] = useState<Connection>();
     const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History; email: string }>();
@@ -139,7 +139,7 @@ export function hostedApp<Entry, History>(
       locked.current = true;
       setBusy(true);
       setMessage('');
-      setWorkbookBlocked(false);
+      setWorkbookIssue(undefined);
       const pending = action();
       const signal = controller.current.signal;
       void pending.catch((error: unknown) => {
@@ -148,7 +148,7 @@ export function hostedApp<Entry, History>(
         if (error instanceof HostedAuthorizationExpired) clearConnection();
         if (error instanceof SheetsWorkbookError) {
           setConnection(undefined);
-          setWorkbookBlocked(true);
+          setWorkbookIssue(error);
           setMessage(workbookRecovery(error));
           return;
         }
@@ -239,7 +239,7 @@ export function hostedApp<Entry, History>(
       rememberAccount(undefined);
       setChooseAccount(false);
       setMessage('');
-      setWorkbookBlocked(false);
+      setWorkbookIssue(undefined);
       if (persistent) {
         setLogoutPending(true);
         try { sessionStorage.setItem(logoutKey, '1'); } catch { /* Cookie still needs to be revoked. */ }
@@ -288,18 +288,17 @@ export function hostedApp<Entry, History>(
         } }} />;
 
     const today = resolveBusinessDate(new Date().toISOString());
-    return <main className="connected-mvp-setup">
-      <h1>{productCopy.title}</h1>
-      {!supported ? <p>Gunakan alamat Hosted Connected yang disetujui.</p> : <>
-        <p>{productCopy.tagline}</p>
-        <p className="connected-alpha-note">{alphaCopy.notice}</p>
-        <p role="status">{busy ? 'Memverifikasi koneksi…' : message}</p>
-        {!connection ? <div className="connected-login-actions">
-          <Button disabled={!ready || busy || logoutPending} variant="primary" onClick={login}>
-            {chooseAccount ? 'Pilih akun Google' : account || workbookBlocked ? 'Hubungkan ulang Google' : 'Masuk dengan Google'}
+    return <HostedAuthPage>
+      {!supported ? <p role="status">Gunakan alamat privat GT2 yang disetujui.</p> : <>
+        <p className="gt-auth-status" data-issue={!!message || undefined} role="status">
+          {busy ? 'Memverifikasi koneksi Google…' : message || (!ready ? 'Menyiapkan koneksi Google…' : '')}
+        </p>
+        {!connection ? <div className="gt-auth-actions">
+          <Button disabled={!ready || busy || logoutPending} className="gt-auth-google" onClick={login}>
+            <GoogleMark />{chooseAccount ? 'Pilih akun Google' : account || workbookIssue ? 'Hubungkan ulang Google' : 'Lanjutkan dengan Google'}
           </Button>
-          {workbookBlocked && <p><a href="https://drive.google.com/drive/my-drive" target="_blank" rel="noreferrer">Lihat file jurnal di Google Drive</a></p>}
-          {(account || sessionOpen || logoutPending) && <Button disabled={busy} onClick={endSession}>Logout</Button>}
+          {workbookIssue && <WorkbookHelp issue={workbookIssue} />}
+          {(account || sessionOpen || logoutPending) && <Button variant="quiet" className="gt-auth-logout" disabled={busy} onClick={endSession}>Logout</Button>}
         </div> :
           <form onSubmit={setup}>
             <fieldset disabled={busy}>
@@ -324,7 +323,7 @@ export function hostedApp<Entry, History>(
             </fieldset>
           </form>}
       </>}
-    </main>;
+    </HostedAuthPage>;
   }
   return <Hosted />;
 }

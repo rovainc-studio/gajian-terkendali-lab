@@ -2,7 +2,7 @@ import { Layout4 } from '../engineering/layout4/client';
 import type { Setup } from '../engineering/layout4/finance';
 import { openIndexedDevice } from '../engineering/layout4/indexed-device';
 import { ProofHttp, ProofHttpAuthorizationExpired, ProofHttpError } from '../engineering/layout4/sheets-proof/http';
-import { findHostedWorkbook, googleOwner, maxVersion } from '../engineering/layout4/sheets-proof/protocol';
+import { HostedWorkbookError, SheetsWorkbookError, findHostedWorkbook, googleOwner, maxVersion } from '../engineering/layout4/sheets-proof/protocol';
 import type { Send } from '../engineering/layout4/sheets-proof/protocol';
 import { RestProofWorkbook } from '../engineering/layout4/sheets-proof/workbook';
 import { check, hash } from '../engineering/layout4/wire';
@@ -97,6 +97,9 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       return { client, outcome, spreadsheetUrl, provisioned, close: () => device.close() };
     } catch (error) {
       device.close();
+      if (error instanceof SheetsWorkbookError && error.code !== 'GT2-BOOK') {
+        throw new HostedWorkbookError(error, fileId);
+      }
       throw error;
     }
   }

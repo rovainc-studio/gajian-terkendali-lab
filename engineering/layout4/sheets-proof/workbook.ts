@@ -8,7 +8,8 @@ import { DENSE_COLUMNS, DENSE_ROWS, readDenseCell, stageDenseWrites } from '../s
 import type { StoredCell } from '../sheets-grid';
 import { LIMIT, bytes, check, decode, encode, encodeEqual, guardFor } from '../wire';
 import type { Active, Binding, Proof } from '../wire';
-import { TITLE, batchCall, decodeGrid, fileCreate, googleOwner, hostedTopologyFields, maxVersion, metadataGuard, ownerBinding, readRequest,
+import { HostedWorkbookError, SheetsWorkbookError, TITLE, batchCall, decodeGrid, diagnoseHostedTopology, fileCreate, googleOwner,
+  hostedDiagnosticsFields, hostedTopologyFields, maxVersion, metadataGuard, ownerBinding, readRequest,
   seedSheet, topology, updateCells, verifiedOwner, verifyGuards, workbookGrid } from './protocol';
 import type { Call, Send, WorkbookProfile } from './protocol';
 import { ProofHttpError, ProofHttpResponseTooLarge } from './http';
@@ -77,8 +78,20 @@ export class RestProofWorkbook implements WorkbookTransport {
     authenticated?: Awaited<ReturnType<typeof googleOwner>>) {
     const profile = 'hosted-alpha';
     const binding = await ownerBinding(send, fileId, run, account, profile, authenticated);
-    const { sheetId } = workbookGrid(fileId, await send(topology(fileId, hostedTopologyFields)));
-    return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, account, undefined, profile, authenticated);
+    const response = await send(topology(fileId, hostedTopologyFields));
+    try {
+      const { sheetId } = workbookGrid(fileId, response);
+      return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, account, undefined, profile, authenticated);
+    } catch (error) {
+      if (!(error instanceof SheetsWorkbookError) || error.code === 'GT2-BOOK') throw error;
+      let diagnostic = diagnoseHostedTopology(fileId, response);
+      if (error.code === 'GT2-TAB' || error.code === 'GT2-SIZE') {
+        // A secondary read never replaces the original compatibility rejection.
+        const detail = await send(topology(fileId, hostedDiagnosticsFields)).catch(() => undefined);
+        diagnostic = diagnoseHostedTopology(fileId, detail, true) ?? diagnostic;
+      }
+      throw new HostedWorkbookError(error, fileId, diagnostic);
+    }
   }
 
   static async join(invitation: Invitation, send: Send, approvedOwner: string, beforeWrite?: () => Promise<void>,

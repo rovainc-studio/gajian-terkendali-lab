@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 
 const require = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
 const { chromium } = require('playwright-core');
+const { AxeBuilder } = require('@axe-core/playwright');
 const origin = 'https://gt2-connected-alpha.pages.dev';
 const at = '2026-12-12T05:00:00.000Z';
 const screenshots = process.env.GT_SCREENSHOTS;
@@ -101,6 +102,10 @@ try {
       await page.screenshot({ path: resolve(screenshots, label + '.png'), fullPage: true, animations: 'disabled' });
     }
   }
+  async function checkAuthAccessibility(page) {
+    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    assert.deepEqual(result.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(node => node.target) })), []);
+  }
   const summary = page => page.locator('.product-metrics');
   const journal = page => page.getByRole('region', { name: 'Catat transaksi', exact: true });
   const appReady = async page => {
@@ -111,7 +116,18 @@ try {
   for (const [width, theme] of [[375, 'light'], [390, 'light'], [430, 'dark'], [768, 'light'], [1440, 'light']]) {
     const page = await open(fixture, width, theme);
     try {
-      await click(page, 'Masuk dengan Google');
+      const auth = page.locator('.gt-auth');
+      await auth.getByRole('heading', { name: /Gaji lebih terarah/ }).waitFor();
+      await page.waitForFunction(() => {
+        const img = document.querySelector('.gt-auth-google-mark');
+        return img?.complete && img.naturalWidth > 0;
+      });
+      if (width === 390 || width === 430 || width === 1440) await checkAuthAccessibility(page);
+      const split = await auth.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length);
+      assert.equal(split, width >= 832 ? 2 : 1);
+      await capture(page, 'login-' + width + '-' + theme);
+      await click(page, 'Lanjutkan dengan Google');
+      await auth.getByRole('status').filter({ hasText: 'Memverifikasi koneksi Google' }).waitFor();
       await appReady(page);
       for (const figure of ['Rp3.847.500', 'Rp650.000', 'Rp4.497.500', 'Rp602.500']) {
         await summary(page).getByText(figure, { exact: true }).waitFor();
@@ -180,6 +196,8 @@ try {
       await page.getByLabel('Tema', { exact: true }).selectOption('dark');
       await capture(page, 'pengaturan-390-gelap');
       await page.reload();
+      await page.locator('.gt-auth').getByRole('heading', { name: /Gaji lebih terarah/ }).waitFor();
+      await capture(page, 'reconnect-390');
       await click(page, 'Hubungkan ulang Google');
       await appReady(page);
       assert.deepEqual(await page.evaluate(() => window.fixtureGrant), {
@@ -188,7 +206,7 @@ try {
       await click(page, 'Pengaturan');
       assert.equal(await page.getByLabel('Tema', { exact: true }).inputValue(), 'dark');
       await click(account, 'Logout');
-      await page.getByRole('button', { name: 'Masuk dengan Google', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Lanjutkan dengan Google', exact: true }).waitFor();
       assert.equal(await page.evaluate(() => sessionStorage.getItem('gt2-hosted-tab-google-hint')), null);
     } finally { await page.context().close(); }
   }
@@ -198,15 +216,24 @@ try {
   await unprovisioned.send(fileCreate(run, 'hosted-alpha'));
   unprovisioned.calls.length = 0;
   const legacy = await open(unprovisioned, 390);
-  await click(legacy, 'Masuk dengan Google');
-  await legacy.getByRole('status').filter({ hasText: 'GT2-TAB-NAMA' }).waitFor();
+  await click(legacy, 'Lanjutkan dengan Google');
+  await legacy.getByRole('status').filter({ hasText: 'Nama tab jurnal berbeda' }).waitFor();
+  const help = legacy.locator('details.gt-auth-help');
+  await help.getByText('GT2-TAB-NAMA', { exact: true }).waitFor();
+  await help.getByText(/Sheet1/).waitFor();
+  await help.getByText('Tidak terlihat dari akun dan aplikasi ini', { exact: true }).waitFor();
+  assert.match(await help.getByRole('link', { name: 'Buka workbook di Google Sheets' }).getAttribute('href'),
+    /^https:\/\/docs\.google\.com\/spreadsheets\/d\//);
+  assert.equal(await legacy.getByRole('status').getByText('GT2-TAB-NAMA').count(), 0);
+  await checkAuthAccessibility(legacy);
+  await capture(legacy, 'bantuan-workbook-390');
   assert.equal(await legacy.getByRole('button', { name: 'Mulai Mengatur Keuangan' }).count(), 0);
   assert.equal(unprovisioned.calls.filter(call => call.body).length, 0);
   await legacy.context().close();
 
   const newBook = provider();
   const newcomer = await open(newBook, 390);
-  await click(newcomer, 'Masuk dengan Google');
+  await click(newcomer, 'Lanjutkan dengan Google');
   await newcomer.getByLabel('Estimasi gaji bulanan (Rp)').fill('5000000');
   await newcomer.getByLabel('Hari gajian tiap bulan').fill('25');
   await newcomer.getByLabel('Saldo operasional (Rp)', { exact: true }).fill('100000');

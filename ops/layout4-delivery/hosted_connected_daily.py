@@ -23,14 +23,19 @@ EARLY_ACCESS_COMMIT = "1c5b01cc37edb09defa4dbb16a1b450cd455c9ae"
 EARLY_ACCESS_RUN = "48933133678"
 EARLY_ACCESS_MANIFEST = "d30c2721033da6287e4f13b7f1e32d908eeb2a6836987144c775edfbb89a99dd"
 # PR #127 postflight succeeded on run 48939095320. PR #124 remains the rollback.
-ACTIVE = "a45ac27e-4b32-449b-a79e-bc80644692b0"
-ACTIVE_COMMIT = "be317e2016804f9ca27110397d5aecaff0f63b05"
-ACTIVE_RUN = "48939095320"
-ACTIVE_MANIFEST = "88d45c790a65c21395cb0798188d27d45eae30839fe0b7665dc574178759b64d"
+DIAGNOSTIC_RELEASE = "a45ac27e-4b32-449b-a79e-bc80644692b0"
+DIAGNOSTIC_COMMIT = "be317e2016804f9ca27110397d5aecaff0f63b05"
+DIAGNOSTIC_RUN = "48939095320"
+DIAGNOSTIC_MANIFEST = "88d45c790a65c21395cb0798188d27d45eae30839fe0b7665dc574178759b64d"
+# PR #128 postflight succeeded on run 48940249629 (Issue #41 comment 7646117832).
+ACTIVE = "c29c8c23-27ed-42eb-bad7-c784c57edbc1"
+ACTIVE_COMMIT = "8a7e5d99d116318782f78f305abbb5f86203030b"
+ACTIVE_RUN = "48940249629"
+ACTIVE_MANIFEST = "158024e5c78bc3331b090f02e30e80db58ddce8ef2a687cee1f96c8e7ae5f1fd"
 EXPECTED = RETAINED | {
     "3ecb0676-8e19-4e92-a11d-bf0152e0e697", "2625c927-a4c1-447f-bda4-2d7bc003524b",
     "4dc3d3cf-d49e-4868-be63-5111f45b8108", "9217693d-b130-4170-91a9-5d3219a3b0d0",
-    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS, EARLY_ACCESS, ACTIVE,
+    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS, EARLY_ACCESS, DIAGNOSTIC_RELEASE, ACTIVE,
 }
 PREVIOUS_ENTRIES = {
     "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
@@ -54,13 +59,25 @@ EARLY_ACCESS_ENTRIES = {
 }
 
 
-ACTIVE_ENTRIES = {
+DIAGNOSTIC_ENTRIES = {
     path: digest for path, digest in PREVIOUS_ENTRIES.items()
     if path not in ("index.html", "assets/hosted-app-uupEQEiO.js", "assets/index-zun3NceP.js")
 } | {
     "assets/hosted-app-DobEv392.js": "f759fed1553b4e79d336bb44c1efa88280db1f8985aa5adafc0f61d535dcb661",
     "assets/index-DUxzLb91.js": "312324ec69717ad62a04493189192f346dfe3f35d852e8a19831536e7f1eec3d",
     "index.html": "5872685326889380ed52f82776ba0810c0ef3300cc1e36dd102c043c4e8c0f38",
+}
+
+
+ACTIVE_ENTRIES = {
+    "404.html": PREVIOUS_ENTRIES["404.html"],
+    "_headers": PREVIOUS_ENTRIES["_headers"],
+    "licenses/THIRD-PARTY.txt": PREVIOUS_ENTRIES["licenses/THIRD-PARTY.txt"],
+    "assets/hosted-app-D0qUsxV7.css": "a6d4eac13eb8d298730d7b459b3ea780284bc4afb774c951c96d0ecc061e6cf3",
+    "assets/hosted-app-pgEdKYjE.js": "17db2747fd36271f38763ca765d9996f03130f9d5417890aba2d95985b8d1a57",
+    "assets/index-B4EUYPRu.js": "a7a46e106acb1d347b850b6b6b02110d88ac7c18ae6d49f8ce67b2d2b56f0ea0",
+    "assets/index-DLTGhNvJ.css": "d29cd674819d7b4797ccc54548b5cb1925e5686b877b2b3222c59c2a67f37b5f",
+    "index.html": "742e1e47adfe9aa99e4422640bac17ed6def812ad120b540aa5911b28a60dc2d",
 }
 
 
@@ -79,6 +96,8 @@ def verify_retained(service, deployments, identifier, commit, run, manifest, ent
 def verify_predecessors(service, deployments, *, canonical):
     verify_retained(service, deployments, ACTIVE, ACTIVE_COMMIT, ACTIVE_RUN, ACTIVE_MANIFEST, ACTIVE_ENTRIES,
                     canonical=canonical)
+    verify_retained(service, deployments, DIAGNOSTIC_RELEASE, DIAGNOSTIC_COMMIT, DIAGNOSTIC_RUN,
+                    DIAGNOSTIC_MANIFEST, DIAGNOSTIC_ENTRIES)
     verify_retained(service, deployments, EARLY_ACCESS, EARLY_ACCESS_COMMIT, EARLY_ACCESS_RUN,
                     EARLY_ACCESS_MANIFEST, EARLY_ACCESS_ENTRIES)
     verify_retained(service, deployments, PREVIOUS, PREVIOUS_COMMIT, "48724847200", PREVIOUS_MANIFEST, PREVIOUS_ENTRIES)

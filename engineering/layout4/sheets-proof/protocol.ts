@@ -33,9 +33,30 @@ export const archivePageFields = gridFields.replace('developerMetadata(metadataI
 export const topologyFields = 'spreadsheetId,developerMetadata(metadataId),sheets(properties(sheetId,sheetType))';
 export const hostedTopologyFields = 'spreadsheetId,sheets(properties(sheetId,title,sheetType,gridProperties(rowCount,columnCount)))';
 
+export const hostedDiagnosticsFields = hostedTopologyFields +
+  ',developerMetadata(metadataId,metadataKey,visibility,location)';
+
 export class SheetsWorkbookError extends Error {
   constructor(readonly code: 'GT2-BOOK' | 'GT2-TAB' | 'GT2-SIZE' | 'GT2-GUARD' | 'GT2-RANGE' | 'GT2-SEARCH' | 'GT2-DUPLICATE',
     message: string, readonly detail?: string) { super(message); }
+}
+
+type HostedTopology = {
+  title?: string;
+  tabCount: number;
+  rows?: number;
+  columns?: number;
+  type?: string;
+  guards: 'unavailable' | 'absent' | 'expected-shape' | 'unexpected';
+};
+
+export class HostedWorkbookError extends SheetsWorkbookError {
+  constructor(error: SheetsWorkbookError, fileId: string, readonly topology?: HostedTopology) {
+    super(error.code, error.message, error.detail);
+    this.workbookUrl = 'https://docs.google.com/spreadsheets/d/' + checkedFileId(fileId) + '/edit';
+  }
+
+  readonly workbookUrl: string;
 }
 
 export type Channel = 'drive' | 'reads' | 'writes';
@@ -163,6 +184,38 @@ export function readRequest(fileId: string, sheetId: number, addresses: readonly
 type GridBlock = { startRow?: number; startColumn?: number; rowData?: { values?: unknown[] }[] };
 type SheetData = { properties?: { sheetId?: number; title?: string; sheetType?: string; gridProperties?: { rowCount?: number; columnCount?: number } }; data?: GridBlock[] };
 type Book = { spreadsheetId?: string; sheets?: SheetData[]; developerMetadata?: unknown[] };
+
+export function diagnoseHostedTopology(fileId: string, raw: unknown, metadataRead = false): HostedTopology | undefined {
+  const book = raw as Book;
+  if (book?.spreadsheetId !== fileId || !Array.isArray(book.sheets)) return;
+  const props = book.sheets.length === 1 ? book.sheets[0]?.properties : undefined;
+  const metadata = book.developerMetadata;
+  let guards: HostedTopology['guards'] = 'unavailable';
+  if (metadataRead) {
+    if (metadata === undefined || Array.isArray(metadata) && metadata.length === 0) {
+      guards = 'absent';
+    } else if (Array.isArray(metadata)) {
+      try {
+        // The count checks only metadata shape. No head or journal has been read here.
+        verifyGuards(metadata, metadata.length - 1, 'hosted-alpha');
+        guards = 'expected-shape';
+      } catch {
+        guards = 'unexpected';
+      }
+    } else {
+      guards = 'unexpected';
+    }
+  }
+  return {
+    tabCount: book.sheets.length,
+    title: typeof props?.title === 'string' ? props.title.slice(0, 100) : undefined,
+    rows: Number.isSafeInteger(props?.gridProperties?.rowCount) ? props?.gridProperties?.rowCount : undefined,
+    columns: Number.isSafeInteger(props?.gridProperties?.columnCount) ? props?.gridProperties?.columnCount : undefined,
+    type: props?.sheetType === 'GRID' || props?.sheetType === 'OBJECT' || props?.sheetType === 'DATA_SOURCE'
+      ? props.sheetType : undefined,
+    guards,
+  };
+}
 
 export function workbookGrid(fileId: string, raw: unknown, sheetId?: number) {
   const book = raw as Book;
