@@ -55,8 +55,9 @@ try {
 
   const problems = [];
   async function open(book, width, colorScheme = 'light') {
-    const page = await browser.newPage({ viewport: { width, height: width > 700 ? 900 : 844 },
+    const context = await browser.newContext({ viewport: { width, height: width > 700 ? 900 : 844 },
       hasTouch: width <= 430, colorScheme, reducedMotion: 'reduce' });
+    const page = await context.newPage();
     page.on('pageerror', error => problems.push(error.message));
     await page.clock.setFixedTime(new Date(at));
     await page.addInitScript(() => {
