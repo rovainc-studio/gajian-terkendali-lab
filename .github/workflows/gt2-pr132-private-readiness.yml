@@ -1,0 +1,66 @@
+name: GT2 PR 132 provider readiness
+on:
+  push:
+    branches: [gt2/pr132-private-readiness]
+    paths: [.github/workflows/gt2-pr132-private-readiness.yml]
+permissions:
+  contents: read
+  issues: read
+jobs:
+  read-only:
+    if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.actor == 'Rovainc' && github.ref == 'refs/heads/gt2/pr132-private-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: aee2f1d5710172e17e981284a08bf05b6dde4c00
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify the exact release manifest
+        env:
+          GT_ALPHA_ORIGIN: https://gt2-connected-alpha.pages.dev
+        run: |
+          test "$(git rev-parse HEAD)" = "aee2f1d5710172e17e981284a08bf05b6dde4c00"
+          export GT_ALPHA_GOOGLE_CLIENT_ID="$(awk '/^[0-9]+-.*\.apps\.googleusercontent\.com$/ { print; exit }' docs/INFRASTRUCTURE.md)"
+          npm run typecheck
+          npm run build:gt2-hosted-connected
+          test "$(python3 -B ops/layout4-delivery/hosted_connected_release.py manifest dist-layout4-hosted-connected)" = "3c501919b8301509da6697a9452078045ab98852ea1d7e4784076f295ecd1bac"
+      - name: Apply the existing private release preflight without upload
+        env:
+          GT2_HOSTED_ACCESS_WINDOW: '7644680177'
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+        run: |
+          python3 -B - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'ops/layout4-delivery')
+          import hosted_connected_daily as gate
+
+          def main():
+              service = gate.session.Target(*gate.common.pages_credentials(), gate.common.access_credentials(), 'aee2f1d5710172e17e981284a08bf05b6dde4c00')
+              service.retained_deployments = gate.EXPECTED
+              token = os.environ['GITHUB_TOKEN']
+              gate.daily.cost_sources(token, {"freePlanEvidence": gate.hosted.COST_EVIDENCE,
+                                             "githubBudgetEvidence": gate.hosted.COST_EVIDENCE})
+              entries = gate.hosted.manifest(Path('dist-layout4-hosted-connected'))
+              gate.require(gate.common.manifest_digest(entries) == '3c501919b8301509da6697a9452078045ab98852ea1d7e4784076f295ecd1bac', 'Release manifest changed.')
+              gate.preflight(service, token, entries)
+
+          try:
+              main()
+          except gate.common.GateError as error:
+              print(str(error), file=sys.stderr)
+              sys.exit(1)
+          except (OSError, ValueError, KeyError, TypeError):
+              print('Read-only release preflight failed.', file=sys.stderr)
+              sys.exit(1)
+          PY
