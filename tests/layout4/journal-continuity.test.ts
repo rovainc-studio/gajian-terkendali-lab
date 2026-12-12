@@ -174,7 +174,13 @@ it('menyamakan saldo, utang, anggaran, histori dan arsip tiga volume dengan repl
   const third = section(sealVolume(seal.journalId, second.file.fileId, 1, second.head, second.checkpoint), 'third', oracle);
   const finalHead = client.witness();
 
-  const chained = verifyContinuity(fixtureBinding, root, [second, third], finalHead);
+  const active = [second, third].map(({ file }) => ({
+    ...reserve(file.seed), phase: 'active' as const, fileId: file.fileId,
+  }));
+  const chained = verifyContinuity(fixtureBinding, root, [second, third], finalHead, active);
+  const substituted = { ...third, file: { ...third.file, fileId: 'other-physical-workbook' } };
+  expect(() => verifyContinuity(fixtureBinding, root, [second, substituted], finalHead, active)).toThrow('Pointer penerus');
+  expect(() => verifyContinuity(fixtureBinding, root, [second, third], finalHead, active.slice().reverse())).toThrow('Pointer penerus');
   expect(chained.projection).toEqual(await client.open());
   expect(chained.projection).toMatchObject({ tracked: '979827', difference: '0' });
   expect(decode<State>(chained.checkpoint).pilot).toMatchObject({
@@ -196,10 +202,10 @@ it('menyamakan saldo, utang, anggaran, histori dan arsip tiga volume dengan repl
   expect(rows.slice(1).join('\n')).toContain('"Kas operasional","",50,"",23,"","Belanja sintetis"');
   expect(rows.slice(1).join('\n')).not.toContain('",100,"",23');
   expect(verifyArchive(fixtureBinding, root.raw, root.head).proof.head.version).toBe(4);
-  expect(() => verifyContinuity(fixtureBinding, root, [third], finalHead)).toThrow('Rantai');
-  expect(() => verifyContinuity(fixtureBinding, root, [second], finalHead)).toThrow('Head akhir');
+  expect(() => verifyContinuity(fixtureBinding, root, [third], finalHead, active)).toThrow('Rantai');
+  expect(() => verifyContinuity(fixtureBinding, root, [second], finalHead, active.slice(0, 1))).toThrow('Head akhir');
   const altered = { ...third, records: [third.records[0].replace('Alokasi lintas volume', 'Catatan berbeda')] };
-  expect(() => verifyContinuity(fixtureBinding, root, [second, altered], finalHead)).toThrow();
+  expect(() => verifyContinuity(fixtureBinding, root, [second, altered], finalHead, active)).toThrow();
 });
 it('membuka dan menulis mutasi pertama di penerus fixture setelah handoff, dengan arsip induk tetap sama', async () => {
   const original = await Layout4.create(binding, opening, undefined, clock);
@@ -211,16 +217,16 @@ it('membuka dan menulis mutasi pertama di penerus fixture setelah handoff, denga
   expect(outcome).toEqual({ status: 'active', fileId: 'child' });
   const active = persistent.handoff;
   if (active?.phase !== 'active') throw Error('Handoff belum aktif di fixture.');
-  const successor = openFixtureSuccessor(binding, root, [], root.head, active, persistent.children[0], clock);
+  const successor = openFixtureSuccessor(binding, root, [], root.head, active, persistent.children[0], clock, []);
   const saved = await successor.client.commit(post(successor.client, 'in-child', expense('50')));
   const childDelta = await successor.exportVolume();
 
   expect(childDelta.records).toHaveLength(1);
   expect(saved.projection).toMatchObject({ tracked: '979804', difference: '0' });
-  const actual = verifyContinuity(binding, root, [childDelta], saved.proof);
+  const actual = verifyContinuity(binding, root, [childDelta], saved.proof, [active]);
   expect(actual.history.map(entry => entry.intent.id)).toEqual(['original', 'in-child']);
   expect(await original.exportArchive()).toBe(root.raw);
   expect(original.witness()).toEqual(root.head);
   expect(() => openFixtureSuccessor(binding, root, [], root.head, { ...active, fileId: 'other' },
-    persistent.children[0], clock)).toThrow('Pointer penerus');
+    persistent.children[0], clock, [])).toThrow('Pointer penerus');
 });

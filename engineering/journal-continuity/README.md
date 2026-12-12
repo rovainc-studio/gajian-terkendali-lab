@@ -27,3 +27,8 @@ Probe membuktikan uniqueness metadata dan atomisitas batch satu workbook. Ia men
 5. **OAuth.** Uji fixture proyek baru sengaja memberi akses file yang sama dan menghilangkan metadata PROJECT. Klien lama menolak dengan GT2-GUARD dan tidak menulis apa pun. Google mendokumentasikan visibilitas metadata hanya untuk proyek pembuat. Klien Production terpisah memerlukan jalur kompatibilitas yang menjaga proof lama sebelum tes aktual baca-saja, tanpa memperluas OAuth scope atau mengubah workbook lama.
 
 Rujukan [buka ulang PR #124](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7642601690), [head 1.024 PR #125](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7644827247), [rilis aktif PR #132](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7651626962), [basis PR #133](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/133), dan [metadata Google Sheets](https://developers.google.com/workspace/sheets/api/guides/metadata).
+
+
+## Pengikatan workbook fisik
+
+Verifikator arsip menerima pointer handoff aktif dari sumber tepercaya secara terpisah dari data arsip. Pointer mencocokkan seal pendahulu, marker dan ID file penerus bagi setiap volume. Fixture menolak ID penerus yang ditukar, pointer terbalik, dan rantai pointer yang tidak lengkap. Pointer produksi masih memerlukan penyimpanan kontrol yang dapat ditemukan secara independen dengan lock lintas workbook dan fence klien lama yang terbukti. Pengujian sebelumnya pada metadata satu workbook tidak mencakup gate ini.

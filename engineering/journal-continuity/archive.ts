@@ -6,6 +6,8 @@ import type { Binding, Proof } from '../layout4/wire';
 import { reserve } from './transition';
 import type { Child, Handoff, VolumeSeal } from './transition';
 
+type ActiveHandoff = Extract<Handoff, { phase: 'active' }>;
+
 type Continuation = Readonly<{
   file: Child;
   head: Proof;
@@ -20,23 +22,26 @@ export function sealVolume(journalId: string, fileId: string, ordinal: number, p
     proof: proof.digest, checkpoint: hash(checkpoint) };
 }
 
-function verifyLink(file: Child, seal: VolumeSeal) {
+function verifyLink(file: Child, seal: VolumeSeal, active: ActiveHandoff) {
+  check(active.phase === 'active' && active.fileId === file.fileId && active.marker === reserve(seal).marker &&
+    encodeEqual(active.parent, seal), 'Pointer penerus belum terverifikasi.');
   check(file.privateToOwner && file.ownerId === seal.ownerId && file.ordinal === seal.ordinal + 1 &&
     file.marker === reserve(seal).marker && encodeEqual(file.seed, seal), 'Rantai, kepemilikan atau seed penerus berbeda.');
 }
 
 // The prototype exposes a full verified replay. It never treats a cached seed as financial truth.
 export function verifyContinuity(binding: Binding, root: { raw: string; head: Proof }, successors: readonly Continuation[],
-  trustedHead: Proof) {
+  trustedHead: Proof, trustedHandoffs: readonly ActiveHandoff[]) {
+  check(successors.length === trustedHandoffs.length, 'Rantai pointer tidak lengkap.');
   let verified = verifyArchive(binding, root.raw, root.head);
   let archive = decode<Archive>(root.raw);
   let seal = sealVolume(binding.datasetId, binding.fileId, 0, verified.proof, verified.checkpoint);
   const seen = new Set([seal.fileId]);
 
-  for (const next of successors) {
+  for (const [index, next] of successors.entries()) {
     const { file, head, records, guards, manifests } = next;
     check(!seen.has(file.fileId), 'Rantai memakai ID workbook berulang.');
-    verifyLink(file, seal);
+    verifyLink(file, seal, trustedHandoffs[index]);
     check(records.length === guards.length && head.head.version === seal.version + records.length,
       'Nomor versi penerus tidak berkelanjutan.');
     archive = { ...archive, proof: encode(head), checkpoint: next.checkpoint,
@@ -55,13 +60,12 @@ export function verifyContinuity(binding: Binding, root: { raw: string; head: Pr
 // Open a fresh successor in memory after its independently supplied handoff is active.
 // The original archive and previous volumes remain untouched.
 export function openFixtureSuccessor(binding: Binding, root: { raw: string; head: Proof }, previous: readonly Continuation[],
-  trustedHead: Proof, active: Extract<Handoff, { phase: 'active' }>, file: Child, clock: () => Date) {
-  const verified = verifyContinuity(binding, root, previous, trustedHead);
+  trustedHead: Proof, active: ActiveHandoff, file: Child, clock: () => Date, trustedHandoffs: readonly ActiveHandoff[]) {
+  const verified = verifyContinuity(binding, root, previous, trustedHead, trustedHandoffs);
   const seed = verified.seal;
-  check(active.phase === 'active' && active.fileId === file.fileId && active.marker === reserve(seed).marker &&
-    encodeEqual(active.parent, seed) && !previous.some(volume => volume.file.fileId === file.fileId) &&
-    file.fileId !== binding.fileId, 'Pointer penerus belum terverifikasi.');
-  verifyLink(file, seed);
+  check(!previous.some(volume => volume.file.fileId === file.fileId) && file.fileId !== binding.fileId,
+    'Rantai memakai ID workbook berulang.');
+  verifyLink(file, seed, active);
   const base = decode<Archive>(verified.archive);
   const client = restoreLayout4(binding, verified.archive, trustedHead, clock);
   return { client, async exportVolume(): Promise<Continuation> {
