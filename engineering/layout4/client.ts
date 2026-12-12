@@ -136,9 +136,14 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
       const plan = readPlan(state.proof, undefined);
       const raw = await this.workbook.read(plan);
       if ((JSON.parse(raw) as View).proof === encode(state.proof)) {
-        verifyView(this.workbook.binding, state.proof, plan, raw);
+        const verified = verifyView(this.workbook.binding, state.proof, plan, raw);
         await this.workbook.recheckOwner();
         await this.requireCurrentRevision(revision);
+        if (onReplay && !state.pending && plan.active.segment === 0) {
+          const { entries } = verifyHistorySegment(state.proof, plan.active, state.proof.head.manifest,
+            { records: verified.active, manifest: verified.view.manifest });
+          onReplay({ proofDigest: state.proof.digest, records: entries });
+        }
         return state.pending ? 'pending' : 'current';
       }
     }
