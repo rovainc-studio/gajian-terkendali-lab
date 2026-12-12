@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advanceContinuity, reserve } from '../../engineering/journal-continuity/transition';
 import type { Child, ContinuityStore, Handoff, VolumeSeal } from '../../engineering/journal-continuity/transition';
-import { openFixtureSuccessor, sealVolume, verifyContinuity } from '../../engineering/journal-continuity/archive';
+import { openContinuityRollback, openFixtureSuccessor, sealVolume, verifyContinuity } from '../../engineering/journal-continuity/archive';
 import { Layout4, verifyArchive } from '../../engineering/layout4/client';
 import type { State } from '../../engineering/layout4/finance';
 import type { Archive } from '../../engineering/layout4/mock';
@@ -188,6 +188,13 @@ it('menyamakan saldo, utang, anggaran, histori dan arsip tiga volume dengan repl
   });
   expect(chained.history.map(entry => entry.intent.id)).toEqual(['expense-before', 'loan', 'cycle', 'budget', 'payment', 'correction', 'allocation']);
   expect(chained.archive).toBe(oracle);
+  const rollback = openContinuityRollback(fixtureBinding, root, [second, third],
+    { head: finalHead, handoffs: active, tail: 'clear' });
+  expect(rollback).toMatchObject({ access: 'read-only', archive: oracle });
+  expect(() => openContinuityRollback(fixtureBinding, root, [second],
+    { head: finalHead, handoffs: active, tail: 'clear' })).toThrow('Rantai');
+  expect(() => openContinuityRollback(fixtureBinding, root, [second, third],
+    { head: finalHead, handoffs: active, tail: 'unresolved' })).toThrow('belum terverifikasi');
   const finalState = decode<State>(chained.checkpoint);
   const entries = activeEntries(chained.history);
   expect(entries).toHaveLength(2);

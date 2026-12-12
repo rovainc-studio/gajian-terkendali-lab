@@ -32,3 +32,9 @@ Rujukan [buka ulang PR #124](https://github.com/rovainc-studio/gajian-terkendali
 ## Pengikatan workbook fisik
 
 Verifikator arsip menerima pointer handoff aktif dari sumber tepercaya secara terpisah dari data arsip. Pointer mencocokkan seal pendahulu, marker dan ID file penerus bagi setiap volume. Fixture menolak ID penerus yang ditukar, pointer terbalik, dan rantai pointer yang tidak lengkap. Pointer produksi masih memerlukan penyimpanan kontrol yang dapat ditemukan secara independen dengan lock lintas workbook dan fence klien lama yang terbukti. Pengujian sebelumnya pada metadata satu workbook tidak mencakup gate ini.
+
+## Kontrol dan rollback fixture
+
+Kontrol menggunakan tiga slot create-only per ordinal di workbook kontrol yang ID-nya dipasangkan secara independen ke jurnal. Konflik slot atau ACK ambigu tidak memberi izin create baru. Fence induk harus permanen. Tahap ini menguji kontrak transport dengan fixture; enrollment, fence legacy, dan transport Sheets lintas workbook masih perlu verifikasi aktual.
+
+Pembaca rollback memakai witness head dan daftar pointer dari sumber tepercaya, memeriksa seluruh rantai, dan berhenti jika tail/pending belum jelas. Ia hanya mengembalikan proyeksi dan arsip baca-saja. Rollback aplikasi aktif ke pembaca Layout 4 lama tetap tidak dapat menampilkan isi penerus.

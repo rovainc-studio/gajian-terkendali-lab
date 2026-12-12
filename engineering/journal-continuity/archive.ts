@@ -75,3 +75,22 @@ export function openFixtureSuccessor(binding: Binding, root: { raw: string; head
       manifests: written.manifests.slice(base.manifests.length) };
   } };
 }
+
+type RollbackWitness = Readonly<{
+  head: Proof;
+  handoffs: readonly ActiveHandoff[];
+  tail: 'clear' | 'unresolved';
+}>;
+
+export function openContinuityRollback(
+  binding: Binding,
+  root: Parameters<typeof verifyContinuity>[1],
+  successors: readonly Continuation[],
+  witness: RollbackWitness,
+) {
+  check(witness.tail === 'clear', 'Status handoff atau pending belum terverifikasi.');
+  return {
+    ...verifyContinuity(binding, root, successors, witness.head, witness.handoffs),
+    access: 'read-only' as const,
+  };
+}
