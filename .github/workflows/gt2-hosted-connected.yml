@@ -1,4 +1,5 @@
 name: GT2 Hosted Connected Alpha
+run-name: GT2 Hosted Connected ${{ inputs.mode }} ${{ inputs.reviewed_sha }}
 
 on:
   workflow_dispatch:
@@ -15,6 +16,9 @@ on:
       candidate_manifest:
         description: Reviewed artifact manifest SHA-256
         required: true
+        type: string
+      artifact_run:
+        description: Optional successful verify run for the exact daily candidate
         type: string
       review_pr:
         description: Merged PR with the exact candidate
@@ -41,20 +45,55 @@ jobs:
     if: github.repository == 'rovainc-studio/gajian-terkendali-lab' && github.ref == 'refs/heads/main' && inputs.mode != 'session-readiness' && inputs.mode != 'session-observe' && inputs.mode != 'session-rollback'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Validate the candidate commit identifier
         env:
           CANDIDATE_SHA: ${{ inputs.reviewed_sha }}
-        run: '[[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]'
+          ARTIFACT_RUN: ${{ inputs.artifact_run }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -e
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ -n "$ARTIFACT_RUN" ]]; then
+            [[ "$ARTIFACT_RUN" =~ ^[1-9][0-9]*$ && ( "$MODE" == daily-preflight || "$MODE" == daily-update ) ]]
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ inputs.reviewed_sha }}
+          ref: ${{ inputs.artifact_run != '' && github.sha || inputs.reviewed_sha }}
           persist-credentials: false
+      - name: Verify the previous artifact source
+        if: inputs.artifact_run != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ inputs.reviewed_sha }}
+          ARTIFACT_RUN: ${{ inputs.artifact_run }}
+        run: python3 -B ops/layout4-delivery/hosted_connected_daily.py verify-artifact-source "$CANDIDATE_SHA" "$ARTIFACT_RUN"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: inputs.artifact_run != ''
+        with:
+          name: gt2-hosted-connected-${{ inputs.reviewed_sha }}
+          path: dist-layout4-hosted-connected
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run }}
+      - name: Check the retained artifact manifest
+        if: inputs.artifact_run != ''
+        env:
+          CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
+        run: |
+          set -e
+          actual="$(python3 -B ops/layout4-delivery/hosted_connected_release.py manifest dist-layout4-hosted-connected)"
+          test "$actual" = "$CANDIDATE_MANIFEST"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: inputs.artifact_run == ''
         with:
           node-version: 24.22.3
       - run: npm ci --ignore-scripts --no-audit --no-fund
+        if: inputs.artifact_run == ''
       - name: Rebuild and check the reviewed artifact
+        if: inputs.artifact_run == ''
         env:
           GT_ALPHA_ORIGIN: https://gt2-connected-alpha.pages.dev
           CANDIDATE_MANIFEST: ${{ inputs.candidate_manifest }}
@@ -169,6 +208,7 @@ jobs:
           name: gt2-hosted-connected-${{ github.sha }}
           path: ${{ runner.temp }}/gt2-hosted-connected
       - name: Apply the Hosted Connected release gate
+        id: hosted_gate
         env:
           GT2_HOSTED_MODE: ${{ inputs.mode }}
           GT2_REVIEWED_SHA: ${{ github.sha }}
@@ -184,7 +224,46 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
         run: |
+          set -e
           gate=hosted_connected_release
           if [[ "$GT2_HOSTED_MODE" == session-* ]]; then gate=hosted_session_release; fi
           if [[ "$GT2_HOSTED_MODE" == daily-* ]]; then gate=hosted_connected_daily; fi
           python3 -B "ops/layout4-delivery/$gate.py" "$GT2_HOSTED_MODE" "$RUNNER_TEMP/gt2-hosted-connected" "$GT2_HOSTED_MANIFEST"
+          if [[ "$GT2_HOSTED_MODE" == daily-update ]]; then
+            echo "preflight_ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload the verified Hosted Connected candidate
+        id: hosted_upload
+        if: inputs.mode == 'daily-update' && steps.hosted_gate.outputs.preflight_ok == 'true'
+        env:
+          GT2_REVIEWED_SHA: ${{ github.sha }}
+          GT2_HOSTED_CANDIDATE: ${{ inputs.reviewed_sha }}
+          GT2_HOSTED_MANIFEST: ${{ inputs.candidate_manifest }}
+          GT2_HOSTED_AUTHORIZATION: ${{ inputs.authorization }}
+          GT2_HOSTED_ACCESS_WINDOW: ${{ inputs.access_window }}
+          GT2_HOSTED_REVIEW_PR: ${{ inputs.review_pr }}
+          GT2_HOSTED_REVIEW: ${{ inputs.review_note }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+          GT2_HOSTED_PREFLIGHT_OK: ${{ steps.hosted_gate.outputs.preflight_ok }}
+        run: python3 -B ops/layout4-delivery/hosted_connected_daily.py daily-upload "$RUNNER_TEMP/gt2-hosted-connected" "$GT2_HOSTED_MANIFEST"
+      - name: Verify the Hosted Connected deployment after upload
+        if: inputs.mode == 'daily-update' && steps.hosted_upload.outputs.deployment != ''
+        env:
+          GT2_REVIEWED_SHA: ${{ github.sha }}
+          GT2_HOSTED_CANDIDATE: ${{ inputs.reviewed_sha }}
+          GT2_HOSTED_MANIFEST: ${{ inputs.candidate_manifest }}
+          GT2_HOSTED_AUTHORIZATION: ${{ inputs.authorization }}
+          GT2_HOSTED_ACCESS_WINDOW: ${{ inputs.access_window }}
+          GT2_HOSTED_REVIEW_PR: ${{ inputs.review_pr }}
+          GT2_HOSTED_REVIEW: ${{ inputs.review_note }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.GT2_EXISTING_ACCESS_CLIENT_SECRET }}
+          GT2_HOSTED_DEPLOYMENT: ${{ steps.hosted_upload.outputs.deployment }}
+        run: python3 -B ops/layout4-delivery/hosted_connected_daily.py daily-postflight "$RUNNER_TEMP/gt2-hosted-connected" "$GT2_HOSTED_MANIFEST"

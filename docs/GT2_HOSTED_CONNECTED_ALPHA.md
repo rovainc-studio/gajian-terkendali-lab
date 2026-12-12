@@ -96,6 +96,10 @@ Untuk update privat yang memenuhi [aturan internal](../AGENTS.md#standing-privat
 
 Kandidat statis kesiapan harian memakai `daily-preflight`, lalu `daily-update` dengan catatan exact `GT2 Hosted Connected daily readiness authorization`. Untuk kandidat penghematan Drive, guard memakai PR #114 sebagai rollback dan mempertahankan deployment sebelumnya, termasuk PR #104 dan sesi PR #108. Kandidat memakai alur Google browser dan plafon tulis 512. Preflight dan postflight memeriksa Access serta hasil baca aset tanpa menghubungi Google. Uji aktual tujuh hari memakai akun dan workbook fiktif yang memenuhi gate acceptance. [Prosedur acceptance](GT2_HOSTED_CONNECTED_FINAL_ACCEPTANCE.md)
 
+Untuk rilis statis, langkah pemeriksaan, upload, dan postflight tercatat terpisah di GitHub Actions. Kegagalan boleh dicoba ulang untuk SHA kandidat yang sama jika job pertama mencatat langkah upload dilewati. Unggahan yang berhasil, percobaan dengan hasil ambigu, dan bukti yang tidak lengkap mengunci kandidat. Job lama PR #129 diperiksa dari log exact dan terbukti berhenti sebelum pemanggilan uploader. [Log job PR #129](https://github.com/rovainc-studio/gajian-terkendali-lab/actions/runs/48942444972/job/150530470036)
+
+Jika main hanya maju karena perubahan release gate, workflow tetap memakai SHA merge dan manifest kandidat dari review asli. Input `artifact_run` dapat memakai artefak kandidat yang masih tersedia dari job build terverifikasi. Workflow memeriksa ulang manifest, Access, keamanan target, serta inventaris rollback sebelum upload dan sesudahnya.
+
 ## Persiapan update privat PR #104
 
 Optimasi arsip memakai SHA merge `70c6b13e0ba342ed5f4e0d54e08bfe82341885ae` dan manifest `3cb6bb811f44bbdba710be50abd0a82a21c4f7752bad4e087e3cb4f8032814a6`. Pendahulu PR #101 memakai deployment `bb75d1af-6eea-4cce-874e-795ec7722756`. Inventaris mempertahankan PR #89, #92, #94, #96, dan #101. Batas tulis, format arsip, dan akses workbook tetap kompatibel dengan pendahulu. [Postflight PR #101](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7583248815)

@@ -8,12 +8,12 @@ import sys
 import time
 from urllib.parse import urlsplit
 
+import hosted_daily_history as history
 import hosted_session_release as session
 from hosted_session_rollback import EXPECTED as RETAINED
 from hosted_connected_release import common, daily, qc, require
 
 hosted = session.hosted
-JOB = "Update Hosted Connected v1.0"
 PREVIOUS = "d539c9eb-d786-4930-b09a-37cb986e234f"
 PREVIOUS_COMMIT = "227793fbbb854874e87037c035a5bd256692d381"
 PREVIOUS_MANIFEST = "122c19823b81ab1bc4bc5005c61614449eb859f3dbf58febf298c50346d924b6"
@@ -171,20 +171,54 @@ def postflight(service, deployment, entries):
     print(f"Postflight statis lulus. Deployment {deployment['id']}. Rollback PR #124 tersedia.", flush=True)
 
 
+def verify_lineage(token, candidate, gate):
+    require(common.matches(common.SHA, candidate) and
+            common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
+            "Main atau SHA kandidat statis berbeda dari dispatch.")
+    if candidate == gate:
+        return
+    comparison = common.github(token, f"/compare/{candidate}...{gate}")
+    files = comparison["files"]
+    require(comparison["status"] == "ahead" and comparison["merge_base_commit"]["sha"] == candidate and
+            0 < len(files) < 300, "Riwayat perubahan gate setelah kandidat belum terverifikasi.")
+    for file in files:
+        for path in (file["filename"], file.get("previous_filename", file["filename"])):
+            require(path.startswith("ops/layout4-delivery/") or
+                    path in (".github/workflows/gt2-hosted-connected.yml", "docs/GT2_HOSTED_CONNECTED_ALPHA.md"),
+                    "Main memuat perubahan aplikasi setelah kandidat yang direview.")
+
+
+def verify_artifact_source(token, candidate, run_id):
+    require(common.matches(common.SHA, candidate) and common.matches(r"[1-9][0-9]*", run_id),
+            "SHA kandidat atau nomor run artefak tidak sah.")
+    run = common.github(token, f"/actions/runs/{run_id}")
+    require(run.get("head_sha") == candidate and run.get("head_branch") == "main" and
+            run.get("event") == "workflow_dispatch" and run.get("path") == ".github/workflows/" + hosted.WORKFLOW and
+            run.get("status") == "completed" and run.get("run_attempt") == 1,
+            "Sumber artefak bukan run kandidat yang terverifikasi.")
+    response = common.github(token, f"/actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+    jobs = response["jobs"]
+    verify = [job for job in jobs if job.get("name") == "verify"]
+    require(response["total_count"] == len(jobs) < 100 and len(verify) == 1 and verify[0].get("conclusion") == "success",
+            "Build artefak kandidat belum berhasil diverifikasi.")
+
+
 def main(mode, directory, expected):
     entries = hosted.manifest(directory)
     digest = common.manifest_digest(entries)
-    require(mode in ("daily-preflight", "daily-update") and digest == expected, "Mode atau manifest statis tidak sah.")
+    require(mode in ("daily-preflight", "daily-update", "daily-upload", "daily-postflight") and digest == expected,
+            "Mode atau manifest statis tidak sah.")
     gate = common.dispatch_commit()
     candidate = os.environ.get("GT2_HOSTED_CANDIDATE")
     token = os.environ.get("GITHUB_TOKEN")
-    require(token and candidate == gate and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
-            "Main atau SHA kandidat statis berbeda dari dispatch.")
+    require(token, "Token pemeriksaan GitHub diperlukan.")
+    verify_lineage(token, candidate, gate)
     reviewed = hosted.verify_review(token, candidate, digest, qc.input_id("GT2_HOSTED_REVIEW_PR"), qc.input_id("GT2_HOSTED_REVIEW"))
     deadline = reviewed + timedelta(hours=24)
     require(reviewed <= daily.now() and daily.now() + daily.WINDOW <= deadline, "Jendela review tidak cukup.")
     daily.cost_sources(token, {"freePlanEvidence": hosted.COST_EVIDENCE, "githubBudgetEvidence": hosted.COST_EVIDENCE})
-    if mode == "daily-update":
+    run = os.environ.get("GITHUB_RUN_ID")
+    if mode != "daily-preflight":
         note = daily.owner_comment(token, qc.input_id("GT2_HOSTED_AUTHORIZATION"))
         record = daily.record(note, "GT2 Hosted Connected daily readiness authorization")
         require(record == {"project": hosted.PROJECT, "branch": hosted.BRANCH, "origin": hosted.ORIGIN,
@@ -193,32 +227,52 @@ def main(mode, directory, expected):
                            "scope": "drive.file", "data": "fictional", "additionalCostIdr": 0} and
                 all(type(record[key]) is int for key in ("candidatePosts", "googleSmokeRuns", "additionalCostIdr")) and
                 reviewed <= daily.timestamp(note["created_at"]) <= daily.now(), "Otorisasi update statis tidak cocok.")
-        run = os.environ.get("GITHUB_RUN_ID")
         require(common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
                 "Update statis memerlukan dispatch baru.")
-        # A daily update always targets the dispatch SHA, so historical uploads of another SHA
-        # cannot be retries. Check attempt one because later reruns may mask its result.
-        daily.once(token, candidate, run, workflow=hosted.WORKFLOW, job=JOB, first_attempt=True)
+        if mode != "daily-postflight":
+            history.once(token, candidate, gate, run)
     service = session.Target(*common.pages_credentials(), common.access_credentials(), candidate)
     service.retained_deployments = EXPECTED
+    message = f"GT2 Hosted Connected v1.0 {run}"
+    if mode == "daily-postflight":
+        identifier = os.environ.get("GT2_HOSTED_DEPLOYMENT")
+        require(common.matches(common.ID, identifier), "ID deployment dari langkah upload tidak sah.")
+        deployments = session.inventory(service, identifier, EXPECTED | {identifier})
+        deployment = next(item for item in deployments if item["id"] == identifier)
+        info = daily.deployment_info(deployment)
+        require((info.get("branch"), info.get("commit_hash"), info.get("commit_message")) ==
+                (hosted.BRANCH, candidate, message), "Metadata deployment untuk postflight berbeda.")
+        postflight(service, deployment, entries)
+        return
+    if mode == "daily-upload":
+        require(os.environ.get("GT2_HOSTED_PREFLIGHT_OK") == "true",
+                "Langkah preflight untuk percobaan ini belum lulus.")
+        output = os.environ.get("GITHUB_OUTPUT")
+        require(output and daily.now() + daily.WINDOW <= deadline and
+                common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
+                "Main atau jendela review berubah sebelum upload.")
+        session.inventory(service, ACTIVE, EXPECTED)
+        deployment = service.upload(directory, EXPECTED, candidate, message)
+        identifier = deployment.get("id")
+        require(common.matches(common.ID, identifier), "Cloudflare belum mengonfirmasi ID deployment.")
+        with Path(output).open("a", encoding="utf-8") as handle:
+            print(f"deployment={identifier}", file=handle)
+        return
     preflight(service, token, entries)
     if mode == "daily-preflight":
         try:
             inspect_access_audience(service)
         except (OSError, ValueError, KeyError, TypeError, common.GateError):
             print("Perbandingan AUD Access belum tersedia.", flush=True)
-        return
-    require(daily.now() + daily.WINDOW <= deadline and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
-            "Main atau jendela review berubah.")
-    session.inventory(service, ACTIVE, EXPECTED)
-    deployment = service.upload(directory, EXPECTED, candidate, f"GT2 Hosted Connected v1.0 {run}")
-    postflight(service, deployment, entries)
 
 
 if __name__ == "__main__":
     try:
         mode, path, digest = sys.argv[1:]
-        main(mode, Path(path), digest)
+        if mode == "verify-artifact-source":
+            verify_artifact_source(os.environ.get("GITHUB_TOKEN"), path, digest)
+        else:
+            main(mode, Path(path), digest)
     except (OSError, common.GateError, ValueError, KeyError, TypeError) as error:
         print(str(error) if isinstance(error, common.GateError) else "Hasil verifikasi Hosted statis tidak sah.", file=sys.stderr)
         sys.exit(1)

@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import hosted_connected_daily as gate
+import hosted_daily_history as history
 
 
 class HostedConnectedDailyTests(unittest.TestCase):
@@ -14,22 +15,42 @@ class HostedConnectedDailyTests(unittest.TestCase):
                 gate.main("daily-update", Path("fixture"), "different")
             credentials.assert_not_called()
 
-    def test_gate_requires_the_exact_candidate_on_current_main(self):
-        gate_commit = "a" * 40
-        for candidate, remote in (
-            ("b" * 40, gate_commit),
-            (gate_commit, "b" * 40),
+    def test_gate_requires_current_main_and_a_gate_only_descendant(self):
+        candidate, gate_commit = "b" * 40, "a" * 40
+        main_sha = {"object": {"sha": gate_commit}}
+        comparison = {"status": "ahead", "merge_base_commit": {"sha": candidate}, "files": [
+            {"filename": "ops/layout4-delivery/hosted_daily_history.py"},
+            {"filename": ".github/workflows/gt2-hosted-connected.yml"},
+        ]}
+        with patch.object(gate.common, "github", side_effect=[main_sha, comparison]):
+            gate.verify_lineage("fixture", candidate, gate_commit)
+        for changed in (
+            {"filename": "src/App.tsx"},
+            {"filename": "ops/layout4-delivery/moved.ts", "previous_filename": "src/App.tsx"},
         ):
-            with (self.subTest(candidate=candidate, remote=remote),
-                  patch.dict(os.environ, {"GT2_HOSTED_CANDIDATE": candidate, "GITHUB_TOKEN": "fixture"}),
-                  patch.object(gate.hosted, "manifest", return_value={}),
-                  patch.object(gate.common, "manifest_digest", return_value="a" * 64),
-                  patch.object(gate.common, "dispatch_commit", return_value=gate_commit),
-                  patch.object(gate.common, "github", return_value={"object": {"sha": remote}}),
-                  patch.object(gate.common, "pages_credentials") as credentials):
-                with self.assertRaisesRegex(gate.common.GateError, "Main atau SHA kandidat statis berbeda"):
-                    gate.main("daily-update", Path("fixture"), "a" * 64)
-                credentials.assert_not_called()
+            with (self.subTest(changed=changed),
+                  patch.object(gate.common, "github", side_effect=[main_sha, comparison | {"files": [changed]}])):
+                with self.assertRaisesRegex(gate.common.GateError, "perubahan aplikasi"):
+                    gate.verify_lineage("fixture", candidate, gate_commit)
+        with patch.object(gate.common, "github", return_value={"object": {"sha": candidate}}):
+            with self.assertRaisesRegex(gate.common.GateError, "berbeda dari dispatch"):
+                gate.verify_lineage("fixture", candidate, gate_commit)
+
+    def test_reuse_requires_a_verified_run_of_the_exact_candidate(self):
+        candidate = "b" * 40
+        run = {"head_sha": candidate, "head_branch": "main", "event": "workflow_dispatch",
+               "path": ".github/workflows/" + gate.hosted.WORKFLOW, "status": "completed", "run_attempt": 1}
+        verified = {"total_count": 1, "jobs": [{"name": "verify", "conclusion": "success"}]}
+        with patch.object(gate.common, "github", side_effect=[run, verified]):
+            gate.verify_artifact_source("fixture", candidate, "101")
+        with patch.object(gate.common, "github", return_value=run | {"head_sha": "a" * 40}):
+            with self.assertRaisesRegex(gate.common.GateError, "bukan run kandidat"):
+                gate.verify_artifact_source("fixture", candidate, "101")
+        with patch.object(gate.common, "github", side_effect=[
+            run, {"total_count": 1, "jobs": [{"name": "verify", "conclusion": "failure"}]},
+        ]):
+            with self.assertRaisesRegex(gate.common.GateError, "Build artefak kandidat"):
+                gate.verify_artifact_source("fixture", candidate, "101")
 
     def test_predecessors_verify_current_origin_and_retained_immutable_artifacts(self):
         service = Mock()
@@ -86,19 +107,52 @@ class HostedConnectedDailyTests(unittest.TestCase):
         self.assertIn(gate.DIAGNOSTIC_RELEASE, inventory.call_args.args[2])
         self.assertEqual(inventory.call_args.args[2], gate.EXPECTED | {"new"})
 
-    def test_attempt_guard_reads_first_attempt_for_exact_candidate(self):
-        candidate = "b" * 40
-        runs = {"total_count": 2, "workflow_runs": [{"id": 100}, {"id": 101}]}
-        jobs = {"total_count": 1, "jobs": [{"name": gate.JOB, "conclusion": "failure"}]}
-        with patch.object(gate.common, "github", side_effect=[runs, jobs]) as github:
-            with self.assertRaisesRegex(gate.common.GateError, "sudah memiliki percobaan publish"):
-                gate.daily.once("fixture", candidate, "101", workflow=gate.hosted.WORKFLOW,
-                                job=gate.JOB, first_attempt=True)
-        self.assertIn("head_sha=" + candidate, github.call_args_list[0].args[1])
-        self.assertIn("/actions/runs/100/attempts/1/jobs?", github.call_args_list[1].args[1])
-        with patch.object(gate.common, "github", return_value={"total_count": 1, "workflow_runs": [{"id": 101}]}):
-            gate.daily.once("fixture", candidate, "101", workflow=gate.hosted.WORKFLOW,
-                            job=gate.JOB, first_attempt=True)
+    def check_history(self, conclusion=None, *, previous=None, job_id=110, job_conclusion="failure", expected=None):
+        candidate, workflow_sha = "b" * 40, "c" * 40
+        title = history.RUN_PREFIX + candidate
+        previous = previous or {"id": 100, "head_sha": "a" * 40, "display_title": title}
+        current = {"id": 101, "head_sha": workflow_sha, "display_title": title, "run_attempt": 1}
+        runs = {"total_count": 2, "workflow_runs": [previous, current]}
+        steps = [] if conclusion is None else [
+            {"name": history.UPLOAD_STEP, "conclusion": conclusion, "status": "completed"},
+        ]
+        jobs = {"total_count": 1, "jobs": [
+            {"id": job_id, "name": history.JOB, "conclusion": job_conclusion, "steps": steps},
+        ]}
+        with patch.object(history.common, "github", side_effect=[runs, jobs]) as github:
+            if expected:
+                with self.assertRaisesRegex(gate.common.GateError, expected):
+                    history.once("fixture", candidate, workflow_sha, "101")
+            else:
+                history.once("fixture", candidate, workflow_sha, "101")
+        self.assertIn(f"/actions/runs/{previous['id']}/attempts/1/jobs?", github.call_args_list[1].args[1])
+
+    def test_preupload_failure_with_skipped_upload_step_allows_retry(self):
+        self.check_history("skipped")
+
+    def test_successful_upload_blocks_retry_even_when_postflight_fails(self):
+        self.check_history("success", expected="sudah berhasil diunggah")
+
+    def test_ambiguous_upload_blocks_retry(self):
+        for conclusion in ("failure", "cancelled", None):
+            with self.subTest(conclusion=conclusion):
+                self.check_history(conclusion, expected="belum pasti")
+
+    def test_legacy_failure_requires_the_exact_audited_run_and_job(self):
+        identifier, job_id = 48942444972, 150530470036
+        candidate, workflow_sha = history.LEGACY_PREUPLOAD[identifier][0], "c" * 40
+        runs = {"total_count": 2, "workflow_runs": [
+            {"id": identifier, "head_sha": candidate},
+            {"id": 101, "head_sha": workflow_sha, "display_title": history.RUN_PREFIX + candidate, "run_attempt": 1},
+        ]}
+        for actual_job in (job_id, job_id + 1):
+            jobs = {"total_count": 1, "jobs": [{"id": actual_job, "name": history.JOB, "conclusion": "failure"}]}
+            with patch.object(history.common, "github", side_effect=[runs, jobs]):
+                if actual_job == job_id:
+                    history.once("fixture", candidate, workflow_sha, "101")
+                else:
+                    with self.assertRaisesRegex(gate.common.GateError, "belum pasti"):
+                        history.once("fixture", candidate, workflow_sha, "101")
 
     def test_canonical_access_app_recognizes_destination_and_excludes_wildcard_preview(self):
         host = gate.hosted.HOST
