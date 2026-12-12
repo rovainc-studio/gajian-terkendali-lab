@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -15,15 +16,28 @@ if ((resumeFile || resumeMarker) && (!resumeFile || !/^[A-Za-z0-9_-]{15,150}$/.t
   !resumeMarker || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(resumeMarker))) {
   throw Error('Identitas resume fixture tidak sah.');
 }
-const marker = resumeMarker ?? randomUUID();
+const crossRaw = process.env.GT2_CONTINUITY_CROSS_FIXTURE;
+const cross = crossRaw ? JSON.parse(crossRaw) as { marker: string; parent: string; control: string; successor: string } : undefined;
+if (cross && (process.env.GT2_CONTINUITY_CROSS_WRITE !== '1' || resumeFile ||
+  !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(cross.marker) ||
+  ![cross.parent, cross.control, cross.successor].every(file => /^[A-Za-z0-9_-]{15,150}$/.test(file)) ||
+  new Set([cross.parent, cross.control, cross.successor]).size !== 3)) {
+  throw Error('Fixture lintas workbook atau sakelar tulis belum sah.');
+}
+const setupLock = process.env.GT2_CONTINUITY_SETUP_LOCK;
+if (setupLock && (cross || resumeFile || process.env.GT2_CONTINUITY_CROSS_WRITE !== '1')) {
+  throw Error('Setup fixture tidak diotorisasi untuk mode ini.');
+}
+const marker = cross?.marker ?? resumeMarker ?? randomUUID();
 const deadline = Date.now() + 20 * 60_000;
 const allowed = new Set(['A', 'B']);
 const ready = new Set<string>();
 const armed = new Set<string>();
 const races: Record<string, { accepted: boolean; winner: string }> = {};
 const recovered = new Set<string>();
+const crossResults = new Map<string, boolean>();
 let attempted = Boolean(resumeFile);
-let id: string | undefined = resumeFile;
+let id: string | undefined = cross?.control ?? resumeFile;
 let startAt: number | undefined;
 let dropped = false;
 let stopped = false;
@@ -34,7 +48,9 @@ export default defineConfig(({ command }) => {
     root, envDir: false, envPrefix: [], publicDir: false, appType: 'mpa',
     resolve: { alias: { 'node:crypto': fileURLToPath(new URL('../../../layout4-review/browser-crypto.ts', import.meta.url)) } },
     define: { 'import.meta.env.GT2_CONTINUITY_CLIENT': JSON.stringify(client),
-      'import.meta.env.GT2_CONTINUITY_OWNER': JSON.stringify(ownerHash) },
+      'import.meta.env.GT2_CONTINUITY_OWNER': JSON.stringify(ownerHash),
+      'import.meta.env.GT2_CONTINUITY_CROSS': JSON.stringify(cross ?? null),
+      'import.meta.env.GT2_CONTINUITY_SETUP': JSON.stringify(Boolean(setupLock)) },
     server: { host: 'localhost', port: 5173, strictPort: true, hmr: false, ws: false, cors: false, forwardConsole: false,
       fs: { allow: [fileURLToPath(new URL('../../../', import.meta.url))] },
       headers: { 'Cache-Control': 'no-store', 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups', 'Referrer-Policy': 'no-referrer',
@@ -49,7 +65,7 @@ export default defineConfig(({ command }) => {
           if (request.url !== '/coordinate') return next();
           response.setHeader('Content-Type', 'application/json');
           const finish = () => response.end(JSON.stringify({ marker, deadline, id, startAt, dropped,
-            ready: ready.size === 2, races, complete: recovered.size === 2, stopped }));
+            ready: ready.size === 2, races, crossWinners: crossResults.size === 2 ? [...crossResults.values()].filter(Boolean).length : null, complete: recovered.size === 2, stopped }));
           try {
             if (request.method === 'GET') return finish();
             if (request.method !== 'POST' || request.headers.origin !== origin ||
@@ -70,6 +86,12 @@ export default defineConfig(({ command }) => {
                 races[role] = { accepted: data.accepted, winner: data.winner }; break;
               case 'lost': if (role !== 'A' || !races.A || !races.B || dropped) throw Error(); dropped = true; break;
               case 'recovered': if (!dropped || recovered.has(role)) throw Error(); recovered.add(role); break;
+              case 'setup-claim':
+                if (!setupLock || role !== 'A' || attempted) throw Error();
+                writeFileSync(setupLock, JSON.stringify({ marker, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 });
+                attempted = true;
+                break;
+              case 'cross-result': if (!cross || !startAt || crossResults.has(role) || typeof data !== 'boolean') throw Error(); crossResults.set(role, data); break;
               case 'stop': stopped = true; break;
               default: throw Error();
             }

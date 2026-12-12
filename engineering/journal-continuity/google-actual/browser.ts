@@ -1,3 +1,5 @@
+import { provisionCrossWorkbookProbe } from './provision-cross-workbook';
+import { prepareCrossWorkbookProbe } from './cross-workbook';
 import { ProofHttp, ProofHttpError } from '../../layout4/sheets-proof/http';
 import { googleOwner, verifyPrivateOwner } from '../../layout4/sheets-proof/protocol';
 import type { Send } from '../../layout4/sheets-proof/protocol';
@@ -16,7 +18,7 @@ const timer = new AbortController();
 
 type Coordination = {
   marker: string; deadline: number; id?: string; startAt?: number; stopped: boolean; ready: boolean;
-  dropped: boolean; complete: boolean; races: Record<string, { accepted: boolean; winner: string }>;
+  dropped: boolean; crossWinners: number | null; complete: boolean; races: Record<string, { accepted: boolean; winner: string }>;
 };
 type Metadata = { metadataId: number; metadataKey: string; metadataValue: string; visibility: string };
 type Row = { values?: { userEnteredValue?: { stringValue?: string } }[] };
@@ -66,6 +68,8 @@ async function run() {
   // Only the consent or account selection popup may need the owner's interaction.
   const session = await authorize(import.meta.env.GT2_CONTINUITY_CLIENT, timer.signal, '');
   const state = await coordinate();
+  const cross = import.meta.env.GT2_CONTINUITY_CROSS;
+  const setup = import.meta.env.GT2_CONTINUITY_SETUP;
   let simulateMissingAck = false;
   let receivedBeforeDrop = false;
   const http = new ProofHttp(session, state.deadline, timer.signal, async (input, init) => {
@@ -77,12 +81,35 @@ async function run() {
       throw Error('Putus sebelum aplikasi menerima ACK.');
     }
     return response;
-  }, Date.now, undefined, { drive: 5, reads: 9, writes: role === 'A' ? 2 : 1 }, 1250);
+  }, Date.now, undefined, cross ? { drive: 52, reads: 26, writes: 3 } : setup ? { drive: 13, reads: 6, writes: 2 } : { drive: 5, reads: 9, writes: role === 'A' ? 2 : 1 }, 1250);
   const account = await googleOwner(http.send);
   check(account.account === import.meta.env.GT2_CONTINUITY_OWNER, 'Akun bukan akun uji yang diikat.');
+  if (setup) {
+    check(role === 'A', 'Setup hanya untuk klien A.');
+    await coordinate('setup-claim');
+    const fixture = await provisionCrossWorkbookProbe(http.send, account.ownerId, state.marker);
+    say('Setup fixture PASS. Simpan konfigurasi ini secara lokal untuk mode uji: ' + JSON.stringify(fixture));
+    return;
+  }
   await coordinate('ready');
   say('OAuth berhasil. Menunggu sesi Google independen lainnya.');
   await until(value => value.ready);
+
+  if (cross) {
+    const probe = await prepareCrossWorkbookProbe(http.send, account.ownerId, cross);
+    await coordinate('armed');
+    const start = await until(value => value.startAt !== undefined);
+    await wait(Math.max(0, start.startAt! - Date.now()));
+    check(Date.now() - start.startAt! < 1_500, 'Klien belum siap pada jendela balapan.');
+    await probe.run();
+    await coordinate('cross-result', probe.wonAttempt());
+    const result = await until(value => value.crossWinners !== null);
+    check(result.crossWinners === 1, 'Izin percobaan tidak tunggal.');
+    await probe.verify();
+    say('PASS kontrol lintas workbook. ' + JSON.stringify({ drive: http.counts.drive, reads: http.counts.reads,
+      writes: http.counts.writes }));
+    return;
+  }
 
   if (role === 'A' && !state.id) {
     await coordinate('claim');

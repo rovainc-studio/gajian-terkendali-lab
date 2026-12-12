@@ -38,3 +38,11 @@ Verifikator arsip menerima pointer handoff aktif dari sumber tepercaya secara te
 Kontrol menggunakan tiga slot create-only per ordinal di workbook kontrol yang ID-nya dipasangkan secara independen ke jurnal. Konflik slot atau ACK ambigu tidak memberi izin create baru. Fence induk harus permanen. Tahap ini menguji kontrak transport dengan fixture; enrollment, fence legacy, dan transport Sheets lintas workbook masih perlu verifikasi aktual.
 
 Pembaca rollback memakai witness head dan daftar pointer dari sumber tepercaya, memeriksa seluruh rantai, dan berhenti jika tail/pending belum jelas. Ia hanya mengembalikan proyeksi dan arsip baca-saja. Rollback aplikasi aktif ke pembaca Layout 4 lama tetap tidak dapat menampilkan isi penerus.
+
+## Probe lintas workbook di loopback
+
+Gunakan client Testing localhost dan akun fiktif yang sudah terikat seperti di atas. Untuk satu setup yang disetujui, isi GT2_CONTINUITY_CROSS_WRITE=1 dan GT2_CONTINUITY_SETUP_LOCK dengan path ledger percobaan lokal baru. Buka role A. Probe membatasi upaya setup ke tiga Drive create dan dua batch seed. Claim disimpan sebelum POST. Bila setup gagal atau ACK hilang, periksa marker di ledger dan jangan hapus ledger untuk mengulang.
+
+Setelah setup PASS, simpan output JSON hanya secara lokal. Hentikan server, kosongkan GT2_CONTINUITY_SETUP_LOCK dan gunakan JSON tersebut sebagai GT2_CONTINUITY_CROSS_FIXTURE. Jalankan ulang dan buka role A serta B dalam sesi OAuth independen. Total plafon setup dan balapan: 117 Drive, 58 baca Sheets, 8 batch tulis, dengan jeda 1,25 detik per profil dan jendela maksimum 20 menit per tahap. Sesi balapan tidak membuat file. Probe memverifikasi akun, kepemilikan privat, marker, tiga ID fisik, receipt induk dan seed anak. Hanya workbook kontrol yang dapat ditulis saat balapan. Kedua sesi harus membaca pointer penerus yang sama; hanya satu sesi boleh melewati izin percobaan.
+
+Pendahulu dan penerus berisi receipt fixture. Probe ini memeriksa transport dan urutan lintas tiga file tanpa memutasi arsip induk. Fence klien legacy aktual dan Drive create penerus setelah rollover masih merupakan gate produksi terpisah.
