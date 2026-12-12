@@ -4,12 +4,9 @@ Gunakan nominal dan nama fiktif saat uji. [Product QC](https://product-qc-privat
 
 ## Mulai menggunakan GT2
 
-1. Setelah menerima undangan, buka tautan GT2 dan pilih **Masuk dengan Google** memakai akun pribadi yang akan memiliki workbook.
-2. Pada perangkat pertama, isi tanggal dan saldo awal, lalu pilih **Buat spreadsheet pribadi** satu kali. Jika hasilnya belum jelas, hubungkan ulang dengan akun yang sama dan periksa workbook yang ditemukan.
-3. Catat transaksi di GT2. Buka **Pengaturan → Penyimpanan pribadi → Buka spreadsheet** untuk melihat workbook Anda. Pertahankan workbook dalam kondisi privat dan lakukan koreksi dari GT2 agar jurnal tetap dapat diverifikasi.
-4. Untuk membuka GT2 di perangkat lain, gunakan akun Google yang sama. Jika penyimpanan tertunda, pilih **Periksa ulang simpan** sebelum mencatat ulang. Saat meminta bantuan, cukup laporkan pesan dan versi checkpoint. Simpan token, arsip, dan isi jurnal secara privat.
+Ikuti [panduan singkat Early Access](GT2_EARLY_ACCESS_BUYER.md) untuk akses undangan, menyiapkan jurnal pada satu perangkat, membuka ulang dengan akun Google yang sama, dan mengambil CSV atau arsip.
 
-Hosted Connected menggunakan izin Google `drive.file` dan menyimpan jurnal di satu workbook privat milik akun Anda. Batas saat ini 512 perubahan tersimpan per workbook, termasuk koreksi dan perubahan pengaturan. Saat batas tercapai, pembacaan dan ekspor tetap tersedia setelah verifikasi.
+Hosted Connected menyimpan satu jurnal privat di Google Drive Anda. Batas saat ini 1.024 perubahan tersimpan, termasuk koreksi dan perubahan pengaturan. Saat batas tercapai, baca dan ekspor tetap tersedia setelah verifikasi.
 
 ## Mencatat dan memeriksa saldo
 

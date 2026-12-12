@@ -1,5 +1,98 @@
 # GT2 · Kesiapan komersial Hosted Connected
 
+## Keputusan operasional untuk pembeli pertama · 12 Desember 2026
+
+**GT2 siap untuk orientasi privat dengan pendampingan.** Pendaftaran berbayar masih menunggu persetujuan penawaran berbatas dan penyelesaian syarat publikasi Google. Status terakhir yang terdokumentasi untuk proyek OAuth adalah **External / Testing**, dengan tiga akun uji. Status konsol hari ini belum diverifikasi. Rilis aktif ialah PR #132 dan origin tetap perlu undangan Cloudflare Access. Paket siap kirim ke pengguna ada di [Panduan singkat Early Access](GT2_EARLY_ACCESS_BUYER.md). [Konfigurasi Google terakhir](INFRASTRUCTURE.md) · [Bukti rilis privat #132](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7651626962)
+
+### 1. Audit onboarding pada rilis aktif
+
+| Tahap | Yang dilakukan aplikasi | Bukti dan batasnya |
+| --- | --- | --- |
+| Masuk | Pembeli membuka tautan privat, mengonfirmasi akses email, lalu memilih **Lanjutkan dengan Google** dengan akun yang akan memiliki jurnal. | Ikuti satu email yang sama dalam pendampingan. Undangan Cloudflare dan izin Drive memiliki fungsi berbeda. Build statis saat ini tidak membandingkan email Access dengan akun Google secara otomatis. |
+| Jurnal baru | Setelah login, GT2 mencari jurnal privat akun tersebut. Jika belum ada, pengguna mengisi tanggal dan saldo awal, hari gajian, estimasi gaji, serta pembagian anggaran. Satu klik **Mulai Mengatur Keuangan** membuat Google Spreadsheet di Drive pengguna. | Pembeli cukup memakai browser. GT2 membuat file tanpa salin template, Apps Script, isian token, atau pengaturan database. Saldo awal membentuk versi awal. Penyiapan jadwal dan anggaran biasanya memakai dua dari 1.024 perubahan yang tersedia. |
+| Pengguna lama | GT2 mencari satu file Google yang cocok, memeriksa pemilik, izin privat, dan jurnal sebelum membuka Ringkasan. Setelah muat ulang, **Hubungkan ulang Google** memakai petunjuk akun lama. | Google dapat meminta konfirmasi lagi. Pada tab yang mengenali akun sebelumnya, GT2 meminta akun yang sesuai bila pengguna memilih akun lain. Bukti aktual PR #124 mengonfirmasi workbook privat yang sama terbuka dari profil bersih dan akun pembanding ditolak. PR #132 memakai kembali workbook fiktif yang sudah ada. |
+| Duplikat dan hasil simpan ambigu | GT2 mengunci pembuatan di browser yang sama, mencari ulang sebelum membuat file, dan mencatat percobaan sebelum POST. Hasil pencarian ganda atau belum lengkap menghentikan alur. | Dua perangkat yang menyiapkan jurnal bersamaan tetap punya risiko balapan. Untuk pembeli pertama, mulai dari satu tab dan satu perangkat. Jika hasil belum jelas, hubungkan ulang dari tab itu dengan akun yang sama. Bila GT2 menampilkan masalah duplikat atau menawarkan penyiapan lagi setelah pernah berhasil, berhenti dan hubungi bantuan. |
+| Dashboard dan transaksi | Ringkasan tampil setelah verifikasi. Status **Tersimpan** mengikuti konfirmasi baca balik. | PR #132 lulus visual QC Chromium dan simpan/baca balik aktual pada jurnal fiktif yang ada. Alur pembuatan pada PR #132 diuji dengan fixture, sedangkan pembuatan Google aktual non-pemilik terbukti pada PR #124. Bukti Safari fisik berasal dari PR #131. |
+
+Kesimpulan audit kode dan bukti, tidak ada bug onboarding yang terkonfirmasi dan perlu perubahan UI atau fitur untuk orientasi satu pembeli. Google Drive tidak menyediakan ID yang bisa diprapesan untuk pembuatan file Google Sheets melalui alur ini. Pencegahan lintas perangkat secara mutlak tetap di luar jaminan pilot. [Koneksi dan pembuatan di kode](../layout4-connected/hosted-session.ts) · [Penyiapan di layar](../layout4-connected/hosted-app.tsx) · [Bukti onboarding aktual](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7642601690) · [Batas ID file Drive](https://developers.google.com/workspace/drive/api/guides/create-file#generate_ids_to_use_with_your_files)
+
+### 2. Distribusi akses dengan biaya operasional Rp0
+
+| Pilihan | Keputusan |
+| --- | --- |
+| Satu calon pembeli sebagai peserta uji | Gunakan undangan email persis pada kebijakan GT2 yang berlaku. Selama Google berstatus Testing, operator juga memasukkan email itu ke daftar **Test users**. Cocok untuk orientasi terbatas dengan data fiktif, tanpa pembayaran. |
+| Pembeli eksternal setelah OAuth Production | Pertahankan aplikasi jurnal di balik Cloudflare Access. OAuth External **In production** menghapus pekerjaan menambah pembeli ke **Test users**. Hak akses pembeli tetap disimpan sebagai daftar email pada kebijakan GT2. Pada satu pembeli, persetujuan manual memberi paling sedikit langkah dan biaya. |
+| Gelombang pembeli setelah proses terbukti | Kelola satu grup atau satu daftar pembeli yang dipakai ulang. Operator dapat memeriksa daftar pembayaran dan memperbarui anggota secara batch. Integrasi pembayaran dan perubahan grup otomatis baru layak dipertimbangkan jika volume membuat proses manual berat. Kode OTP hanya mengonfirmasi akses ke email. Bukti hak beli tetap berasal dari catatan operator. |
+
+Pengaturan yang disarankan mempertahankan Access privat pada origin utama dan wildcard. Batasi undangan pada email pembeli yang disetujui. Gunakan paket gratis dan cek satu kursi masih tersedia di dashboard sebelum menambah akun. Anggaran infrastruktur tetap Rp0. Biaya pembayaran, pengembalian dana, dan domain harus diputuskan sebelum penawaran dibuka. Belum ada metode pembayaran yang dipilih atau transaksi pembeli yang dilakukan. [Kebijakan Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/) · [OTP untuk email yang diizinkan](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/) · [Pengelolaan kursi](https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/seat-management/) · [Paket Zero Trust](https://www.cloudflare.com/plans/zero-trust-services/)
+
+#### Checklist OAuth Production
+
+- Periksa [Audience](https://console.cloud.google.com/auth/audience), [Branding](https://console.cloud.google.com/auth/branding), dan [Data Access](https://console.cloud.google.com/auth/scopes) setelah pemilik mengotorisasi langkah Production. Testing untuk daftar penguji memiliki batas 100 akun. Gunakan proyek Production terpisah dari pengujian sesuai kebijakan Google, dengan origin HTTPS yang disetujui dan hanya izin `drive.file`.
+- Siapkan homepage informasi yang dapat dibaca publik pada domain yang bisa dibuktikan kepemilikannya melalui Search Console. Tautkan kebijakan privasi, ketentuan, dan kontak dukungan. Halaman informasi itu tidak memberikan akses jurnal. Konfirmasi apakah hostname yang tersedia diterima Google untuk verifikasi domain dan JavaScript origin sebelum menjanjikan rute tanpa biaya domain. Publikasi halaman informasi dan perubahan akses memerlukan persetujuan pemilik.
+- `drive.file` diklasifikasikan sebagai izin non-sensitif per file. Verifikasi scope sensitif atau terbatas tidak berlaku untuk izin ini. Jika ingin nama dan logo GT2 tampil untuk semua pengguna, siapkan verifikasi merek dan ikuti hasil pemeriksaan Google. Workspace pembeli dapat punya aturan admin tambahan.
+- File lama memakai penanda Drive yang privat untuk aplikasi. Proyek atau klien pengganti harus membuktikan bahwa akun lama masih menemukan workbook yang sama, memakai izin per file, baca balik dan CSV berjalan, serta penemuan file yang gagal tidak membuka jalan membuat duplikat. Pertahankan rute dan klien lama untuk akses data selama kompatibilitas belum terbukti.
+
+[Jenis dan status aplikasi OAuth](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview) · [Kebijakan OAuth dan homepage](https://developers.google.com/identity/protocols/oauth2/policies) · [Persyaratan domain dan kebijakan privasi](https://support.google.com/cloud/answer/13464321) · [Kategori izin Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Verifikasi merek](https://support.google.com/cloud/answer/15549049) · [Penanda privat Drive](https://developers.google.com/workspace/drive/api/guides/properties)
+
+### 3. Umur jurnal dan keberlanjutan data
+
+| Perubahan tersimpan per hari | Hari penuh dari sekitar 1.022 perubahan tersisa setelah penyiapan |
+| ---: | ---: |
+| 1 | 1.022 hari |
+| 2 | 511 hari |
+| 3 | 340 hari |
+| 5 | 204 hari |
+| 10 | 102 hari |
+| 20 | 51 hari |
+
+Koreksi, pembatalan, dan perubahan pengaturan yang berhasil juga memakai jatah. Pembacaan dan ekspor tetap tersedia pada batas, selama akun dapat terhubung dan jurnal terverifikasi. Pada 20 perubahan tersisa, GT2 menampilkan peringatan. Untuk pilot, cek sisa di **Pengaturan → Penyimpanan pribadi**, jadwalkan ekspor sebelum batas, pertahankan file lama, dan jelaskan sejak awal bahwa pengguna belum bisa memulai buku lanjutan dari aplikasi. CSV membantu membaca dan memindahkan rekap transaksi. Arsip jurnal mencakup bukti yang lebih lengkap dan belum punya fitur pemulihan mandiri dalam Hosted. [Bukti kapasitas Google aktual hingga 1.024](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7644827247)
+
+Untuk kelanjutan jangka panjang, evaluasi **buku lanjutan milik pengguna yang tertaut dengan buku terdahulu**. Buku lama tetap privat dan dapat dibaca. Buku baru hanya bisa dibuka sekali setelah buku lama ditutup dan head terakhir cocok. Sebelum disetujui, desain perlu membuktikan riwayat lintas buku, ekspor gabungan, saldo dan utang awal yang cocok, koreksi atau rujukan lintas buku, pencegahan duplikat, pemulihan jika pembuatan terputus, serta rollback. Kenaikan angka pada buku yang sama bisa dievaluasi sebagai perpanjangan sementara setelah ada bukti biaya, kuota, dan waktu buka. Perhitungan usia di atas adalah skenario, memakai pembagian bulat bawah dari sisa perubahan. Keputusan desain dan migrasi belum diterapkan.
+
+### 4. Prosedur aktivasi pembeli pertama
+
+1. **Sebelum menawarkan.** Pemilik menyetujui harga, periode pilot atau ruang lingkup akses, jatah 1.024 perubahan, penanganan ketika batas habis, kanal dukungan, dan ketentuan refund. Verifikasi biaya pembayaran dan kursi gratis. Untuk penawaran berbayar, selesaikan pemeriksaan Production, kebijakan privasi dan kompatibilitas akun lama terlebih dulu. Jika masih Testing, tawarkan orientasi fiktif tanpa pembayaran.
+2. **Daftarkan.** Catat secara privat satu email yang dikonfirmasi, jenis akses, dan waktu aktivasi. Untuk pembeli berbayar yang sudah diotorisasi, cocokkan pembayaran dengan catatan operator sebelum mengundang. Tambah hanya ke kebijakan undangan GT2 yang berlaku. Saat Testing, tambah email yang sama pada **Test users**. Lakukan langkah provider setelah pemilik memilih dan mengotorisasi peserta, tanpa mengubah aturan global.
+3. **Kirim.** Balas melalui kanal privat bersama [panduan singkat](GT2_EARLY_ACCESS_BUYER.md) dan tautan aplikasi. Minta pengguna memakai satu perangkat untuk penyiapan pertama, email yang diundang, dan akun Google yang sama. Konfirmasikan akun melalui halaman **Pengaturan → Akun** sebelum pengguna memakai data asli.
+4. **Nyatakan aktif.** Pengguna mengonfirmasi Ringkasan tampil, tautan **Buka penyimpanan data** membuka file miliknya, dan **Hubungkan ulang Google** kembali ke jurnal itu. Gunakan bukti Google yang sudah ada untuk isolasi dan simpan. Catat waktu, status, serta gejala kendala tanpa meminta isi jurnal atau menulis transaksi atas nama pembeli.
+5. **Bila berhenti atau refund.** Bantu pengguna menyelesaikan ekspor yang masih diperlukan sesuai ketentuan yang disepakati. Cabut email pembeli dari izin GT2 dan, bila relevan, daftar penguji. Cabut sesi yang masih aktif bila pencabutan harus segera berlaku. Pertahankan Google Spreadsheet milik pengguna. Menghapus kursi dan mencabut akses adalah tindakan terpisah. [Pencabutan sesi](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) · [Pengelolaan kursi](https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/seat-management/)
+
+**Pesan undangan siap pakai**
+
+> Akses Early Access GT2 Anda sudah disiapkan. Buka https://gt2-connected-alpha.pages.dev/ dengan email yang Anda daftarkan, lalu pilih **Lanjutkan dengan Google** dengan akun yang sama. Ikuti panduan penyiapan dari satu perangkat. Jurnal tersimpan di Google Drive Anda. Balas pesan ini jika perlu pendampingan. Sertakan pesan di layar saja, tanpa kode masuk atau isi jurnal.
+
+#### Prosedur bantuan
+
+| Gejala | Langkah pertama dan batas eskalasi |
+| --- | --- |
+| Kode Access tidak masuk atau akses ditolak | Periksa email undangan, folder spam, status kursi, dan izin GT2. Minta pengguna memasukkan sendiri kode yang diterima. |
+| Google menolak akses atau popup tertutup | Periksa akun yang dipilih, daftar penguji bila berlaku, dan pembatasan Workspace. Buka lewat Chrome atau Safari langsung. Jika popup gagal, izinkan popup hanya untuk situs GT2 dan pilih **Hubungkan ulang Google**. |
+| Jurnal lama belum tampil atau diminta membuat baru | Periksa akun di Google dan coba hubungkan ulang sekali dari perangkat awal. Bila tetap ditawari penyiapan, hentikan. Eskalasi status serta kode kesalahan. Pertahankan semua file dan checkpoint. |
+| Status simpan tertunda | Minta pengguna tetap di tab itu. Pilih **Periksa ulang simpan**. Cek Riwayat sebelum membuat entri lain. Bila hasil masih ambigu, hentikan penulisan dan eskalasi. |
+| Tidak bisa menambah catatan | Lihat sisa perubahan. Jika habis, bantu pengguna membaca dan mengekspor data. Pindahkan keluhan akses atau integritas ke operator, dengan status baca/tulis dan perangkat saja. |
+
+Kanal bantuan untuk gelombang pertama ialah kanal privat yang sama dengan undangan. Catat hanya waktu, bagian aplikasi, kode pesan, browser/perangkat, dan status terakhir. Minta tangkapan layar yang sudah disamarkan bila diperlukan. Pengguna memegang kode masuk, token, tautan workbook, dan arsipnya.
+
+#### Daftar siap jual
+
+- [x] Rilis privat, rollback, onboarding non-pemilik terdahulu, isolasi akun, batas aktual, dan ekspor punya bukti.
+- [x] Panduan singkat, pesan undangan, prosedur aktivasi, eskalasi, dan ekspektasi batas jatah tersedia.
+- [ ] Pemilik memilih penawaran Early Access berbatas, harga, ketentuan akses/dukungan, dan kebijakan pengembalian dana.
+- [ ] OAuth Production dan origin/domain terverifikasi untuk penggunaan pembeli. Halaman informasi, kebijakan privasi, dan ketentuan disetujui serta tersedia bagi calon pembeli.
+- [ ] Rute pembeli, kursi Free, biaya pembayaran, dan personel dukungan lolos cek sebelum mengaktifkan satu pembeli.
+- [ ] Pembeli pertama yang diotorisasi mengonfirmasi aktivitas. Catat status saja. Jangan cantumkan identitas atau jurnal pembeli di repositori.
+
+### Bahan draf privasi untuk persetujuan pemilik
+
+GT2 memakai alamat akun Google untuk menampilkan akun yang terhubung, dan identitas serta izin file untuk memastikan jurnal yang dibuka milik akun itu. Dengan izin per file, aplikasi membuat, membaca, dan memperbarui jurnal di Google Drive dan Google Sheets milik pengguna. Browser menyimpan petunjuk akun, preferensi, dan checkpoint lokal yang membantu verifikasi serta pemulihan simpan. Cloudflare Access memproses email untuk pemberian akses. Jurnal keuangan disimpan di Drive pengguna. Dukungan dapat bekerja dari pesan kesalahan dan rincian perangkat tanpa menerima isi jurnal.
+
+Pengguna dapat mengunduh data dari GT2, mencabut hubungan akses aplikasi dari akun Google, dan mengelola file di Drive miliknya. Pencabutan undangan aplikasi tidak menghapus file Drive. Sebelum publikasi, isi identitas pengelola, email dukungan, jenis dan masa simpan data undangan/layanan/pembayaran sesuai konfigurasi yang benar-benar digunakan, serta prosedur permintaan akses atau penghapusan data operator. Cocokkan pengungkapan dengan aturan Google Limited Use sebelum dipublikasikan. [Kebijakan data pengguna Google API](https://developers.google.com/terms/api-services-user-data-policy)
+
+## Catatan historis sebelum PR #132
+
+Bagian ini menyimpan keputusan, angka, dan gate dari kandidat terdahulu. Gunakan keputusan operasional di atas untuk rilis aktif.
+
 ## GT2 v1.0 · Penjualan pertama
 
 Scope fitur v1.0 dibekukan setelah batch laporan kas. Fokus berikutnya adalah onboarding calon pembeli, kepemilikan workbook, privasi, dan dukungan penggunaan. Gunakan [panduan singkat](GT2_MVP_USER_GUIDE.md#mulai-menggunakan-gt2) pada sesi pendampingan pertama.
