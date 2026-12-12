@@ -403,3 +403,21 @@ body:has(.product-shell) { background: light-dark(#f3f7f5, #151d1a); }
   .product-shell .product-view:not([hidden]) { animation: product-enter 180ms ease-out; }
   @keyframes product-enter { from { opacity: .7; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 }
+
+.product-shell :is(.product-receipt, .product-transfer-summary) {
+  padding: .8rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+}
+.product-shell :is(.product-receipt-row, .product-transfer-summary > div) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .4rem .8rem;
+  align-items: baseline;
+}
+.product-shell .product-receipt-row strong { display: block; font-variant-numeric: tabular-nums; }
+.product-shell .product-transfer-summary { display: grid; gap: .5rem; margin: 0; }
+.product-shell .product-transfer-summary dd { margin: 0; font-weight: 720; font-variant-numeric: tabular-nums; }
+.product-shell #product-account + p { overflow-wrap: anywhere; }

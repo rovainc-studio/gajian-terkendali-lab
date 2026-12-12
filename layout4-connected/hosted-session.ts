@@ -66,6 +66,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
   };
 
   async function open(setup?: Setup) {
+    let provisioned = false;
     if (setup) {
       check(navigator.locks, 'Browser ini belum mendukung penguncian pembuatan workbook.');
       pinned = await navigator.locks.request(marker, async () => {
@@ -79,6 +80,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
         check(await findHostedWorkbook(request, run) === created.invitation.fileId,
           'Workbook baru belum dapat ditemukan secara pasti. Hubungkan ulang sebelum mencatat.');
         localStorage.removeItem(marker);
+        provisioned = true;
         return created.workbook;
       });
     } else {
@@ -92,12 +94,12 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       const client = new Layout4(pinned, device);
       const outcome = await client.adoptOwnedWorkbook();
       signal.throwIfAborted();
-      return { client, outcome, spreadsheetUrl, close: () => device.close() };
+      return { client, outcome, spreadsheetUrl, provisioned, close: () => device.close() };
     } catch (error) {
       device.close();
       throw error;
     }
   }
 
-  return { found: fileId !== undefined, identity, open };
+  return { found: fileId !== undefined, identity, email: authenticated.email, open };
 }

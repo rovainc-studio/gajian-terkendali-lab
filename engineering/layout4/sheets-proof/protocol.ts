@@ -69,7 +69,7 @@ export async function googleOwner(send: Send) {
   const ownerId = own?.user?.permissionId, email = own?.user?.emailAddress;
   check(typeof ownerId === 'string' && ownerId.length > 0 && ownerId.length <= 256 &&
     typeof email === 'string' && email.trim().length > 0, 'Identitas akun Google tidak dapat diverifikasi.');
-  return { ownerId, account: hash(email.trim().toLowerCase()) };
+  return { ownerId, account: hash(email.trim().toLowerCase()), email: email.trim() };
 }
 
 export async function verifiedOwner(send: Send, approvedOwner: string) {
