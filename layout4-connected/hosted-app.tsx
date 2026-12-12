@@ -3,6 +3,7 @@ import type { ComponentType, FormEvent } from 'react';
 import type { CheckpointDevice, Layout4, WorkbookTransport } from '../engineering/layout4/client';
 import { initialState } from '../engineering/layout4/finance';
 import type { Setup } from '../engineering/layout4/finance';
+import { SheetsWorkbookError } from '../engineering/layout4/sheets-proof/protocol';
 import { check } from '../engineering/layout4/wire';
 import { resolveBusinessDate } from '../engineering/m3_1-native/business-date';
 import { authorize, loadIdentity } from '../src/google/oauth';
@@ -22,6 +23,20 @@ type Active = Awaited<ReturnType<Connection['open']>>;
 const accountKey = 'gt2-hosted-tab-account';
 const logoutKey = 'gt2-hosted-logout-pending';
 const persistent = typeof __GT2_PERSISTENT_HOSTED_SESSION__ === 'boolean' && __GT2_PERSISTENT_HOSTED_SESSION__;
+
+function workbookRecovery(error: SheetsWorkbookError) {
+  const advice = {
+    'GT2-SEARCH': 'Pencarian di Google Drive belum selesai. Coba hubungkan ulang dengan akun Google pemilik jurnal.',
+    'GT2-DUPLICATE': 'Ada beberapa spreadsheet GT2 untuk akun ini. Biarkan file apa adanya dan hubungi tim GT2 untuk memeriksa jurnal yang benar.',
+    'GT2-BOOK': 'Google mengirim spreadsheet yang berbeda. Coba hubungkan ulang dengan akun pemilik jurnal. Jika masih gagal, hubungi tim GT2.',
+    'GT2-TAB': 'Susunan tab spreadsheet ini belum bisa dibuka di GT2. Biarkan file apa adanya dan hubungi tim GT2.',
+    'GT2-SIZE': 'Ukuran spreadsheet ini belum sesuai untuk GT2. Biarkan baris dan kolom apa adanya dan hubungi tim GT2.',
+    'GT2-GUARD': 'GT2 belum bisa memverifikasi riwayat jurnal. Biarkan file apa adanya dan hubungi tim GT2.',
+    'GT2-RANGE': 'Google belum mengirim bagian jurnal yang diperlukan. Coba hubungkan ulang. Jika masih gagal, hubungi tim GT2.',
+  }[error.code];
+  const code = error.detail ? `${error.code}-${error.detail}` : error.code;
+  return `${advice} Sampaikan kode ${code} jika meminta bantuan.`;
+}
 
 function tabAccount() {
   try {
@@ -43,6 +58,7 @@ export function hostedApp<Entry, History>(
     const supported = location.origin === __GT2_HOSTED_CONNECTED_ORIGIN__ && location.pathname === '/';
     const [ready, setReady] = useState(false);
     const [message, setMessage] = useState('');
+    const [workbookBlocked, setWorkbookBlocked] = useState(false);
     const [busy, setBusy] = useState(false);
     const [connection, setConnection] = useState<Connection>();
     const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History }>();
@@ -105,12 +121,19 @@ export function hostedApp<Entry, History>(
       locked.current = true;
       setBusy(true);
       setMessage('');
+      setWorkbookBlocked(false);
       const pending = action();
       const signal = controller.current.signal;
       void pending.catch((error: unknown) => {
         if (signal.aborted) return;
         if (error instanceof HostedAccountMismatch) setChooseAccount(true);
         if (error instanceof HostedAuthorizationExpired) clearConnection();
+        if (error instanceof SheetsWorkbookError) {
+          setConnection(undefined);
+          setWorkbookBlocked(true);
+          setMessage(workbookRecovery(error));
+          return;
+        }
         setMessage(error instanceof Error ? error.message : 'Workbook belum dapat dibuka.');
       })
         .finally(() => { locked.current = false; setBusy(false); });
@@ -180,6 +203,7 @@ export function hostedApp<Entry, History>(
       rememberAccount(undefined);
       setChooseAccount(false);
       setMessage('');
+      setWorkbookBlocked(false);
       if (persistent) {
         setLogoutPending(true);
         try { sessionStorage.setItem(logoutKey, '1'); } catch { /* Cookie still needs to be revoked. */ }
@@ -222,6 +246,7 @@ export function hostedApp<Entry, History>(
           ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined },
         ownershipFailure: error => {
           if (error instanceof HostedAuthorizationExpired && opened.current === active.session) setReconnect(true);
+          if (error instanceof SheetsWorkbookError) return workbookRecovery(error);
           return error instanceof HostedOwnershipError || error instanceof HostedAuthorizationExpired ? error.message : undefined;
         } }} />
     </>;
@@ -234,8 +259,9 @@ export function hostedApp<Entry, History>(
         <p role="status">{busy ? 'Memverifikasi koneksi…' : message}</p>
         {!connection ? <>
           <Button disabled={!ready || busy || logoutPending} variant="primary" onClick={login}>
-            {account ? chooseAccount ? 'Pilih akun Google' : 'Hubungkan ulang Google' : 'Masuk dengan Google'}
+            {chooseAccount ? 'Pilih akun Google' : account || workbookBlocked ? 'Hubungkan ulang Google' : 'Masuk dengan Google'}
           </Button>
+          {workbookBlocked && <p><a href="https://drive.google.com/drive/my-drive" target="_blank" rel="noreferrer">Lihat file jurnal di Google Drive</a></p>}
           {(account || sessionOpen || logoutPending) && <Button disabled={busy} onClick={endSession}>Tutup sesi Google</Button>}
         </> :
           <form onSubmit={setup}>

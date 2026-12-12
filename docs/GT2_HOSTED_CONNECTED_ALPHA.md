@@ -10,6 +10,14 @@ Hosted Alpha memakai batas 512 mutasi per workbook. Jalur proof historis tetap 6
 
 Provisioning mencari satu file melalui appProperties. Browser mengunci pembuatan dan menahan pengulangan jika hasil sebelumnya belum pasti. Jika dua perangkat membuat file pada waktu yang sama, Google Drive tidak menyediakan constraint unik untuk appProperties. Daftar yang menemukan dua file memblokir penulisan. Setelah file terbentuk, HP dan laptop membuka workbook masing-masing melalui URL yang sama.
 
+## Pemulihan saat jurnal lama tidak bisa dibuka
+
+Gunakan akun Google pemilik jurnal lalu pilih **Hubungkan ulang Google**. Jika masalah berulang, buka **Lihat file jurnal di Google Drive** untuk memastikan file asli masih tersedia. Biarkan file, tab, baris, dan kolom apa adanya. Sampaikan kode yang tampil kepada tim GT2 melalui kanal privat. Kode cukup untuk melaporkan jenis kegagalan tanpa mengirim tautan spreadsheet, isi jurnal, atau token.
+
+Pada QC iPhone #01, pesan dari build PR #125–#126 belum mengidentifikasi pemeriksaan yang gagal. Kedua PR mempertahankan format Hosted yang sama. Workbook yang sudah selesai disiapkan memiliki satu tab `GRID` bernama `GT2 Layout 4 dummy`, 20.979 baris dan 8 kolom. Aplikasi membaca `sheetId` tab, termasuk nilai `0`, dan mencocokkannya pada setiap respons rentang. Guard `PROJECT` tingkat spreadsheet tetap harus unik dan berjumlah `head + 1`. Setiap rentang yang diminta tetap harus muncul satu kali, termasuk rentang kosong, dengan posisi yang tepat.
+
+Drive mencari file berdasarkan pemilik akun dan ketiga penanda aplikasi yang cocok persis. File profil uji lain tidak ikut terpilih. File dengan penanda Hosted yang sama bisa ditemukan walaupun pembuatan tab belum selesai. Fixture mereproduksi keadaan itu dan membuktikan login sekarang berhenti sebelum membaca jurnal atau menyiapkan file baru. Kode `GT2-TAB-*`, `GT2-SIZE-*`, `GT2-GUARD-*`, dan `GT2-RANGE-*` membantu membedakan kasus tersebut dari kegagalan respons baca. Penyebab pada workbook iPhone masih memerlukan bukti dari respons sesi yang gagal.
+
 ## Satu persetujuan dan satu sesi HTTPS
 
 1. Cocokkan SHA merge kandidat dan manifest artefak dari dua build atas SHA tersebut. Workflow berjalan dari main dan membangun ulang SHA kandidat yang diotorisasi, sehingga perbaikan gate dapat direview tanpa mengganti artefak kandidat. Review di PR memakai judul `GT2 Hosted Connected independent review pass` dan JSON `reviewedHead`, `reviewedBase`, `candidateManifest`.

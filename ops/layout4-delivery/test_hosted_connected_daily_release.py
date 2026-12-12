@@ -31,20 +31,27 @@ class HostedConnectedDailyTests(unittest.TestCase):
                     gate.main("daily-update", Path("fixture"), "a" * 64)
                 credentials.assert_not_called()
 
-    def test_previous_checks_pr124_metadata_and_both_origins(self):
+    def test_predecessors_verify_current_origin_and_both_immutable_artifacts(self):
         service = Mock()
-        prior = {"id": gate.PREVIOUS, "deployment_trigger": {"metadata": {
-            "branch": "main", "commit_hash": "227793fbbb854874e87037c035a5bd256692d381",
+        active = {"id": gate.ACTIVE, "deployment_trigger": {"metadata": {
+            "branch": "main", "commit_hash": gate.ACTIVE_COMMIT,
+            "commit_message": "GT2 Hosted Connected v1.0 " + gate.ACTIVE_RUN,
+        }}}
+        rollback = {"id": gate.PREVIOUS, "deployment_trigger": {"metadata": {
+            "branch": "main", "commit_hash": gate.PREVIOUS_COMMIT,
             "commit_message": "GT2 Hosted Connected v1.0 48724847200",
         }}}
         immutable = "12345678." + gate.hosted.HOST
         with (patch.object(gate.hosted, "deployment_host", return_value=immutable),
               patch.object(gate.hosted, "verify_content") as verify):
-            gate.previous(service, [prior], canonical=True)
-            verify.assert_called_once_with(service, (gate.hosted.HOST, immutable), gate.PREVIOUS_ENTRIES)
-            prior["deployment_trigger"]["metadata"]["commit_hash"] = "a" * 40
-            with self.assertRaisesRegex(gate.common.GateError, "Metadata rollback PR #124"):
-                gate.previous(service, [prior], canonical=True)
+            gate.verify_predecessors(service, [rollback, active], canonical=True)
+            self.assertEqual(verify.call_args_list[0].args, (service, (gate.hosted.HOST, immutable), gate.ACTIVE_ENTRIES))
+            self.assertEqual(verify.call_args_list[1].args, (service, (immutable,), gate.PREVIOUS_ENTRIES))
+            with self.assertRaisesRegex(gate.common.GateError, "Deployment acuan tidak tersedia"):
+                gate.verify_predecessors(service, [rollback], canonical=True)
+            active["deployment_trigger"]["metadata"]["commit_hash"] = "a" * 40
+            with self.assertRaisesRegex(gate.common.GateError, "Metadata deployment acuan"):
+                gate.verify_predecessors(service, [rollback, active], canonical=True)
 
     def test_release_retains_verified_rollback_and_preexisting_failed_candidate(self):
         service = Mock(auth={})
@@ -52,7 +59,7 @@ class HostedConnectedDailyTests(unittest.TestCase):
         deployment = {"id": "new"}
         with (patch.object(gate.hosted, "deployment_host", return_value="12345678." + gate.hosted.HOST),
               patch.object(gate.hosted, "verify_content"), patch.object(gate.hosted, "check_legacy"),
-              patch.object(gate.session, "verify_auth_access"), patch.object(gate, "previous") as previous,
+              patch.object(gate.session, "verify_auth_access"), patch.object(gate, "verify_predecessors") as previous,
               patch.object(gate.session, "inventory", return_value=[]) as inventory,
               patch.object(gate.common, "request", return_value=(404, {}, b"missing"))):
             gate.postflight(service, deployment, entries)
@@ -64,6 +71,7 @@ class HostedConnectedDailyTests(unittest.TestCase):
         self.assertIn("9217693d-b130-4170-91a9-5d3219a3b0d0", inventory.call_args.args[2])
         self.assertIn("1799a083-743e-45ea-a17a-ec13860be820", inventory.call_args.args[2])
         self.assertIn(gate.PREVIOUS, inventory.call_args.args[2])
+        self.assertIn(gate.ACTIVE, inventory.call_args.args[2])
         self.assertEqual(inventory.call_args.args[2], gate.EXPECTED | {"new"})
 
     def test_attempt_guard_reads_first_attempt_for_exact_candidate(self):

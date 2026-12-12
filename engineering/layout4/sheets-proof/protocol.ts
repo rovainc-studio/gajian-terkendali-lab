@@ -31,6 +31,12 @@ export const gridFields = 'spreadsheetId,developerMetadata(metadataId,metadataKe
   'sheets(properties(sheetId,title,sheetType,gridProperties(rowCount,columnCount)),data(startRow,startColumn,rowData(values(userEnteredValue))))';
 export const archivePageFields = gridFields.replace('developerMetadata(metadataId,metadataKey,metadataValue,visibility,location),', '');
 export const topologyFields = 'spreadsheetId,developerMetadata(metadataId),sheets(properties(sheetId,sheetType))';
+export const hostedTopologyFields = 'spreadsheetId,sheets(properties(sheetId,title,sheetType,gridProperties(rowCount,columnCount)))';
+
+export class SheetsWorkbookError extends Error {
+  constructor(readonly code: 'GT2-BOOK' | 'GT2-TAB' | 'GT2-SIZE' | 'GT2-GUARD' | 'GT2-RANGE' | 'GT2-SEARCH' | 'GT2-DUPLICATE',
+    message: string, readonly detail?: string) { super(message); }
+}
 
 export type Channel = 'drive' | 'reads' | 'writes';
 export type Call = Readonly<{ channel: Channel; url: string; body?: string }>;
@@ -82,9 +88,10 @@ export async function findHostedWorkbook(send: Send, run: string) {
   });
   const result = await send({ channel: 'drive', url: drive + 'files?' + query }) as
     { files?: { id?: string }[]; nextPageToken?: string; incompleteSearch?: boolean };
-  check(result?.incompleteSearch !== true && !result?.nextPageToken && Array.isArray(result?.files),
-    'Pencarian workbook belum lengkap. Coba buka ulang sebelum membuat workbook.');
-  check(result.files.length <= 1, 'Ditemukan lebih dari satu workbook GT2. Penulisan ditahan.');
+  if (result?.incompleteSearch === true || result?.nextPageToken || !Array.isArray(result?.files)) {
+    throw new SheetsWorkbookError('GT2-SEARCH', 'Pencarian workbook belum lengkap.');
+  }
+  if (result.files.length > 1) throw new SheetsWorkbookError('GT2-DUPLICATE', 'Ditemukan lebih dari satu workbook GT2.');
   return result.files.length === 1 ? checkedFileId(result.files[0]?.id) : undefined;
 }
 
@@ -116,8 +123,8 @@ export async function verifyPrivateOwner(send: Send, fileId: string, matches: (o
     permissions[0].deleted !== true, 'Workbook dummy harus privat dengan satu pemilik yang sama.');
 }
 
-export function topology(fileId: string): Call {
-  return { channel: 'reads', url: sheets + checkedFileId(fileId) + '?fields=' + encodeURIComponent(topologyFields) };
+export function topology(fileId: string, fields = topologyFields): Call {
+  return { channel: 'reads', url: sheets + checkedFileId(fileId) + '?fields=' + encodeURIComponent(fields) };
 }
 
 export function seedSheet(fileId: string, result: unknown): number {
@@ -157,38 +164,62 @@ type GridBlock = { startRow?: number; startColumn?: number; rowData?: { values?:
 type SheetData = { properties?: { sheetId?: number; title?: string; sheetType?: string; gridProperties?: { rowCount?: number; columnCount?: number } }; data?: GridBlock[] };
 type Book = { spreadsheetId?: string; sheets?: SheetData[]; developerMetadata?: unknown[] };
 
-export function decodeGrid(fileId: string, sheetId: number, ranges: readonly GridRange[], raw: unknown, includeMetadata = true) {
+export function workbookGrid(fileId: string, raw: unknown, sheetId?: number) {
   const book = raw as Book;
-  const sheet = book?.sheets?.[0];
+  if (book?.spreadsheetId !== fileId) throw new SheetsWorkbookError('GT2-BOOK', 'ID spreadsheet hasil Sheets berbeda.');
+  if (!Array.isArray(book.sheets) || book.sheets.length !== 1) {
+    throw new SheetsWorkbookError('GT2-TAB', 'Jumlah tab hasil Sheets berbeda.', 'JUMLAH');
+  }
+  const sheet = book.sheets[0];
   const props = sheet?.properties;
-  check(book?.spreadsheetId === fileId && Array.isArray(book.sheets) && book.sheets.length === 1 &&
-    props?.sheetId === sheetId && props.title === TITLE && props.sheetType === 'GRID' &&
-    props.gridProperties?.rowCount === DENSE_ROWS && props.gridProperties.columnCount === DENSE_COLUMNS &&
-    Array.isArray(sheet?.data) && sheet.data.length === ranges.length &&
-    (includeMetadata ? Array.isArray(book.developerMetadata) : book.developerMetadata === undefined),
-  'Identitas, topologi atau metadata hasil Sheets tidak cocok.');
+  if (typeof props?.sheetId !== 'number' || !Number.isSafeInteger(props.sheetId) || props.sheetId < 0 ||
+    (sheetId !== undefined && props.sheetId !== sheetId)) {
+    throw new SheetsWorkbookError('GT2-TAB', 'ID tab hasil Sheets berbeda.', 'ID');
+  }
+  if (props.title !== TITLE) throw new SheetsWorkbookError('GT2-TAB', 'Nama tab hasil Sheets berbeda.', 'NAMA');
+  if (props.sheetType !== 'GRID') throw new SheetsWorkbookError('GT2-TAB', 'Tipe tab hasil Sheets berbeda.', 'TIPE');
+  if (props.gridProperties?.rowCount !== DENSE_ROWS) {
+    throw new SheetsWorkbookError('GT2-SIZE', 'Jumlah baris hasil Sheets berbeda.', 'BARIS');
+  }
+  if (props.gridProperties.columnCount !== DENSE_COLUMNS) {
+    throw new SheetsWorkbookError('GT2-SIZE', 'Jumlah kolom hasil Sheets berbeda.', 'KOLOM');
+  }
+  return { book, data: sheet.data, sheetId: props.sheetId };
+}
+
+export function decodeGrid(fileId: string, sheetId: number, ranges: readonly GridRange[], raw: unknown, includeMetadata = true) {
+  const { book, data: blocks } = workbookGrid(fileId, raw, sheetId);
+  if (includeMetadata ? !Array.isArray(book.developerMetadata) : book.developerMetadata !== undefined) {
+    throw new SheetsWorkbookError('GT2-GUARD', 'Metadata hasil Sheets tidak sesuai permintaan.', 'RESPONS');
+  }
+  if (!Array.isArray(blocks) || blocks.length !== ranges.length) {
+    throw new SheetsWorkbookError('GT2-RANGE', 'Jumlah rentang hasil Sheets berbeda dari permintaan.', 'JUMLAH');
+  }
   const pending = new Map(ranges.map(range => [range.startRowIndex * DENSE_COLUMNS + range.startColumnIndex, range]));
   const cells = new Map<number, string | null>();
-  for (const block of sheet.data) {
+  for (const block of blocks) {
     const row = block?.startRow === undefined ? 0 : block.startRow;
     const col = block?.startColumn === undefined ? 0 : block.startColumn;
     const offset = row * DENSE_COLUMNS + col;
     const range = pending.get(offset);
-    check(block && Number.isSafeInteger(row) && Number.isSafeInteger(col) && range && row === range.startRowIndex &&
-      col === range.startColumnIndex, 'Offset rentang Sheets tidak cocok atau muncul dua kali.');
+    if (!block || !Number.isSafeInteger(row) || !Number.isSafeInteger(col) || !range || row !== range.startRowIndex ||
+      col !== range.startColumnIndex) throw new SheetsWorkbookError('GT2-RANGE', 'Offset rentang Sheets tidak cocok atau muncul dua kali.', 'POSISI');
     pending.delete(offset);
     const data = block.rowData === undefined ? [] : block.rowData;
-    check(Array.isArray(data) && data.length <= 1 && (!data.length || data[0] && typeof data[0] === 'object'),
-      'Baris rentang Sheets melebihi permintaan.');
+    if (!Array.isArray(data) || data.length > 1 || (data.length && (!data[0] || typeof data[0] !== 'object'))) {
+      throw new SheetsWorkbookError('GT2-RANGE', 'Baris rentang Sheets tidak sesuai permintaan.', 'BARIS');
+    }
     const values = data[0]?.values === undefined ? [] : data[0].values;
     const width = range.endColumnIndex - range.startColumnIndex;
-    check(Array.isArray(values) && values.length <= width, 'Kolom rentang Sheets melebihi permintaan.');
+    if (!Array.isArray(values) || values.length > width) {
+      throw new SheetsWorkbookError('GT2-RANGE', 'Kolom rentang Sheets tidak sesuai permintaan.', 'KOLOM');
+    }
     for (let i = 0; i < width; i++) {
       const cell = values[i];
       cells.set(offset + i, i >= values.length || keys(cell, []) ? null : readSheetText(cell));
     }
   }
-  check(pending.size === 0, 'Rentang Sheets hilang.');
+  if (pending.size !== 0) throw new SheetsWorkbookError('GT2-RANGE', 'Rentang Sheets hilang.', 'HILANG');
   return { cells, metadata: book.developerMetadata ?? [] };
 }
 
@@ -198,19 +229,21 @@ export function metadataGuard(version: number, profile: WorkbookProfile = 'proof
 }
 
 export function verifyGuards(metadata: unknown[], version: number, profile: WorkbookProfile = 'proof') {
-  check(Number.isInteger(version) && version >= 0 && version <= maxVersion(profile) && metadata.length === version + 1,
-    'Jumlah guard Sheet berbeda dari head.');
+  if (!Number.isInteger(version) || version < 0 || version > maxVersion(profile) || metadata.length !== version + 1) {
+    throw new SheetsWorkbookError('GT2-GUARD', 'Jumlah guard Sheet berbeda dari head.', 'JUMLAH');
+  }
   const seen = new Set<number>();
   for (const item of metadata) {
     const guard = item as { metadataId?: number; metadataKey?: string; visibility?: string; location?: { spreadsheet?: boolean; locationType?: string } };
     const location = guard?.location;
-    check(keys(guard, ['metadataId', 'metadataKey', 'visibility', 'location']) &&
+    if (!(keys(guard, ['metadataId', 'metadataKey', 'visibility', 'location']) &&
       Number.isInteger(guard.metadataId) && guard.metadataId! >= 1 && guard.metadataId! <= version + 1 &&
       !seen.has(guard.metadataId!) && guard.metadataKey === 'g' && guard.visibility === 'PROJECT' && location &&
       (keys(location, ['spreadsheet']) || keys(location, ['locationType']) || keys(location, ['spreadsheet', 'locationType'])) &&
       (location.locationType === undefined || location.locationType === 'SPREADSHEET') &&
-      (location.spreadsheet === true || location.spreadsheet === undefined && location.locationType === 'SPREADSHEET'),
-    'Guard metadata bukan guard PROJECT unik di tingkat spreadsheet.');
+      (location.spreadsheet === true || location.spreadsheet === undefined && location.locationType === 'SPREADSHEET'))) {
+      throw new SheetsWorkbookError('GT2-GUARD', 'Guard metadata bukan guard PROJECT unik di tingkat spreadsheet.', 'ISI');
+    }
     seen.add(guard.metadataId!);
   }
 }

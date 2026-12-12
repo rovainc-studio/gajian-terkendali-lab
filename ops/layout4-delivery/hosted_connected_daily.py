@@ -17,10 +17,15 @@ JOB = "Update Hosted Connected v1.0"
 PREVIOUS = "d539c9eb-d786-4930-b09a-37cb986e234f"
 PREVIOUS_COMMIT = "227793fbbb854874e87037c035a5bd256692d381"
 PREVIOUS_MANIFEST = "122c19823b81ab1bc4bc5005c61614449eb859f3dbf58febf298c50346d924b6"
+# The successful PR #126 postflight is recorded in Issue #41 comment 7644827247.
+ACTIVE = "5eb652b7-6b49-4594-961b-96e2eb330d47"
+ACTIVE_COMMIT = "1c5b01cc37edb09defa4dbb16a1b450cd455c9ae"
+ACTIVE_RUN = "48933133678"
+ACTIVE_MANIFEST = "d30c2721033da6287e4f13b7f1e32d908eeb2a6836987144c775edfbb89a99dd"
 EXPECTED = RETAINED | {
     "3ecb0676-8e19-4e92-a11d-bf0152e0e697", "2625c927-a4c1-447f-bda4-2d7bc003524b",
     "4dc3d3cf-d49e-4868-be63-5111f45b8108", "9217693d-b130-4170-91a9-5d3219a3b0d0",
-    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS,
+    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS, ACTIVE,
 }
 PREVIOUS_ENTRIES = {
     "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
@@ -34,16 +39,32 @@ PREVIOUS_ENTRIES = {
 }
 
 
-def previous(service, deployments, *, canonical):
-    require(common.manifest_digest(PREVIOUS_ENTRIES) == PREVIOUS_MANIFEST, "Manifest rollback PR #124 berubah.")
-    prior = [item for item in deployments if item["id"] == PREVIOUS]
-    require(len(prior) == 1, "Deployment rollback PR #124 tidak tersedia.")
+ACTIVE_ENTRIES = {
+    path: digest for path, digest in PREVIOUS_ENTRIES.items()
+    if path not in ("index.html", "assets/hosted-app-uupEQEiO.js", "assets/index-zun3NceP.js")
+} | {
+    "assets/hosted-app-DYYBWzKa.js": "46fc1d69d239e9c1c79c14b6f9bdfac3f503713c0086b065c80ef63248a99efe",
+    "assets/index-D9iZyVXK.js": "d2a3abe2f6e2ef1dc671fec267bc2f128f0504efc7dc2bd5c0702624be5fb9f5",
+    "index.html": "e84ecfd0f13c902c5331151fd529dd541838d9b02adda156efe631d3fe4c9be6",
+}
+
+
+def verify_retained(service, deployments, identifier, commit, run, manifest, entries, *, canonical=False):
+    require(common.manifest_digest(entries) == manifest, "Manifest deployment acuan berbeda.")
+    prior = [item for item in deployments if item["id"] == identifier]
+    require(len(prior) == 1, "Deployment acuan tidak tersedia.")
     info = daily.deployment_info(prior[0])
     require((info.get("branch"), info.get("commit_hash"), info.get("commit_message")) ==
-            (hosted.BRANCH, PREVIOUS_COMMIT, "GT2 Hosted Connected v1.0 48724847200"),
-            "Metadata rollback PR #124 berbeda.")
+            (hosted.BRANCH, commit, f"GT2 Hosted Connected v1.0 {run}"),
+            "Metadata deployment acuan berbeda.")
     immutable = hosted.deployment_host(prior[0])
-    hosted.verify_content(service, (hosted.HOST, immutable) if canonical else (immutable,), PREVIOUS_ENTRIES)
+    hosted.verify_content(service, (hosted.HOST, immutable) if canonical else (immutable,), entries)
+
+
+def verify_predecessors(service, deployments, *, canonical):
+    verify_retained(service, deployments, ACTIVE, ACTIVE_COMMIT, ACTIVE_RUN, ACTIVE_MANIFEST, ACTIVE_ENTRIES,
+                    canonical=canonical)
+    verify_retained(service, deployments, PREVIOUS, PREVIOUS_COMMIT, "48724847200", PREVIOUS_MANIFEST, PREVIOUS_ENTRIES)
 
 
 def canonical_app(app):
@@ -79,7 +100,7 @@ def inspect_access_audience(service):
 
 
 def preflight(service, token, entries):
-    previous(service, session.inventory(service, PREVIOUS, EXPECTED), canonical=True)
+    verify_predecessors(service, session.inventory(service, ACTIVE, EXPECTED), canonical=True)
     window = qc.input_id("GT2_HOSTED_ACCESS_WINDOW")
     require(min(service.pages_expiry(), service.access_expiry(token, window)) >= daily.now() + daily.WINDOW,
             "Jendela kredensial tidak cukup.")
@@ -108,7 +129,7 @@ def postflight(service, deployment, entries):
     for host in (hosted.HOST, immutable):
         status, _, body = common.request(f"https://{host}/auth/state", service.auth)
         require(status == 404 and common.hash_bytes(body) == entries["404.html"], "Kandidat statis masih melayani rute Worker.")
-    previous(service, session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]}), canonical=False)
+    verify_predecessors(service, session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]}), canonical=False)
     hosted.check_legacy(service)
     session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]})
     print(f"Postflight statis lulus. Deployment {deployment['id']}. Rollback PR #124 tersedia.", flush=True)
@@ -131,8 +152,8 @@ def main(mode, directory, expected):
         note = daily.owner_comment(token, qc.input_id("GT2_HOSTED_AUTHORIZATION"))
         record = daily.record(note, "GT2 Hosted Connected daily readiness authorization")
         require(record == {"project": hosted.PROJECT, "branch": hosted.BRANCH, "origin": hosted.ORIGIN,
-                           "candidate": candidate, "manifestSha256": digest, "previousDeployment": PREVIOUS,
-                           "previousManifestSha256": PREVIOUS_MANIFEST, "candidatePosts": 1, "googleSmokeRuns": 0,
+                           "candidate": candidate, "manifestSha256": digest, "previousDeployment": ACTIVE,
+                           "previousManifestSha256": ACTIVE_MANIFEST, "candidatePosts": 1, "googleSmokeRuns": 0,
                            "scope": "drive.file", "data": "fictional", "additionalCostIdr": 0} and
                 all(type(record[key]) is int for key in ("candidatePosts", "googleSmokeRuns", "additionalCostIdr")) and
                 reviewed <= daily.timestamp(note["created_at"]) <= daily.now(), "Otorisasi update statis tidak cocok.")
@@ -153,7 +174,7 @@ def main(mode, directory, expected):
         return
     require(daily.now() + daily.WINDOW <= deadline and common.github(token, "/git/ref/heads/main")["object"]["sha"] == gate,
             "Main atau jendela review berubah.")
-    session.inventory(service, PREVIOUS, EXPECTED)
+    session.inventory(service, ACTIVE, EXPECTED)
     deployment = service.upload(directory, EXPECTED, candidate, f"GT2 Hosted Connected v1.0 {run}")
     postflight(service, deployment, entries)
 
