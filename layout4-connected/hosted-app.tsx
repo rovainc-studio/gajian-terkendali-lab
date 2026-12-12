@@ -288,7 +288,7 @@ export function hostedApp<Entry, History>(
         } }} />;
 
     const today = resolveBusinessDate(new Date().toISOString());
-    return <HostedAuthPage>
+    return <HostedAuthPage onboarding={!!connection}>
       {!supported ? <p role="status">Gunakan alamat privat GT2 yang disetujui.</p> : <>
         <p className="gt-auth-status" data-issue={!!message || undefined} role="status">
           {busy ? 'Memverifikasi koneksi Google…' : message || (!ready ? 'Menyiapkan koneksi Google…' : '')}
@@ -302,7 +302,8 @@ export function hostedApp<Entry, History>(
         </div> :
           <form onSubmit={setup}>
             <fieldset disabled={busy}>
-              <legend>Siapkan keuanganmu</legend>
+              <legend><h1>Siapkan keuanganmu</h1></legend>
+              <p className="gt-auth-notice">Gunakan data fiktif selama Early Access.</p>
               <div className="fields">
                 <Input name="payday" label="Hari gajian tiap bulan" type="number" min="1" max="31" step="1" defaultValue="1" required />
                 <RupiahField name="salary" label="Estimasi gaji bulanan (Rp)" required />

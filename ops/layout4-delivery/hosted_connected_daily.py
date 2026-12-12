@@ -28,14 +28,19 @@ DIAGNOSTIC_COMMIT = "be317e2016804f9ca27110397d5aecaff0f63b05"
 DIAGNOSTIC_RUN = "48939095320"
 DIAGNOSTIC_MANIFEST = "88d45c790a65c21395cb0798188d27d45eae30839fe0b7665dc574178759b64d"
 # PR #128 postflight succeeded on run 48940249629 (Issue #41 comment 7646117832).
-ACTIVE = "c29c8c23-27ed-42eb-bad7-c784c57edbc1"
-ACTIVE_COMMIT = "8a7e5d99d116318782f78f305abbb5f86203030b"
-ACTIVE_RUN = "48940249629"
-ACTIVE_MANIFEST = "158024e5c78bc3331b090f02e30e80db58ddce8ef2a687cee1f96c8e7ae5f1fd"
+PRODUCT_REFINEMENT = "c29c8c23-27ed-42eb-bad7-c784c57edbc1"
+PRODUCT_REFINEMENT_COMMIT = "8a7e5d99d116318782f78f305abbb5f86203030b"
+PRODUCT_REFINEMENT_RUN = "48940249629"
+PRODUCT_REFINEMENT_MANIFEST = "158024e5c78bc3331b090f02e30e80db58ddce8ef2a687cee1f96c8e7ae5f1fd"
+# PR #129 postflight succeeded on run 48951584419 (Issue #41 comment 7648116998).
+ACTIVE = "2cdba9c4-216c-4ca0-8fb7-48c5e3292647"
+ACTIVE_COMMIT = "8e5f3b2a62d723a7a7809117da5fb2b62a9ddaa9"
+ACTIVE_RUN = "48951584419"
+ACTIVE_MANIFEST = "5ee9eef267b4aa991c1d2596975159df60876b61a90537a7a7ec40e253bdb0b3"
 EXPECTED = RETAINED | {
     "3ecb0676-8e19-4e92-a11d-bf0152e0e697", "2625c927-a4c1-447f-bda4-2d7bc003524b",
     "4dc3d3cf-d49e-4868-be63-5111f45b8108", "9217693d-b130-4170-91a9-5d3219a3b0d0",
-    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS, EARLY_ACCESS, DIAGNOSTIC_RELEASE, ACTIVE,
+    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS, EARLY_ACCESS, DIAGNOSTIC_RELEASE, PRODUCT_REFINEMENT, ACTIVE,
 }
 PREVIOUS_ENTRIES = {
     "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
@@ -69,7 +74,7 @@ DIAGNOSTIC_ENTRIES = {
 }
 
 
-ACTIVE_ENTRIES = {
+PRODUCT_REFINEMENT_ENTRIES = {
     "404.html": PREVIOUS_ENTRIES["404.html"],
     "_headers": PREVIOUS_ENTRIES["_headers"],
     "licenses/THIRD-PARTY.txt": PREVIOUS_ENTRIES["licenses/THIRD-PARTY.txt"],
@@ -78,6 +83,18 @@ ACTIVE_ENTRIES = {
     "assets/index-B4EUYPRu.js": "a7a46e106acb1d347b850b6b6b02110d88ac7c18ae6d49f8ce67b2d2b56f0ea0",
     "assets/index-DLTGhNvJ.css": "d29cd674819d7b4797ccc54548b5cb1925e5686b877b2b3222c59c2a67f37b5f",
     "index.html": "742e1e47adfe9aa99e4422640bac17ed6def812ad120b540aa5911b28a60dc2d",
+}
+
+
+ACTIVE_ENTRIES = {
+    "404.html": PREVIOUS_ENTRIES["404.html"],
+    "_headers": PREVIOUS_ENTRIES["_headers"],
+    "licenses/THIRD-PARTY.txt": PREVIOUS_ENTRIES["licenses/THIRD-PARTY.txt"],
+    "assets/hosted-app-C-R4uR2T.css": "557c734c5b4a552e9ee7f6ff1c6fed93b1cc3d7a87ab9d3232a9def4c2f02519",
+    "assets/hosted-app-C1pfE95K.js": "9194689db041eddecef54684e3c72ee34dfce3a15ee6e1a4e4f52a27bbce5240",
+    "assets/index-CkEG_hMX.js": "a0c9f2fde4cbd6c00f875e7761ddcc34abe909a2e627296388c0b4b162f3bf89",
+    "assets/index-DLTGhNvJ.css": "d29cd674819d7b4797ccc54548b5cb1925e5686b877b2b3222c59c2a67f37b5f",
+    "index.html": "8c3e6362184df1ff3ddbfaac06694fe63c2aea0b65c1bdd286a7e8a9820cb631",
 }
 
 
@@ -96,6 +113,8 @@ def verify_retained(service, deployments, identifier, commit, run, manifest, ent
 def verify_predecessors(service, deployments, *, canonical):
     verify_retained(service, deployments, ACTIVE, ACTIVE_COMMIT, ACTIVE_RUN, ACTIVE_MANIFEST, ACTIVE_ENTRIES,
                     canonical=canonical)
+    verify_retained(service, deployments, PRODUCT_REFINEMENT, PRODUCT_REFINEMENT_COMMIT, PRODUCT_REFINEMENT_RUN,
+                    PRODUCT_REFINEMENT_MANIFEST, PRODUCT_REFINEMENT_ENTRIES)
     verify_retained(service, deployments, DIAGNOSTIC_RELEASE, DIAGNOSTIC_COMMIT, DIAGNOSTIC_RUN,
                     DIAGNOSTIC_MANIFEST, DIAGNOSTIC_ENTRIES)
     verify_retained(service, deployments, EARLY_ACCESS, EARLY_ACCESS_COMMIT, EARLY_ACCESS_RUN,

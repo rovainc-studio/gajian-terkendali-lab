@@ -28,6 +28,7 @@ import { MvpGuide } from './MvpGuide';
 import { budgetGroups, canArchive, categoryColors, categoryIcons, defaultCategory } from '../src/native-preview/categories';
 import type { Category, CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
+import './spacing.css';
 import './style.css';
 import './editorial.css';
 import './visual-grid.css';
@@ -1093,16 +1094,18 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
                 document.querySelector<HTMLInputElement>('section[aria-labelledby="transaction"] form input[name="amount"]')?.focus();
               }}><span className="product-quick-icon"><ProductGlyph name={kind} /></span><span>{shortKinds[kind]}</span></Button>)}
           </div>}
-          <div className="product-cycle">
-            <div className="product-cycle-head">
-              <span className="product-ledger-icon"><ProductGlyph name="plan" /></span>
-              <div><h3>Siklus gajian</h3>
-                <p>{cycle ? dateLabel(cycle.start) : 'Belum ada jadwal gajian'}</p>
-              </div>
-            </div>
-            {cycle && <p className="product-cycle-next">Gajian berikutnya {dateLabel(cycle.end)}</p>}
-            <Button variant="quiet" onClick={() => openView('plan')}>Buka Rencana</Button>
-          </div>
+          <button type="button" className="product-cycle" aria-label="Siklus gajian, buka Rencana" aria-describedby="product-cycle-dates"
+            onClick={() => openView('plan')}>
+            <span className="product-ledger-icon"><ProductGlyph name="plan" /></span>
+            <span className="product-cycle-copy">
+              <strong>Siklus gajian</strong>
+              <span id="product-cycle-dates">{cycle ? <>{dateLabel(cycle.start)} – {dateLabel(cycle.end)}</> : 'Belum ada jadwal gajian'}</span>
+            </span>
+            <svg className="product-glyph product-cycle-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </button>
           <ProductInsights state={state} records={reportRecords} tracked={report.tracked} operational={report.operational} openReports={mode => {
             setReportShortcut(current => ({ mode, revision: current.revision + 1 }));
             openView('reports');
@@ -1115,18 +1118,20 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             {entries.length ? ledger(entries.slice(0, 5)) : <p className="product-empty">Pemasukan, pengeluaran, dan transfer akan muncul di sini.</p>}
           </section>
           <div className="product-accounts">
-            <h3>Saldo rekening</h3>
-            <dl className="product-account-list">{accountBalances('operational').map(row => <div key={row.id}>
-              <dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd>
-            </div>)}</dl>
-            {!!accountBalances('savings').length && <>
+            <div className="product-account-group">
+              <h3>Saldo rekening</h3>
+              <dl className="product-account-list">{accountBalances('operational').map(row => <div key={row.id}>
+                <dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd>
+              </div>)}</dl>
+            </div>
+            {!!accountBalances('savings').length && <div className="product-account-group">
               <h3>Kantong tabungan</h3>
               <dl className="product-account-list">{accountBalances('savings').map(row => <div key={row.id}>
                 <dt>{accountName(row.id)}</dt><dd>{money(row.amount)}</dd>
               </div>)}</dl>
-            </>}
+            </div>}
             {visibleAccounts.length < state.accounts.length && <p>Total kas tetap mencakup rekening tersembunyi.</p>}
-            <dl className="product-reconciliation"><div><dt>Selisih</dt><dd>{money(report.difference)}</dd></div></dl>
+            <dl className="product-reconciliation"><div><dt>Selisih pencatatan</dt><dd>{money(report.difference)}</dd></div></dl>
           </div>
         </section>
       </>)}

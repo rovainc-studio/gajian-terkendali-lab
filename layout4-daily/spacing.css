@@ -1,0 +1,17 @@
+:root {
+  --gt-space-1: 4px;
+  --gt-space-2: 8px;
+  --gt-space-3: 12px;
+  --gt-space-4: 16px;
+  --gt-space-5: 20px;
+  --gt-space-6: 24px;
+
+  --gt-page-gutter: var(--gt-space-4);
+  --gt-card-padding: var(--gt-space-4);
+  --gt-card-gap: var(--gt-space-3);
+  --gt-heading-gap: var(--gt-space-4);
+  --gt-section-gap: var(--gt-space-5);
+  --gt-row-padding: var(--gt-space-3);
+  --gt-label-gap: var(--gt-space-1);
+  --gt-card-radius: var(--gt-space-4);
+}
