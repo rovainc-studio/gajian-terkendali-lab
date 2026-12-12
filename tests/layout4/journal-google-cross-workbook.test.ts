@@ -57,6 +57,25 @@ describe('probe Google lintas workbook dengan transport tiruan', () => {
     expect(await b.verify()).toBe(true);
   });
 
+  it('memulihkan pointer tiga workbook saat ACK slot aktif hilang tanpa mengulang batch', async () => {
+    const google = fake();
+    const interrupted: Send = async call => {
+      const response = await google.send(call);
+      if (call.channel === 'writes' &&
+        JSON.parse(call.body!).requests[0].createDeveloperMetadata.developerMetadata.metadataId === 3) {
+        throw Error('ACK slot aktif hilang');
+      }
+      return response;
+    };
+    const a = await prepareCrossWorkbookProbe(interrupted, owner, fixture);
+    const b = await prepareCrossWorkbookProbe(google.send, owner, fixture);
+    await expect(a.run()).rejects.toThrow('ACK slot aktif hilang');
+    expect(a.wonAttempt()).toBe(true);
+    expect(await a.verify()).toBe(true);
+    expect(await b.verify()).toBe(true);
+    expect(google.writes).toEqual([fixture.control, fixture.control, fixture.control]);
+  });
+
   it('menolak marker yang tidak terikat sebelum tulis', async () => {
     const google = fake();
     google.changeMarker();

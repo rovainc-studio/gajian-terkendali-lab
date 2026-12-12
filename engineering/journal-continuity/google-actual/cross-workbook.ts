@@ -7,6 +7,33 @@ import { readFixtureReceipt, sheetsFixtureControl, verifyFixtureFile } from './s
 
 export type FixtureSelection = Readonly<{ marker: string; parent: string; control: string; successor: string }>;
 
+export async function discoverCrossWorkbookFixture(send: Send, marker: string): Promise<FixtureSelection> {
+  check(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(marker), 'Marker setup tidak sah.');
+  const query = new URLSearchParams({
+    q: "trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet' and appProperties has { key='gt2Continuity' and value='" + marker + "' }",
+    fields: 'nextPageToken,incompleteSearch,files(id,appProperties)',
+    pageSize: '4',
+  });
+  const found = await send({ channel: 'drive', url: 'https://www.googleapis.com/drive/v3/files?' + query }) as {
+    nextPageToken?: string;
+    incompleteSearch?: boolean;
+    files?: { id?: string; appProperties?: { gt2Continuity?: string; gt2FixturePart?: string } }[];
+  };
+  check(!found.incompleteSearch && !found.nextPageToken && found.files?.length === 3,
+    'Tiga fixture unik belum ditemukan. Jangan ulangi setup.');
+  const byPart = new Map<string, string>();
+  for (const file of found.files) {
+    const part = file.appProperties?.gt2FixturePart;
+    check(typeof file.id === 'string' && /^[A-Za-z0-9_-]{15,150}$/.test(file.id) &&
+      file.appProperties?.gt2Continuity === marker && part && ['parent', 'control', 'successor'].includes(part) &&
+      !byPart.has(part), 'Marker atau peran fixture bentrok. Jangan ulangi setup.');
+    byPart.set(part, file.id);
+  }
+  const parent = byPart.get('parent')!, control = byPart.get('control')!, successor = byPart.get('successor')!;
+  check(new Set([parent, control, successor]).size === 3, 'ID fixture ganda.');
+  return { marker, parent, control, successor };
+}
+
 export async function prepareCrossWorkbookProbe(send: Send, ownerId: string, selection: FixtureSelection) {
   const { parent, successor, control, marker } = selection;
   check(new Set([parent, successor, control]).size === 3 && /^[a-f0-9-]{36}$/.test(marker),

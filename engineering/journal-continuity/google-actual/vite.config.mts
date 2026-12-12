@@ -28,7 +28,12 @@ const setupLock = process.env.GT2_CONTINUITY_SETUP_LOCK;
 if (setupLock && (cross || resumeFile || process.env.GT2_CONTINUITY_CROSS_WRITE !== '1')) {
   throw Error('Setup fixture tidak diotorisasi untuk mode ini.');
 }
-const marker = cross?.marker ?? resumeMarker ?? randomUUID();
+const crossResume = process.env.GT2_CONTINUITY_CROSS_RESUME;
+if (crossResume && (setupLock || cross || resumeFile || process.env.GT2_CONTINUITY_CROSS_WRITE !== '1' ||
+  !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(crossResume))) {
+  throw Error('Resume lintas workbook tidak sah.');
+}
+const marker = cross?.marker ?? crossResume ?? resumeMarker ?? randomUUID();
 const deadline = Date.now() + 20 * 60_000;
 const allowed = new Set(['A', 'B']);
 const ready = new Set<string>();
@@ -41,6 +46,7 @@ let id: string | undefined = cross?.control ?? resumeFile;
 let startAt: number | undefined;
 let dropped = false;
 let stopped = false;
+const events: { action: string; role: string; outcome: string }[] = [];
 
 export default defineConfig(({ command }) => {
   if (command !== 'serve') throw Error('Probe ini hanya dapat dijalankan pada loopback.');
@@ -50,7 +56,8 @@ export default defineConfig(({ command }) => {
     define: { 'import.meta.env.GT2_CONTINUITY_CLIENT': JSON.stringify(client),
       'import.meta.env.GT2_CONTINUITY_OWNER': JSON.stringify(ownerHash),
       'import.meta.env.GT2_CONTINUITY_CROSS': JSON.stringify(cross ?? null),
-      'import.meta.env.GT2_CONTINUITY_SETUP': JSON.stringify(Boolean(setupLock)) },
+      'import.meta.env.GT2_CONTINUITY_SETUP': JSON.stringify(Boolean(setupLock)),
+      'import.meta.env.GT2_CONTINUITY_CROSS_RESUME': JSON.stringify(Boolean(crossResume)) },
     server: { host: 'localhost', port: 5173, strictPort: true, hmr: false, ws: false, cors: false, forwardConsole: false,
       fs: { allow: [fileURLToPath(new URL('../../../', import.meta.url))] },
       headers: { 'Cache-Control': 'no-store', 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups', 'Referrer-Policy': 'no-referrer',
@@ -65,7 +72,8 @@ export default defineConfig(({ command }) => {
           if (request.url !== '/coordinate') return next();
           response.setHeader('Content-Type', 'application/json');
           const finish = () => response.end(JSON.stringify({ marker, deadline, id, startAt, dropped,
-            ready: ready.size === 2, races, crossWinners: crossResults.size === 2 ? [...crossResults.values()].filter(Boolean).length : null, complete: recovered.size === 2, stopped }));
+            ready: ready.size === 2, races, events, crossWinners: crossResults.size === 2 ? [...crossResults.values()].filter(Boolean).length : null, complete: recovered.size === 2, stopped }));
+          let event = { action: 'request', role: '-', outcome: 'rejected' };
           try {
             if (request.method === 'GET') return finish();
             if (request.method !== 'POST' || request.headers.origin !== origin ||
@@ -76,12 +84,14 @@ export default defineConfig(({ command }) => {
               if (raw.length > 550) throw Error();
             }
             const { action, role, data } = JSON.parse(raw);
+            event = { action: typeof action === 'string' && /^[a-z-]{1,20}$/.test(action) ? action : 'invalid',
+              role: allowed.has(role) ? role : '-', outcome: stopped ? 'stopped' : 'rejected' };
             if (!allowed.has(role) || stopped) throw Error();
             switch (action) {
               case 'ready': if (ready.has(role)) throw Error(); ready.add(role); break;
               case 'claim': if (role !== 'A' || ready.size !== 2 || attempted) throw Error(); attempted = true; break;
               case 'file': if (role !== 'A' || !attempted || id || !/^[A-Za-z0-9_-]{15,150}$/.test(data)) throw Error(); id = data; break;
-              case 'armed': if (!id || armed.has(role)) throw Error(); armed.add(role); if (armed.size === 2) startAt = Date.now() + 2_500; break;
+              case 'armed': if ((!id && !crossResume) || armed.has(role)) throw Error(); armed.add(role); if (armed.size === 2) startAt = Date.now() + 2_500; break;
               case 'race': if (!startAt || races[role] || typeof data?.accepted !== 'boolean' || !allowed.has(data.winner)) throw Error();
                 races[role] = { accepted: data.accepted, winner: data.winner }; break;
               case 'lost': if (role !== 'A' || !races.A || !races.B || dropped) throw Error(); dropped = true; break;
@@ -91,12 +101,15 @@ export default defineConfig(({ command }) => {
                 writeFileSync(setupLock, JSON.stringify({ marker, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 });
                 attempted = true;
                 break;
-              case 'cross-result': if (!cross || !startAt || crossResults.has(role) || typeof data !== 'boolean') throw Error(); crossResults.set(role, data); break;
+              case 'cross-result': if ((!cross && !crossResume) || !startAt || crossResults.has(role) || typeof data !== 'boolean') throw Error(); crossResults.set(role, data); break;
               case 'stop': stopped = true; break;
               default: throw Error();
             }
+            event.outcome = "accepted";
+            if (events.length < 24) events.push(event);
             return finish();
           } catch {
+            if (events.length < 24) events.push(event);
             response.statusCode = 409;
             return response.end('{}');
           }
