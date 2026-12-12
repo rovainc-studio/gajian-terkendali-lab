@@ -49,12 +49,12 @@ export class ProofHttp {
   readonly counts = { drive: 0, reads: 0, writes: 0, sentBytes: 0, receivedBytes: 0, statuses: {} as Record<string, number> };
   private busy = false;
   private stopped = false;
-  private nextRequest = 0;
+  private readonly nextRequest: Record<Call['channel'] | 'shared', number> = { drive: 0, reads: 0, writes: 0, shared: 0 };
 
   constructor(private readonly session: GoogleSession, private readonly deadline: number,
     private readonly signal: AbortSignal, private readonly fetcher: typeof fetch,
     private readonly clock = Date.now, private readonly sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms)),
-    private readonly budget: Readonly<Record<Call['channel'], number>> = CAP, private readonly requestGap = 2100,
+    private readonly budget: Readonly<Record<Call['channel'], number>> = CAP, private readonly requestGap: number | Readonly<Record<Call['channel'], number>> = 2100,
     private readonly allowFileListing = false) {}
 
   private checkWindow(extraMs = 0) {
@@ -78,17 +78,19 @@ export class ProofHttp {
       (call.body !== undefined) === (onDriveCreate || writes || rangeRead), 'Metode atau anggaran endpoint dummy tidak cocok.');
     check(!this.busy, 'Satu permintaan aktif per profil dummy.');
     check(!call.body || bytes(call.body) <= LIMIT.batchBytes, 'Permintaan dummy melampaui batas byte.');
+    const lane = typeof this.requestGap === 'number' ? 'shared' : call.channel;
+    const gap = typeof this.requestGap === 'number' ? this.requestGap : this.requestGap[call.channel];
     this.busy = true;
     try {
       for (let attempt = 0; ; attempt++) {
-        const delay = Math.max(0, this.nextRequest - this.clock());
+        const delay = Math.max(0, this.nextRequest[lane] - this.clock());
         this.checkWindow(delay);
         if (delay) await this.sleep(delay);
         this.checkWindow();
         check(this.counts[call.channel] < this.budget[call.channel], 'Batas permintaan profil dummy tercapai.');
         this.counts[call.channel]++;
         this.counts.sentBytes += bytes(call.body ?? '');
-        this.nextRequest = this.clock() + this.requestGap;
+        this.nextRequest[lane] = this.clock() + gap;
         let response: Response;
         try {
           response = await this.fetcher(call.url, {
@@ -114,7 +116,7 @@ export class ProofHttp {
         if (response.status !== 429 || !safe || attempt >= 2 || !Number.isFinite(retryAt) || retryAt > 5000) {
           throw new ProofHttpError(response.status, call.channel);
         }
-        this.nextRequest = Math.max(this.nextRequest, this.clock() + retryAt);
+        this.nextRequest[lane] = Math.max(this.nextRequest[lane], this.clock() + retryAt);
       }
     } finally { this.busy = false; }
   };

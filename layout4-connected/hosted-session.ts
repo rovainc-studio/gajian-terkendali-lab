@@ -1,4 +1,5 @@
 import { Layout4 } from '../engineering/layout4/client';
+import type { AdoptedHistory } from '../engineering/layout4/client';
 import type { Setup } from '../engineering/layout4/finance';
 import { openIndexedDevice } from '../engineering/layout4/indexed-device';
 import { ProofHttp, ProofHttpAuthorizationExpired, ProofHttpError } from '../engineering/layout4/sheets-proof/http';
@@ -27,7 +28,7 @@ export class HostedAccountMismatch extends Error {
 
 export async function hostedConnection(token: GoogleSession, signal: AbortSignal, expectedIdentity?: string, serverIdentity?: string) {
   const http = new ProofHttp(token, token.expiresAt, signal, (input, init) => fetch(input, init), Date.now, undefined,
-    { drive: 360, reads: 600, writes: 180 }, 1100, true);
+    { drive: 360, reads: 600, writes: 180 }, { drive: 250, reads: 1100, writes: 1100 }, true);
   const request: Send = async call => {
     try {
       return await http.send(call);
@@ -92,9 +93,10 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
     const device = await openIndexedDevice(pinned.binding, true, 'hosted');
     try {
       const client = new Layout4(pinned, device);
-      const outcome = await client.adoptOwnedWorkbook();
+      let replayed: AdoptedHistory | undefined;
+      const outcome = await client.adoptOwnedWorkbook(history => { replayed = history; });
       signal.throwIfAborted();
-      return { client, outcome, spreadsheetUrl, provisioned, close: () => device.close() };
+      return { client, outcome, replayed, spreadsheetUrl, provisioned, close: () => device.close() };
     } catch (error) {
       device.close();
       if (error instanceof SheetsWorkbookError && error.code !== 'GT2-BOOK') {

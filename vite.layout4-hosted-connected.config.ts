@@ -36,7 +36,11 @@ export default defineConfig(({ command, mode }) => {
         }
         const source = await Promise.all(['react', 'react-dom', 'scheduler', '@noble/hashes'].map(async name =>
           name + '\n' + await readFile(at('./node_modules/' + name + '/LICENSE'), 'utf8')));
-        this.emitFile({ type: 'asset', fileName: 'licenses/THIRD-PARTY.txt', source: source.join('\n\n') });
+        const notices = await readFile(at('./public/licenses/THIRD_PARTY_NOTICES.txt'), 'utf8');
+        const solar = notices.slice(notices.indexOf('SOLAR ICONS'), notices.indexOf('REACT, REACT DOM')).trim();
+        const solarLicense = await readFile(at('./public/licenses/CC-BY-4.0.txt'), 'utf8');
+        this.emitFile({ type: 'asset', fileName: 'licenses/THIRD-PARTY.txt',
+          source: [...source, solar, solarLicense].join('\n\n') });
       },
       async closeBundle() {
         await Promise.all([

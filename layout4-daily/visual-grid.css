@@ -399,7 +399,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   display: flex; justify-content: center; align-items: center; width: 40px; height: 32px;
   border-radius: 12px; flex: 0 0 auto; color: inherit;
 }
-.product-shell .product-nav .product-glyph { width: 21px; height: 21px; transform: none; }
+.product-shell .product-nav .product-glyph { width: 20px; height: 20px; transform: none; }
 .product-shell .product-nav .button[aria-current] { color: var(--action); font-weight: 600; background: transparent; }
 .product-shell .product-nav .button[aria-current] .product-nav-icon { background: var(--tint); }
 .product-shell .product-nav .button[data-view="entry"] { background: transparent; color: var(--muted); }
@@ -445,6 +445,24 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   }
 }
 .product-shell .product-ledger-icon .product-glyph { width: 20px; height: 20px; }
+.product-shell .product-icon-definitions { position: absolute; inline-size: 0; block-size: 0; overflow: hidden; pointer-events: none; }
+.product-shell .product-release-label { color: var(--muted); font-weight: 600; }
+.product-shell .product-debt-registration {
+  display: grid;
+  gap: var(--gt-space-3);
+  justify-items: start;
+}
+.product-shell .product-debt-registration > .fields { inline-size: 100%; margin: 0; }
+.product-shell .product-debt-registration .product-debt-checkbox {
+  min-block-size: 44px;
+  gap: var(--gt-space-2);
+  margin: 0;
+  padding-block: var(--gt-space-2);
+}
+.product-shell .product-debt-checkbox input { flex: none; margin: 0; }
+@media (max-width: 767px) {
+  .product-shell .product-nav .product-glyph { width: 24px; height: 24px; }
+}
 
 .product-shell .product-flow-legend { display: flex; gap: var(--gt-card-gap); flex-wrap: wrap; font-size: .8rem; }
 .product-shell .product-flow-legend span::before { content: ''; display: inline-block; width: .65em; height: .65em; margin-inline-end: .35em; border-radius: 50%; }

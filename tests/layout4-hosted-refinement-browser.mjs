@@ -145,6 +145,11 @@ try {
       await click(page, 'Lanjutkan dengan Google');
       await auth.getByRole('status').filter({ hasText: 'Memverifikasi koneksi Google' }).waitFor();
       await appReady(page);
+      await page.locator('.product-header').getByText('Early Access', { exact: true }).waitFor();
+      assert(await page.locator('.product-nav .button[aria-current] svg').first().evaluate(icon => {
+        const href = icon.querySelector('use')?.getAttribute('href');
+        return href === '#home-2-bold-duotone' && !!document.getElementById(href.slice(1)) && icon.getBBox().width > 0;
+      }));
       for (const figure of ['Rp3.847.500', 'Rp650.000', 'Rp4.497.500', 'Rp602.500']) {
         await summary(page).getByText(figure, { exact: true }).waitFor();
       }
@@ -187,6 +192,13 @@ try {
       await click(page.getByRole('navigation'), 'Riwayat');
       await page.locator('.product-history').waitFor();
       await capture(page, 'riwayat-390');
+      const [download] = await Promise.all([page.waitForEvent('download'), click(page, 'Unduh rekap transaksi')]);
+      const { readFile } = await import('node:fs/promises');
+      const csv = await readFile(await download.path(), 'utf8');
+      const [columns, ...lines] = csv.trimEnd().split('\r\n');
+      assert.equal(columns, '\uFEFFTanggal,Jenis transaksi,Kategori,Rekening transaksi,Rekening tujuan transfer,Nominal transaksi (Rp),Nominal diterima (Rp),Biaya tambahan (Rp),Debit teramati (Rp),Catatan');
+      assert.equal(lines.length, 6);
+      assert(lines.some(row => row.includes(',25000,"",0,"",')));
       await click(page.getByRole('navigation'), 'Ringkasan');
 
       const graph = page.getByRole('group', { name: 'Grafik arus kas' });
@@ -238,11 +250,20 @@ try {
       await debts.getByLabel('Cicilan bulanan (Rp, opsional)').waitFor();
       await debts.getByLabel('Tanggal mulai utang').waitFor();
       await debts.getByLabel('Tanggal jatuh tempo').waitFor();
+      const debtGap = await debts.evaluate(form => {
+        const checkbox = form.querySelector('.product-debt-checkbox').getBoundingClientRect();
+        const submit = form.querySelector('button[type=submit]').getBoundingClientRect();
+        return submit.top - checkbox.bottom;
+      });
+      assert(debtGap >= 12, 'Checkbox utang terlalu dekat dengan tombol daftar');
       await capture(page, 'utang-390');
 
       await click(page, 'Pengaturan');
       const account = page.getByRole('region', { name: 'Akun', exact: true });
       await account.getByText(fixture.email, { exact: true }).waitFor();
+      const dataLink = page.getByRole('link', { name: 'Buka penyimpanan data', exact: true });
+      assert.match(await dataLink.getAttribute('href'), /^https:\/\/docs\.google\.com\/spreadsheets\/d\//);
+      await page.getByText('Jurnal pribadi di Google Drive dikelola otomatis oleh GT2.').waitFor();
       await page.getByLabel('Tema', { exact: true }).selectOption('dark');
       await capture(page, 'pengaturan-390-gelap');
       await page.reload();
