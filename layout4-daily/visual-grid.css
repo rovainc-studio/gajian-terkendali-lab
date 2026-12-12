@@ -120,7 +120,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-mini-bars small { font-size: 10px; color: var(--muted); }
 .product-shell .product-balance-trend { margin: 16px 0 0; }
 .product-shell .product-balance-trend figcaption { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; }
-.product-shell .product-balance-trend svg { display: block; width: 100%; height: 68px; color: var(--action); }
+.product-shell .product-balance-trend svg { color: var(--action); }
 .product-shell :is(.product-plan-budget, .product-expense-detail, [aria-labelledby="pilot-reports"]) { container-type: inline-size; }
 .product-shell .product-distribution { margin: 16px 0; display: grid; gap: 12px 20px; grid-template-columns: minmax(0,1fr); align-items: center; }
 .product-shell .product-distribution figcaption { grid-column: 1 / -1; font-size: 14px; font-weight: 650; }
@@ -131,20 +131,11 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-donut-total span { display: block; color: var(--muted); font-size: 11px; }
 .product-shell .product-donut-total strong { display: block; margin-top: 4px; font-size: 17px; font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
 .product-shell .product-distribution ul { margin: 0; padding: 0; list-style: none; }
-.product-shell .product-distribution li {
-  display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
-  padding: 8px 0; overflow-wrap: anywhere;
-}
+.product-shell .product-distribution li { overflow-wrap: anywhere; }
 .product-shell .product-distribution li + li { border-top: 1px solid var(--line); }
 .product-shell .product-distribution li strong { font-variant-numeric: tabular-nums; }
 @container (min-width: 370px) {
   .product-shell .product-distribution { grid-template-columns: minmax(140px, 180px) minmax(0, 1fr); }
-  .product-shell .product-distribution li { grid-template-columns: 8px minmax(0, 1fr); }
-  .product-shell .product-distribution li strong { grid-column: 2; }
-}
-@container (min-width: 510px) {
-  .product-shell .product-distribution li { grid-template-columns: 8px minmax(0, 1fr) auto; }
-  .product-shell .product-distribution li strong { grid-column: auto; }
 }
 .product-shell .product-chart-key { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .product-shell :is(.product-chart-key, .product-donut-segment) { color: var(--in); }
@@ -408,3 +399,27 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   }
 }
 .product-shell .product-ledger-icon .product-glyph { width: 18px; height: 18px; }
+
+.product-shell .product-flow-legend { display: flex; gap: .9rem; flex-wrap: wrap; font-size: .8rem; }
+.product-shell .product-flow-legend span::before { content: ''; display: inline-block; width: .65em; height: .65em; margin-inline-end: .35em; border-radius: 50%; }
+.product-shell .product-flow-legend [data-flow="income"]::before { background: var(--in); }
+.product-shell .product-flow-legend [data-flow="expense"]::before { background: var(--out); }
+.product-shell .product-chart-max { font-size: .72rem; color: var(--muted); }
+.product-shell .product-mini-track > span:not([style*="height: 0%"]) { min-height: 2px; }
+.product-shell .product-balance-plot { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .6rem; align-items: stretch; }
+.product-shell .product-balance-plot svg { display: block; height: 100%; min-height: 6rem; width: 100%; }
+.product-shell .product-balance-scale { display: flex; flex-direction: column; justify-content: space-between; padding-block: .2rem; color: var(--muted); font-size: .69rem; }
+.product-shell .product-balance-grid { stroke: var(--line); stroke-width: 1; }
+.product-shell .product-balance-dates { display: flex; justify-content: space-between; font-size: .74rem; color: var(--muted); }
+.product-shell .product-balance-selection { font-size: .82rem; margin-block: .5rem; }
+.product-shell .product-balance-selection span { display: block; color: var(--muted); }
+.product-shell .product-balance-ends { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: .5rem; }
+.product-shell .product-balance-ends dt { font-size: .76rem; }
+.product-shell .product-balance-ends dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.product-shell .product-donut-segment[data-dimmed] { opacity: .28; }
+.product-shell .product-distribution li button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; width: 100%; gap: .45rem; align-items: center; text-align: start; background: transparent; color: inherit; border: 1px solid transparent; border-radius: .6rem; padding: .45rem .25rem; min-height: 2.75rem; font: inherit; }
+.product-shell .product-distribution li button[aria-pressed="true"] { border-color: var(--line); background: var(--surface); }
+.product-shell .product-distribution li button strong { text-align: end; }
+.product-shell .product-distribution li button small { display: block; color: var(--muted); }
+.product-shell .product-budget-obligations { border-inline-start: 2px solid var(--line); padding-inline-start: .75rem; margin-block: .85rem; }
+.product-shell .product-budget-obligations p { margin-block: .4rem; }

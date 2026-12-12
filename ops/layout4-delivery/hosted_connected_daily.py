@@ -18,14 +18,19 @@ PREVIOUS = "d539c9eb-d786-4930-b09a-37cb986e234f"
 PREVIOUS_COMMIT = "227793fbbb854874e87037c035a5bd256692d381"
 PREVIOUS_MANIFEST = "122c19823b81ab1bc4bc5005c61614449eb859f3dbf58febf298c50346d924b6"
 # The successful PR #126 postflight is recorded in Issue #41 comment 7644827247.
-ACTIVE = "5eb652b7-6b49-4594-961b-96e2eb330d47"
-ACTIVE_COMMIT = "1c5b01cc37edb09defa4dbb16a1b450cd455c9ae"
-ACTIVE_RUN = "48933133678"
-ACTIVE_MANIFEST = "d30c2721033da6287e4f13b7f1e32d908eeb2a6836987144c775edfbb89a99dd"
+EARLY_ACCESS = "5eb652b7-6b49-4594-961b-96e2eb330d47"
+EARLY_ACCESS_COMMIT = "1c5b01cc37edb09defa4dbb16a1b450cd455c9ae"
+EARLY_ACCESS_RUN = "48933133678"
+EARLY_ACCESS_MANIFEST = "d30c2721033da6287e4f13b7f1e32d908eeb2a6836987144c775edfbb89a99dd"
+# PR #127 postflight succeeded on run 48939095320. PR #124 remains the rollback.
+ACTIVE = "a45ac27e-4b32-449b-a79e-bc80644692b0"
+ACTIVE_COMMIT = "be317e2016804f9ca27110397d5aecaff0f63b05"
+ACTIVE_RUN = "48939095320"
+ACTIVE_MANIFEST = "88d45c790a65c21395cb0798188d27d45eae30839fe0b7665dc574178759b64d"
 EXPECTED = RETAINED | {
     "3ecb0676-8e19-4e92-a11d-bf0152e0e697", "2625c927-a4c1-447f-bda4-2d7bc003524b",
     "4dc3d3cf-d49e-4868-be63-5111f45b8108", "9217693d-b130-4170-91a9-5d3219a3b0d0",
-    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS, ACTIVE,
+    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS, EARLY_ACCESS, ACTIVE,
 }
 PREVIOUS_ENTRIES = {
     "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
@@ -39,13 +44,23 @@ PREVIOUS_ENTRIES = {
 }
 
 
-ACTIVE_ENTRIES = {
+EARLY_ACCESS_ENTRIES = {
     path: digest for path, digest in PREVIOUS_ENTRIES.items()
     if path not in ("index.html", "assets/hosted-app-uupEQEiO.js", "assets/index-zun3NceP.js")
 } | {
     "assets/hosted-app-DYYBWzKa.js": "46fc1d69d239e9c1c79c14b6f9bdfac3f503713c0086b065c80ef63248a99efe",
     "assets/index-D9iZyVXK.js": "d2a3abe2f6e2ef1dc671fec267bc2f128f0504efc7dc2bd5c0702624be5fb9f5",
     "index.html": "e84ecfd0f13c902c5331151fd529dd541838d9b02adda156efe631d3fe4c9be6",
+}
+
+
+ACTIVE_ENTRIES = {
+    path: digest for path, digest in PREVIOUS_ENTRIES.items()
+    if path not in ("index.html", "assets/hosted-app-uupEQEiO.js", "assets/index-zun3NceP.js")
+} | {
+    "assets/hosted-app-DobEv392.js": "f759fed1553b4e79d336bb44c1efa88280db1f8985aa5adafc0f61d535dcb661",
+    "assets/index-DUxzLb91.js": "312324ec69717ad62a04493189192f346dfe3f35d852e8a19831536e7f1eec3d",
+    "index.html": "5872685326889380ed52f82776ba0810c0ef3300cc1e36dd102c043c4e8c0f38",
 }
 
 
@@ -64,6 +79,8 @@ def verify_retained(service, deployments, identifier, commit, run, manifest, ent
 def verify_predecessors(service, deployments, *, canonical):
     verify_retained(service, deployments, ACTIVE, ACTIVE_COMMIT, ACTIVE_RUN, ACTIVE_MANIFEST, ACTIVE_ENTRIES,
                     canonical=canonical)
+    verify_retained(service, deployments, EARLY_ACCESS, EARLY_ACCESS_COMMIT, EARLY_ACCESS_RUN,
+                    EARLY_ACCESS_MANIFEST, EARLY_ACCESS_ENTRIES)
     verify_retained(service, deployments, PREVIOUS, PREVIOUS_COMMIT, "48724847200", PREVIOUS_MANIFEST, PREVIOUS_ENTRIES)
 
 

@@ -13,6 +13,7 @@ type OAuth2 = {
     client_id: string;
     scope: string;
     include_granted_scopes: boolean;
+    login_hint?: string;
     callback: (response: TokenResponse) => void;
     error_callback: (error: { type?: string }) => void;
   }): { requestAccessToken(options: { prompt: string }): void };
@@ -54,7 +55,7 @@ export function loadIdentity(): Promise<void> {
 }
 
 export function authorize(clientId: string, signal: AbortSignal,
-  prompt: '' | 'select_account' | 'select_account consent' = 'select_account consent'): Promise<GoogleSession> {
+  prompt: '' | 'select_account' | 'select_account consent' = 'select_account consent', loginHint?: string): Promise<GoogleSession> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const oauth = getOAuth();
@@ -67,6 +68,7 @@ export function authorize(clientId: string, signal: AbortSignal,
         client_id: clientId,
         scope: DRIVE_FILE_SCOPE,
         include_granted_scopes: false,
+        ...(loginHint && { login_hint: loginHint }),
         callback(response) {
           finish();
           if (signal.aborted) return;

@@ -34,6 +34,7 @@ import './visual-grid.css';
 import { HistoryFlow, PaymentBreakdown, PilotCash, PilotReports, ProductInsights, remainingPrincipal, useInstallmentBreakdown } from './pilot-finance';
 import type { DebtPaymentPayload, SummaryPeriod } from './pilot-finance';
 import type { Payment } from '../engineering/layout4/pilot-finance';
+import { budgetCategoryChoices } from './planning-report';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
 declare const __GT2_DAILY_REST__: boolean;
@@ -95,7 +96,7 @@ const productViews = {
 type ProductView = keyof typeof productViews;
 
 // Original SVG paths, consistent 24px outline family; no external icon runtime.
-type ProductIcon = ProductView | 'income' | 'expense' | 'transfer' | 'wallet' | 'savings' | 'download';
+type ProductIcon = ProductView | 'income' | 'expense' | 'transfer' | 'wallet' | 'savings' | 'download' | 'logout';
 const navigationPaths: Record<ProductIcon, string> = {
   summary: 'M3 10.5 12 3l9 7.5M5 9v10a2 2 0 0 0 2 2h3v-6h4v6h3a2 2 0 0 0 2-2V9',
   entry: 'M12 5v14M5 12h14',
@@ -104,6 +105,7 @@ const navigationPaths: Record<ProductIcon, string> = {
   debt: 'M6 3h12a1 1 0 0 1 1 1v17l-3-2-4 2-4-2-3 2V4a1 1 0 0 1 1-1zM9 8h6M9 12h6M9 16h3',
   manage: 'M4 7h14a2 2 0 0 1 2 2v10H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10M20 11h-4a2 2 0 0 0 0 4h4',
   reports: 'M4 4v15a1 1 0 0 0 1 1h15M8 16v-4m5 4V7m5 9v-6',
+  logout: 'M10 4H5v16h5m-1-8h12m-4-4 4 4-4 4',
   settings: 'M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4h4v4H9zM14 10h4v4h-4zM7 16h4v4H7z',
   income: 'M18 6 6 18M6 7v11h11',
   expense: 'M6 18 18 6M7 6h11v11',
@@ -207,6 +209,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
   const [category, setCategory] = useState(edit?.entry.draft.categoryId ?? defaultCategory(kind));
   const [amount, setAmount] = useState(edit?.entry.draft.amount ?? '');
   const [received, setReceived] = useState(edit?.entry.draft.received ?? '');
+  const [adjustReceipt, setAdjustReceipt] = useState(!!edit?.entry.draft.received && edit.entry.draft.received !== edit.entry.draft.amount);
   const [observedDebit, setObservedDebit] = useState(edit?.entry.draft.observedDebit ?? '');
   const [reviewed, setReviewed] = useState(false);
   const zeroReceipt = productFixture && kind === 'transfer' && received === '0';
@@ -277,7 +280,8 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
     breakdown.setMode('principal');
   }
 
-  const amountInput = <DailyAmount label={installment ? 'Total terdebit (Rp)' : 'Nominal (Rp)'} name="amount" required
+  const showTransfer = mvpShell && kind === 'transfer';
+  const amountInput = <DailyAmount label={installment ? 'Total terdebit (Rp)' : showTransfer ? 'Nominal kirim (Rp)' : 'Nominal (Rp)'} name="amount" required
     placeholder={mvpShell ? 'Contoh 150.000' : undefined} value={amount}
     error={amountError} onValueChange={value => { setAmount(value); setReviewed(false); }} />;
   return <form onSubmit={save} className={mvpShell ? 'product-entry' : undefined} data-kind={kind}>
@@ -306,10 +310,22 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
         <option value="">Pilih rekening</option>{options(account)}
       </Select>}
       {(!mvpShell || historical) && amountInput}
-      {pilot && kind === 'transfer' && <DailyAmount label="Nominal diterima (Rp)" value={received}
-        error={receiptError}
-        onValueChange={value => { setReceived(value); setReviewed(false); }} />}
-      {kind !== 'income' && !zeroReceipt && !installment && (mvpShell ? <details className="product-entry-details" open={!!edit && fee !== '0'}>
+      {showTransfer && !zeroReceipt && <DailyAmount label="Biaya admin (Rp)" value={fee} error={feeError} onValueChange={setFee} />}
+      {pilot && kind === 'transfer' && (showTransfer ? <div className="product-receipt">
+        {adjustReceipt ? <>
+          <DailyAmount label="Nominal diterima (Rp)" value={received}
+            error={receiptError} onValueChange={value => { setReceived(value); setReviewed(false); }} />
+          <Button variant="quiet" onClick={() => { setAdjustReceipt(false); setReceived(''); setReviewed(false); }}>
+            Samakan dengan nominal kirim
+          </Button>
+        </> : <div className="product-receipt-row"><div><span>Nominal diterima</span>
+          <strong>{nominal.ok ? money(nominal.value) : 'Rp0'}</strong></div>
+          <Button variant="quiet" onClick={() => { setAdjustReceipt(true); setReceived(nominal.ok ? nominal.value : ''); }}>
+            Ubah nominal diterima
+          </Button></div>}
+      </div> : <DailyAmount label="Nominal diterima (Rp)" value={received}
+        error={receiptError} onValueChange={value => { setReceived(value); setReviewed(false); }} />)}
+      {!showTransfer && kind !== 'income' && !zeroReceipt && !installment && (mvpShell ? <details className="product-entry-details" open={!!edit && fee !== '0'}>
         <summary>Biaya tambahan{charges.ok && BigInt(charges.value) > 0n ? ' · ' + money(charges.value) : ''}</summary>
         <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />
       </details> : <DailyAmount label="Biaya (Rp)" value={fee} error={feeError} onValueChange={setFee} />)}
@@ -322,7 +338,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
       {edit && <Input label="Alasan koreksi" value={reason} required maxLength={120} onChange={event => setReason(event.target.value)} />}
       {historical && <Input label="Rujukan transaksi lama" value={reason} required maxLength={120} onChange={event => setReason(event.target.value)} />}
     </div>
-    {!!submitPayment && !edit && !installment && <Button variant="quiet" onClick={() => {
+    {!!submitPayment && !edit && !installment && kind === 'expense' && <Button variant="quiet" onClick={() => {
       changeKind('expense');
       setCategory(installmentId);
     }}>Bayar cicilan</Button>}
@@ -336,7 +352,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
       {!debts.length && <p>Belum ada utang aktif. <Button variant="quiet" onClick={openDebts}>Buka daftar utang</Button></p>}
       {debt && <PaymentBreakdown breakdown={breakdown} />}
     </div>}
-    {kind === 'transfer' && <p>{pilot
+    {!showTransfer && kind === 'transfer' && <p>{pilot
       ? 'Kosongkan nominal diterima bila sama dengan nominal kirim. Selisih dan biaya tambahan dihitung sekali.' +
         (productFixture ? '' : ' Pembayaran dengan penerimaan Rp0 perlu ditinjau di luar alur pilot.')
       : 'Rekening tujuan menerima nominal yang sama. Biaya dibebankan ke rekening asal.'}</p>}
@@ -351,8 +367,12 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
     </div>}
     {pilot && !zeroReceipt && !amountError && !receiptError && !feeError && kind === 'transfer' &&
       /^\d+$/.test(amount) && /^\d*$/.test(received) && /^\d*$/.test(fee) &&
-      <p>Debit {money(String(BigInt(amount) + BigInt(fee || '0')))} · Kredit {money(received || amount)} · Biaya {
-        money(String(BigInt(amount) - BigInt(received || amount) + BigInt(fee || '0')))}</p>}
+      (showTransfer ? <dl className="product-transfer-summary" aria-label="Ringkasan transaksi">
+        <div><dt>Total saldo berkurang</dt><dd>{money(String(BigInt(amount) + BigInt(fee || '0')))}</dd></div>
+        <div><dt>Dana diterima</dt><dd>{money(received || amount)}</dd></div>
+        <div><dt>Biaya admin</dt><dd>{money(String(BigInt(amount) - BigInt(received || amount) + BigInt(fee || '0')))}</dd></div>
+      </dl> : <p>Debit {money(String(BigInt(amount) + BigInt(fee || '0')))} · Kredit {money(received || amount)} · Biaya {
+        money(String(BigInt(amount) - BigInt(received || amount) + BigInt(fee || '0')))}</p>)}
     {mvpShell && expenseDebit?.ok && <dl className="product-entry-total">
       <div><dt>Total debit <small>Termasuk biaya {money(fee)}</small></dt><dd>{money(expenseDebit.value)}</dd></div>
     </dl>}
@@ -372,7 +392,7 @@ function Accounts({ state, write }: { state: State; write: (intent: (stamp: Stam
       type: data.get('type') === 'savings' ? 'savings' : 'operational',
     } })))}>
       <div className="fields"><Input name="label" label="Nama rekening baru" required maxLength={60} />
-        <Select name="type" label="Jenis rekening"><option value="operational">Operasional</option><option value="savings">Simpanan</option></Select></div>
+        <Select name="type" label="Jenis rekening"><option value="operational">Operasional</option><option value="savings">Tabungan</option></Select></div>
       <Button type="submit">Buka rekening</Button>
     </form>;
   return <section aria-labelledby="accounts">
@@ -426,7 +446,10 @@ function CategoryVisual({ icon = 'list', color = 'sage' }: Partial<Pick<Category
   </>;
 }
 
-function Categories({ state, write }: { state: State; write: (intent: (stamp: Stamp) => Intent) => void }) {
+function Categories({ state, records, write }: {
+  state: State; records?: readonly RecordEntry[]; write: (intent: (stamp: Stamp) => Intent) => void;
+}) {
+  const choices = records && budgetCategoryChoices(records);
   const createCategory = <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'category', payload: {
       action: 'create', categoryId: 'kat-' + stamp.id, expectedVersion: stamp.expectedVersion,
       kind: data.get('kind') === 'income' ? 'income' : 'expense',
@@ -446,7 +469,7 @@ function Categories({ state, write }: { state: State; write: (intent: (stamp: St
         style: { name: String(data.get('label')).trim(), ...categoryVisual(data, row), budgetGroup: pilot && row.kind === 'expense' ? budgetGroup(data) : row.budgetGroup },
       } })))}>
         <Input key={row.name} name="label" label="Nama kategori" defaultValue={row.name} readOnly={row.origin === 'built-in'} required maxLength={60} />
-        {pilot && row.kind === 'expense' && <CategoryBudget value={row.budgetGroup} />}
+        {pilot && row.kind === 'expense' && <CategoryBudget key={row.id + (choices?.get(row.id) ?? row.budgetGroup)} value={choices?.get(row.id) ?? row.budgetGroup} />}
         {productFixture && row.origin === 'custom' && <CategoryVisual icon={row.icon} color={row.color} />}
         <Button type="submit">{pilot ? 'Simpan kategori' : 'Ubah nama kategori'}</Button>
       </form>}
@@ -523,7 +546,7 @@ function OpeningAndHistory({ state, version, records, write }: {
 }
 
 type ConnectedView = { client: Client; entries: Entry[]; pilotHistory?: PilotHistory;
-  readOnly?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string; spreadsheetUrl: string };
+  readOnly?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean };
   ownershipFailure: (error: unknown) => string | undefined };
 
 function App({ connected }: { connected?: ConnectedView } = {}) {
@@ -554,7 +577,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const viewHeading = useRef<HTMLHeadingElement>(null);
   const [status, setStatus] = useState(initial
     ? initial.client.device.read().state?.pending ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.'
-      : initial.hosted?.notice ?? (initial.hosted ? 'Workbook privat terverifikasi.' : 'Saldo contoh terverifikasi.')
+      : initial.hosted?.notice ?? (initial.hosted ? '' : 'Saldo contoh terverifikasi.')
     : 'Siapkan saldo contoh.');
   const [busy, setBusy] = useState(false);
   const [statusError, setStatusError] = useState(false);
@@ -1042,8 +1065,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
               <span className="product-metric-icon"><ProductGlyph name="wallet" /></span>
               <h3 id="report" className="product-sr-only" tabIndex={-1}>Laporan terverifikasi</h3>
               <dl><div><dt>Kas tersedia</dt><dd><AnimatedMoney value={report.operational} /></dd></div></dl>
-              <p className="product-metric-note">Sampai {dateLabel(state.today)} · versi {version}</p>
-              {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang berhasil diverifikasi.</p>}
+              <p className="product-metric-note">{initial?.hosted ? initial.hosted.reconnect ? 'Hubungkan ulang untuk menyinkronkan' :
+                pending || unavailable || needsRefresh ? 'Sinkronisasi perlu diperiksa' : 'Tersinkron' : <>Sampai {dateLabel(state.today)} · versi {version}</>}</p>
+              {initial?.hosted?.reconnect && <Button variant="quiet" onClick={initial.hosted.reconnect}
+                disabled={initial.hosted.busy}>Hubungkan ulang Google</Button>}
+              {(pending || unavailable || needsRefresh) && <p>Saldo terakhir yang tersinkron.</p>}
             </div>
             <div className="product-metric">
               <span className="product-metric-icon" data-kind="expense"><ProductGlyph name="expense" /></span>
@@ -1107,16 +1133,36 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {!readOnly && <div className="product-entry-slot" hidden={view !== 'summary' && view !== 'entry'}>{transactionPanel}</div>}
       </div>
       {viewPanel('settings', <>
+        {initial?.hosted && <section className="product-storage-card" aria-labelledby="product-account">
+          <h3 id="product-account">Akun</h3>
+          <p>{initial.hosted.email}</p>
+          <div className="controls">
+            {initial.hosted.reconnect && <Button onClick={initial.hosted.reconnect} disabled={initial.hosted.busy}>Hubungkan ulang Google</Button>}
+            <Button onClick={initial.hosted.logout} disabled={initial.hosted.busy}><ProductGlyph name="logout" /> Logout</Button>
+          </div>
+        </section>}
+        <section className="product-storage-card" aria-labelledby="product-appearance">
+          <h3 id="product-appearance">Tampilan</h3>
+      <Select label="Tema" value={theme} onChange={event => {
+        const selected = event.target.value as Theme;
+        setTheme(selected);
+        if (__GT2_DAILY_CONNECTED__ && __GT2_HOSTED_CONNECTED__) {
+          try { localStorage.setItem(themePreference, selected); } catch { /* Device storage is optional. */ }
+        }
+      }}>
+        <option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option>
+      </Select>
+        </section>
         <section className="product-shortcuts" aria-label="Pengelolaan dan laporan">
           {!readOnly && <Button onClick={() => openView('manage')}><ProductGlyph name="manage" /> Kelola</Button>}
           <Button onClick={() => openView('reports')}><ProductGlyph name="reports" /> Laporan</Button>
         </section>
         {initial?.hosted && <section className="product-storage-card" aria-labelledby="product-storage">
           <h3 id="product-storage">Penyimpanan pribadi</h3>
-          <p>Google Sheets · Workbook privat milik akun Google Anda.</p>
+          <p>Jurnal pribadi di Google Drive.</p>
           {pending || unavailable || needsRefresh
           ? <p role="status">Periksa jurnal untuk memastikan status simpan terbaru.</p>
-          : <p>Checkpoint terverifikasi · versi {version} · {remainingChanges ?? 0} perubahan tersisa.</p>}
+          : <p>Tersinkron · {remainingChanges ?? 0} perubahan tersisa.</p>}
           <a className="button secondary" href={initial.hosted.spreadsheetUrl} target="_blank" rel="noopener noreferrer">Buka spreadsheet</a>
         </section>}
         <MvpGuide mode={initial?.hosted ? 'hosted' : hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
@@ -1207,7 +1253,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {!readOnly && viewPanel('manage', editable(<>
         <Accounts state={state} write={write} />
         <PilotCash mvp section="adjustment" state={state} write={write} version={version} productFixture={productFixture} />
-        <Categories state={state} write={write} />
+        <Categories state={state} records={reportRecords} write={write} />
         {productFixture && <OpeningAndHistory state={state} version={version} records={reportRecords} write={write} />}
       </>))}
       {viewPanel('reports', control(<PilotReports key={reportShortcut.revision} initialMode={reportShortcut.mode} section="report"
@@ -1246,20 +1292,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <div>
         <h1>Gajian Terkendali</h1>
         <p>{hostedQc ? 'Latihan dengan data fiktif. Perubahan hanya ada di tab ini.' :
-          initial?.hosted ? 'Workbook Google privat · Alpha' :
+          initial?.hosted ? 'Akses awal. Gunakan data fiktif.' :
           initial?.readOnly ? 'Workbook latihan · baca saja' : 'Workbook latihan terhubung'}</p>
         </div>
       </div>
       <div className="product-header-actions">
-      <Select label="Tema" value={theme} onChange={event => {
-        const selected = event.target.value as Theme;
-        setTheme(selected);
-        if (__GT2_DAILY_CONNECTED__ && __GT2_HOSTED_CONNECTED__) {
-          try { localStorage.setItem(themePreference, selected); } catch { /* Device storage is optional. */ }
-        }
-      }}>
-        <option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option>
-      </Select>
         {state && client && <Button className="product-mobile-settings" variant="quiet" aria-label="Pengaturan"
           aria-current={view === 'settings' ? 'page' : undefined} onClick={() => openView('settings')}><ProductGlyph name="settings" /></Button>}
       </div>
@@ -1277,7 +1314,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         : `${remainingChanges} perubahan tersisa. Simpan arsip jurnal sebelum mencapai batas.`}</p>
       <Button onClick={() => backup('arsip')} disabled={busy || pending || unavailable || needsRefresh}>Unduh arsip jurnal</Button>
     </div>}
-    <div className={mvpShell ? 'product-status' : undefined}
+    {(!initial?.hosted || !!status || busy || pending) && <div className={mvpShell ? 'product-status' : undefined}
       data-tone={pending || needsRefresh ? 'warning' : unavailable || statusError ? 'danger' : status === 'Perubahan terverifikasi.' ? 'success' : undefined}
       data-attention={pending || unavailable || needsRefresh ? 'true' : undefined}>
       <p role={mvpShell && statusError && !pending ? 'alert' : 'status'}>
@@ -1286,10 +1323,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="m4.5 10 3.5 3.5 7.5-7.5" />
         </svg>}
-        {mvpShell && busy ? 'Sedang memverifikasi…' : status}
+        {mvpShell && busy ? initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
+          initial?.hosted && status === 'Perubahan terverifikasi.' ? 'Tersimpan' : status}
       </p>
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
-    </div>
+    </div>}
     {__GT2_DAILY_CONNECTED__ && (!mvpShell || !state || needsRefresh) ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>
       Perbarui checkpoint
     </Button> : null}
@@ -1373,7 +1411,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         </section>
         {!initial?.readOnly && <>
           <Accounts state={state} write={write} />
-          <Categories state={state} write={write} />
+          <Categories state={state} records={reportRecords} write={write} />
           <Payday key={refreshEpoch} state={state} write={write} />
         </>}
         {pilot && <>

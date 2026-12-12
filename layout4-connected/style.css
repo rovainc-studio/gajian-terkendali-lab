@@ -62,3 +62,8 @@
   color: var(--action-ink);
   background: var(--action);
 }
+
+.connected-login-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.connected-login-actions > :is(p, button) { margin: 0; }
+.connected-login-actions > p { flex-basis: 100%; }
+.connected-alpha-note { color: var(--muted); font-size: .9rem; }

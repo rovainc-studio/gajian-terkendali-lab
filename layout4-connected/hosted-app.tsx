@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { ComponentType, FormEvent } from 'react';
 import type { CheckpointDevice, Layout4, WorkbookTransport } from '../engineering/layout4/client';
 import { initialState } from '../engineering/layout4/finance';
-import type { Setup } from '../engineering/layout4/finance';
+import type { Setup, State } from '../engineering/layout4/finance';
 import { SheetsWorkbookError } from '../engineering/layout4/sheets-proof/protocol';
-import { check } from '../engineering/layout4/wire';
+import { check, decode } from '../engineering/layout4/wire';
+import { allocate, basisFor, budgetPresets, cycleAt } from '../engineering/m3_1-native/payday-plan';
+import type { BudgetPreset } from '../engineering/m3_1-native/payday-plan';
+import { parseIdr } from '../engineering/m3_1-native/money';
 import { resolveBusinessDate } from '../engineering/m3_1-native/business-date';
 import { authorize, loadIdentity } from '../src/google/oauth';
 import type { GoogleSession } from '../src/google/oauth';
-import { Button, Input } from '../src/m2/ui';
+import { Button, Input, Select } from '../src/m2/ui';
 import { RupiahField } from '../layout4-daily/rupiah-field';
 import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError, hostedVersionCap } from './hosted-session';
 import { beginPersistentAuth, closePersistentAuth, restorePersistentAuth } from './persistent-auth';
@@ -21,7 +24,10 @@ type Client = Layout4<WorkbookTransport, CheckpointDevice>;
 type Connection = Awaited<ReturnType<typeof hostedConnection>>;
 type Active = Awaited<ReturnType<Connection['open']>>;
 const accountKey = 'gt2-hosted-tab-account';
+const hintKey = 'gt2-hosted-tab-google-hint';
 const logoutKey = 'gt2-hosted-logout-pending';
+const alphaCopy = { notice: 'Akses awal. Gunakan data fiktif.' };
+const productCopy = { title: 'Gajian Terkendali', tagline: 'Atur keuanganmu, mulai dari gajian.' };
 const persistent = typeof __GT2_PERSISTENT_HOSTED_SESSION__ === 'boolean' && __GT2_PERSISTENT_HOSTED_SESSION__;
 
 function workbookRecovery(error: SheetsWorkbookError) {
@@ -45,13 +51,20 @@ function tabAccount() {
   } catch { return undefined; }
 }
 
+function loginHint(identity: string) {
+  try {
+    const hint = JSON.parse(sessionStorage.getItem(hintKey) ?? 'null') as { identity?: string; email?: string } | null;
+    return hint?.identity === identity && typeof hint.email === 'string' ? hint.email : undefined;
+  } catch { return undefined; }
+}
+
 function pendingLogout() {
   try { return sessionStorage.getItem(logoutKey) === '1'; } catch { return false; }
 }
 
 export function hostedApp<Entry, History>(
   Daily: ComponentType<{ connected?: { client: Client; entries: Entry[]; pilotHistory?: History;
-    hosted?: { limit: number; notice?: string; spreadsheetUrl: string }; ownershipFailure: (error: unknown) => string | undefined } }>,
+    hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean }; ownershipFailure: (error: unknown) => string | undefined } }>,
   history: (client: Client) => Promise<{ entries: Entry[]; pilotHistory: History }>,
 ) {
   function Hosted() {
@@ -61,7 +74,7 @@ export function hostedApp<Entry, History>(
     const [workbookBlocked, setWorkbookBlocked] = useState(false);
     const [busy, setBusy] = useState(false);
     const [connection, setConnection] = useState<Connection>();
-    const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History }>();
+    const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History; email: string }>();
     const [account, setAccount] = useState(() => supported ? tabAccount() : undefined);
     const [chooseAccount, setChooseAccount] = useState(false);
     const [reconnect, setReconnect] = useState(false);
@@ -108,11 +121,16 @@ export function hostedApp<Entry, History>(
       return () => window.clearTimeout(timer);
     }, [expiresAt]);
 
-    function rememberAccount(identity?: string) {
+    function rememberAccount(identity?: string, email?: string) {
       setAccount(identity);
       try {
-        if (identity === undefined) sessionStorage.removeItem(accountKey);
-        else sessionStorage.setItem(accountKey, identity);
+        if (identity === undefined) {
+          sessionStorage.removeItem(accountKey);
+          sessionStorage.removeItem(hintKey);
+        } else {
+          sessionStorage.setItem(accountKey, identity);
+          if (email) sessionStorage.setItem(hintKey, JSON.stringify({ identity, email }));
+        }
       } catch { /* The account hint is optional when tab storage is unavailable. */ }
     }
 
@@ -139,17 +157,34 @@ export function hostedApp<Entry, History>(
         .finally(() => { locked.current = false; setBusy(false); });
     }
 
-    async function open(next: Connection, setup?: Setup) {
+    async function open(next: Connection, setup?: { opening: Setup; payday: number; salary: string; preset: BudgetPreset }) {
       const signal = controller.current.signal;
-      const session = await next.open(setup);
+      const session = await next.open(setup?.opening);
       try {
+        rememberAccount(next.identity, next.email);
+        if (session.provisioned && setup) {
+          try {
+            await session.client.commit({ ...session.client.stamp(crypto.randomUUID()), kind: 'cycle',
+              payload: { day: setup.payday, estimate: setup.salary } });
+            const local = session.client.device.read().state;
+            check(local && !local.pending, 'Pengaturan gajian belum terkonfirmasi.');
+            const state = decode<State>(local.checkpoint);
+            const basis = basisFor(undefined, setup.salary, false);
+            await session.client.commit({ ...session.client.stamp(crypto.randomUUID()), kind: 'budget',
+              payload: { start: cycleAt(state.today, state.payday).start, preset: setup.preset, basis,
+                shares: allocate(setup.salary, setup.preset), includeExtra: false, overageAcknowledged: false } });
+          } catch {
+            signal.throwIfAborted();
+            setConnection(undefined);
+            throw new Error('Jurnal sudah tersedia. Hubungkan ulang dan periksa pengaturan gajian serta anggaran di Rencana.');
+          }
+        }
         const revision = session.client.device.read().revision;
         const list = session.outcome === 'pending' ? { entries: [] } : await history(session.client);
         check(await session.client.device.isCurrent(revision), 'Checkpoint berubah. Hubungkan ulang sebelum mencatat.');
         signal.throwIfAborted();
         opened.current = session;
-        rememberAccount(next.identity);
-        setActive({ session, ...list });
+        setActive({ session, ...list, email: next.email });
       } catch (error) {
         session.close();
         throw error;
@@ -181,7 +216,8 @@ export function hostedApp<Entry, History>(
           if (token) await connectToken(token, signal, token.owner);
           else await beginPersistentAuth(signal);
         } else {
-          const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal, account && !chooseAccount ? '' : 'select_account');
+          const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal, account && !chooseAccount ? '' : 'select_account',
+            account && !chooseAccount ? loginHint(account) : undefined);
           await connectToken(token, signal);
         }
       });
@@ -212,7 +248,7 @@ export function hostedApp<Entry, History>(
           try { sessionStorage.removeItem(logoutKey); } catch { /* The server session is already closed. */ }
           setSessionOpen(false);
           setLogoutPending(false);
-          setMessage('Sesi Google sudah ditutup.');
+          setMessage('Anda sudah logout.');
         });
       }
     }
@@ -223,6 +259,11 @@ export function hostedApp<Entry, History>(
       const text = (key: string) => String(data.get(key) ?? '').trim();
       run(async () => {
         check(connection, 'Hubungkan Google sebelum menyiapkan jurnal.');
+        const salary = parseIdr(text('salary'), 'positive');
+        const payday = Number(text('payday'));
+        const preset = text('preset') as BudgetPreset;
+        check(salary.ok && Number.isInteger(payday) && payday >= 1 && payday <= 31 && Object.hasOwn(budgetPresets, preset),
+          'Isi tanggal gajian, estimasi gaji, dan pembagian anggaran.');
         const opening: Setup = {
           id: 'saldo-awal', actorId: 'pemilik', recordedAt: new Date().toISOString(),
           opening: {
@@ -232,52 +273,54 @@ export function hostedApp<Entry, History>(
           },
         };
         initialState(opening);
-        await open(connection, opening);
+        await open(connection, { opening, payday, salary: salary.value, preset });
       });
     }
 
-    if (active) return <>
-      <section className="connected-session" aria-label="Sesi Google">
-        {reconnect && <Button onClick={login} disabled={busy}>Hubungkan ulang Google</Button>}
-        <Button onClick={endSession} disabled={persistent && busy}>Tutup sesi Google</Button>
-      </section>
-      <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
-        hosted: { limit: hostedVersionCap, spreadsheetUrl: active.session.spreadsheetUrl, notice: active.session.outcome === 'conflict'
+    if (active) return <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
+        hosted: { limit: hostedVersionCap, spreadsheetUrl: active.session.spreadsheetUrl, email: active.email,
+          logout: endSession, reconnect: reconnect ? login : undefined, busy, notice: active.session.outcome === 'conflict'
           ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined },
         ownershipFailure: error => {
           if (error instanceof HostedAuthorizationExpired && opened.current === active.session) setReconnect(true);
           if (error instanceof SheetsWorkbookError) return workbookRecovery(error);
           return error instanceof HostedOwnershipError || error instanceof HostedAuthorizationExpired ? error.message : undefined;
-        } }} />
-    </>;
+        } }} />;
 
     const today = resolveBusinessDate(new Date().toISOString());
     return <main className="connected-mvp-setup">
-      <h1>Gajian Terkendali Alpha</h1>
+      <h1>{productCopy.title}</h1>
       {!supported ? <p>Gunakan alamat Hosted Connected yang disetujui.</p> : <>
-        <p>Gunakan data fiktif. Jurnal tersimpan di spreadsheet privat milik akun Google Anda.</p>
+        <p>{productCopy.tagline}</p>
+        <p className="connected-alpha-note">{alphaCopy.notice}</p>
         <p role="status">{busy ? 'Memverifikasi koneksi…' : message}</p>
-        {!connection ? <>
+        {!connection ? <div className="connected-login-actions">
           <Button disabled={!ready || busy || logoutPending} variant="primary" onClick={login}>
             {chooseAccount ? 'Pilih akun Google' : account || workbookBlocked ? 'Hubungkan ulang Google' : 'Masuk dengan Google'}
           </Button>
           {workbookBlocked && <p><a href="https://drive.google.com/drive/my-drive" target="_blank" rel="noreferrer">Lihat file jurnal di Google Drive</a></p>}
-          {(account || sessionOpen || logoutPending) && <Button disabled={busy} onClick={endSession}>Tutup sesi Google</Button>}
-        </> :
+          {(account || sessionOpen || logoutPending) && <Button disabled={busy} onClick={endSession}>Logout</Button>}
+        </div> :
           <form onSubmit={setup}>
             <fieldset disabled={busy}>
-              <legend>Saldo awal jurnal</legend>
+              <legend>Siapkan keuanganmu</legend>
               <div className="fields">
+                <Input name="payday" label="Hari gajian tiap bulan" type="number" min="1" max="31" step="1" defaultValue="1" required />
+                <RupiahField name="salary" label="Estimasi gaji bulanan (Rp)" required />
+                <Select name="preset" label="Pembagian anggaran" defaultValue="50/30/20">
+                  {Object.keys(budgetPresets).map(preset => <option key={preset}>{preset}</option>)}
+                </Select>
                 <Input name="date" label="Tanggal saldo awal" type="date" required defaultValue={today.ok ? today.value : undefined}
                   max={today.ok ? today.value : undefined} />
                 <Input name="ops" label="Rekening operasional" required maxLength={60} defaultValue="Kas operasional" />
                 <RupiahField name="opsBalance" label="Saldo operasional (Rp)" required signed defaultValue="0" />
-                <Input name="save" label="Rekening simpanan" required maxLength={60} defaultValue="Dana simpanan" />
-                <RupiahField name="saveBalance" label="Saldo simpanan (Rp)" required signed defaultValue="0" />
+                <Input name="save" label="Rekening tabungan" required maxLength={60} defaultValue="Dana tabungan" />
+                <RupiahField name="saveBalance" label="Saldo tabungan (Rp)" required signed defaultValue="0" />
               </div>
+              <p>Jurnal pribadi akan dibuat di Google Drive akun ini.</p>
               {reconnect ? <Button onClick={login}>Hubungkan ulang Google</Button> :
-                <Button type="submit" variant="primary">Buat spreadsheet pribadi</Button>}
-              <Button onClick={endSession}>Tutup sesi Google</Button>
+                <Button type="submit" variant="primary">Mulai Mengatur Keuangan</Button>}
+              <Button onClick={endSession}>Logout</Button>
             </fieldset>
           </form>}
       </>}
