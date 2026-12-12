@@ -2,7 +2,7 @@ import { check, encodeEqual, hash } from '../engineering/layout4/wire';
 import { DENSE_COLUMNS, DENSE_ROWS, denseOffsets } from '../engineering/layout4/sheets-grid';
 import { ProofHttpError } from '../engineering/layout4/sheets-proof/http';
 import type { WorkbookProfile } from '../engineering/layout4/sheets-proof/protocol';
-import { appProperties, archivePageFields, gridFields, hostedTopologyFields, MIME, TITLE, topologyFields } from '../engineering/layout4/sheets-proof/protocol';
+import { appProperties, archivePageFields, gridFields, hostedDiagnosticsFields, hostedTopologyFields, MIME, TITLE, topologyFields } from '../engineering/layout4/sheets-proof/protocol';
 import type { Call } from '../engineering/layout4/sheets-proof/protocol';
 
 export const FILE = 'dummy-google-file-123';
@@ -81,11 +81,13 @@ export class SheetsProvider {
     }
     const prefix = '/v4/spreadsheets/' + FILE;
     if (pathname === prefix) {
-      if (this.profile === 'hosted-alpha' && searchParams.get('fields') === hostedTopologyFields) {
+      const fields = searchParams.get('fields');
+      if (this.profile === 'hosted-alpha' && (fields === hostedTopologyFields || fields === hostedDiagnosticsFields)) {
         const properties = this.seeded ? { sheetId: 0, title: TITLE, sheetType: 'GRID',
           gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } } :
           { sheetId: 0, title: 'Sheet1', sheetType: 'GRID', gridProperties: { rowCount: 1000, columnCount: 26 } };
-        return { spreadsheetId: FILE, sheets: [{ properties }] };
+        return { spreadsheetId: FILE, sheets: [{ properties }],
+          ...(fields === hostedDiagnosticsFields && this.guards.size ? { developerMetadata: [...this.guards.values()] } : {}) };
       }
       assert(searchParams.get('fields') === topologyFields);
       return { spreadsheetId: FILE, sheets: [{ properties: { sheetId: 0, sheetType: 'GRID' } }] };

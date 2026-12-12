@@ -18,9 +18,15 @@ Pada QC iPhone #01, pesan dari build PR #125–#126 belum mengidentifikasi pemer
 
 Drive mencari file berdasarkan pemilik akun dan ketiga penanda aplikasi yang cocok persis. File profil uji lain tidak ikut terpilih. File dengan penanda Hosted yang sama bisa ditemukan walaupun pembuatan tab belum selesai. Fixture mereproduksi keadaan itu dan membuktikan login sekarang berhenti sebelum membaca jurnal atau menyiapkan file baru. Kode `GT2-TAB-*`, `GT2-SIZE-*`, `GT2-GUARD-*`, dan `GT2-RANGE-*` membantu membedakan kasus tersebut dari kegagalan respons baca. Penyebab pada workbook iPhone masih memerlukan bukti dari respons sesi yang gagal.
 
+### Memeriksa kode GT2-TAB-NAMA
+
+Pada PR #128, laporan QC Safari untuk satu akun menunjukkan `GT2-TAB-NAMA`. Kode itu memastikan ID workbook, jumlah tab, dan ID tab sudah melewati pemeriksaan sebelum nama tab ditolak. Kode itu sendiri belum membuktikan ukuran grid, keberadaan metadata, atau penyebab perubahan nama.
+
+Setelah GT2 memverifikasi kepemilikan workbook, **Detail bantuan workbook** memperlihatkan nama dan ukuran tab yang terlihat, serta ringkasan guard metadata bila tersedia. Pemeriksaan tambahan memakai satu permintaan Sheets baca-saja yang meminta struktur dan metadata, tanpa data sel. Format metadata yang terlihat tidak membuktikan head atau integritas jurnal. Jika metadata tidak terlihat, hasil hanya berlaku untuk akun dan aplikasi yang sedang mengakses. Tautan ke file asli ada di panel yang sama. Untuk dukungan, cukup bagikan kode dan ringkasan struktur secara privat. Jangan sertakan data transaksi atau token.
+
 ## Masuk, penyiapan, dan pemulihan sesi
 
-Masuk dengan Google memakai ulang izin per file. Akun yang sudah memiliki jurnal langsung membukanya setelah verifikasi. Pada penyiapan pertama, pilih hari gajian, estimasi gaji, pembagian anggaran, dan saldo awal. **Mulai Mengatur Keuangan** mengonfirmasi pembuatan satu spreadsheet dan menyimpan jadwal serta anggaran sebagai mutasi lama yang sudah didukung. Jika koneksi terputus setelah spreadsheet terbentuk, hubungkan ulang lalu periksa jadwal dan anggaran di **Rencana**. Periksa hasil tersimpan sebelum mengulangi perubahan.
+**Lanjutkan dengan Google** memakai ulang izin per file. Akun yang sudah memiliki jurnal langsung membukanya setelah verifikasi. Pada penyiapan pertama, pilih hari gajian, estimasi gaji, pembagian anggaran, dan saldo awal. **Mulai Mengatur Keuangan** mengonfirmasi pembuatan satu spreadsheet dan menyimpan jadwal serta anggaran sebagai mutasi lama yang sudah didukung. Jika koneksi terputus setelah spreadsheet terbentuk, hubungkan ulang lalu periksa jadwal dan anggaran di **Rencana**. Periksa hasil tersimpan sebelum mengulangi perubahan.
 
 Google Identity Services memakai token dalam memori. Setelah refresh, tombol **Hubungkan ulang Google** meminta token dengan prompt kosong dan petunjuk akun dari tab yang sama. Safari atau Google dapat tetap meminta interaksi. Hash akun sebelumnya memblokir pemuatan riwayat akun lain. Di **Pengaturan → Akun**, **Logout** membersihkan sesi dan petunjuk akun di tab. Jurnal tersimpan tetap berada di Drive pemilik.
 

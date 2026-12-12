@@ -1,8 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired } from '../../layout4-connected/hosted-session';
-import { fileCreate } from '../../engineering/layout4/sheets-proof/protocol';
+import { fileCreate, hostedDiagnosticsFields, hostedTopologyFields } from '../../engineering/layout4/sheets-proof/protocol';
 import { hash } from '../../engineering/layout4/wire';
-import { SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
+import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
+import { opening } from './fixtures';
+import { FILE, OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -65,10 +67,13 @@ it('stops Hosted login before recovery or creation when Drive finds an unprovisi
   await vi.advanceTimersByTimeAsync(1200);
   const found = await connection;
   expect(found.found).toBe(true);
-  const rejected = expect(found.open()).rejects.toMatchObject({ code: 'GT2-TAB', detail: 'NAMA' });
-  await vi.advanceTimersByTimeAsync(3500);
+  const rejected = expect(found.open()).rejects.toMatchObject({
+    code: 'GT2-TAB', detail: 'NAMA', workbookUrl: 'https://docs.google.com/spreadsheets/d/' + FILE + '/edit',
+    topology: { title: 'Sheet1', rows: 1000, columns: 26, guards: 'absent' },
+  });
+  await vi.advanceTimersByTimeAsync(4700);
   await rejected;
-  expect(provider.calls.slice(1).map(call => call.channel)).toEqual(['drive', 'drive', 'drive', 'drive', 'reads']);
+  expect(provider.calls.slice(1).map(call => call.channel)).toEqual(['drive', 'drive', 'drive', 'drive', 'reads', 'reads']);
   expect(provider.calls.slice(1).every(call => call.body === undefined)).toBe(true);
 });
 
@@ -81,4 +86,23 @@ it('stops before dispatch when pacing would overrun the Google token lifetime', 
   await expect(hostedConnection({ token: 'test', expiresAt: Date.now() + 500 }, new AbortController().signal))
     .rejects.toBeInstanceOf(HostedAuthorizationExpired);
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a renamed Hosted tab blocked even when its dimensions and guard metadata match the structure', async () => {
+  const provider = new SheetsProvider('hosted-alpha');
+  await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, undefined, undefined, 'hosted-alpha');
+  provider.calls.length = 0;
+  await expect(RestProofWorkbook.openHosted(FILE, RUN, async call => {
+    const result = await provider.send(call);
+    const fields = new URL(call.url).searchParams.get('fields');
+    if (fields === hostedTopologyFields || fields === hostedDiagnosticsFields) {
+      const book = result as { sheets: { properties: { title: string } }[] };
+      book.sheets[0].properties.title = 'Nama tab lain';
+    }
+    return result;
+  }, OWNER)).rejects.toMatchObject({
+    code: 'GT2-TAB', detail: 'NAMA', topology: { title: 'Nama tab lain', guards: 'expected-shape' },
+  });
+  expect(provider.calls.filter(call => call.channel === 'reads')).toHaveLength(2);
+  expect(provider.calls.every(call => call.body === undefined)).toBe(true);
 });

@@ -31,11 +31,15 @@ class HostedConnectedDailyTests(unittest.TestCase):
                     gate.main("daily-update", Path("fixture"), "a" * 64)
                 credentials.assert_not_called()
 
-    def test_predecessors_verify_current_origin_and_both_immutable_artifacts(self):
+    def test_predecessors_verify_current_origin_and_retained_immutable_artifacts(self):
         service = Mock()
         active = {"id": gate.ACTIVE, "deployment_trigger": {"metadata": {
             "branch": "main", "commit_hash": gate.ACTIVE_COMMIT,
             "commit_message": "GT2 Hosted Connected v1.0 " + gate.ACTIVE_RUN,
+        }}}
+        diagnostic = {"id": gate.DIAGNOSTIC_RELEASE, "deployment_trigger": {"metadata": {
+            "branch": "main", "commit_hash": gate.DIAGNOSTIC_COMMIT,
+            "commit_message": "GT2 Hosted Connected v1.0 " + gate.DIAGNOSTIC_RUN,
         }}}
         early_access = {"id": gate.EARLY_ACCESS, "deployment_trigger": {"metadata": {
             "branch": "main", "commit_hash": gate.EARLY_ACCESS_COMMIT,
@@ -48,15 +52,16 @@ class HostedConnectedDailyTests(unittest.TestCase):
         immutable = "12345678." + gate.hosted.HOST
         with (patch.object(gate.hosted, "deployment_host", return_value=immutable),
               patch.object(gate.hosted, "verify_content") as verify):
-            gate.verify_predecessors(service, [rollback, early_access, active], canonical=True)
+            gate.verify_predecessors(service, [rollback, early_access, diagnostic, active], canonical=True)
             self.assertEqual(verify.call_args_list[0].args, (service, (gate.hosted.HOST, immutable), gate.ACTIVE_ENTRIES))
-            self.assertEqual(verify.call_args_list[1].args, (service, (immutable,), gate.EARLY_ACCESS_ENTRIES))
-            self.assertEqual(verify.call_args_list[2].args, (service, (immutable,), gate.PREVIOUS_ENTRIES))
+            self.assertEqual(verify.call_args_list[1].args, (service, (immutable,), gate.DIAGNOSTIC_ENTRIES))
+            self.assertEqual(verify.call_args_list[2].args, (service, (immutable,), gate.EARLY_ACCESS_ENTRIES))
+            self.assertEqual(verify.call_args_list[3].args, (service, (immutable,), gate.PREVIOUS_ENTRIES))
             with self.assertRaisesRegex(gate.common.GateError, "Deployment acuan tidak tersedia"):
                 gate.verify_predecessors(service, [rollback], canonical=True)
             active["deployment_trigger"]["metadata"]["commit_hash"] = "a" * 40
             with self.assertRaisesRegex(gate.common.GateError, "Metadata deployment acuan"):
-                gate.verify_predecessors(service, [rollback, early_access, active], canonical=True)
+                gate.verify_predecessors(service, [rollback, early_access, diagnostic, active], canonical=True)
 
     def test_release_retains_verified_rollback_and_preexisting_failed_candidate(self):
         service = Mock(auth={})
@@ -78,6 +83,7 @@ class HostedConnectedDailyTests(unittest.TestCase):
         self.assertIn(gate.PREVIOUS, inventory.call_args.args[2])
         self.assertIn(gate.ACTIVE, inventory.call_args.args[2])
         self.assertIn(gate.EARLY_ACCESS, inventory.call_args.args[2])
+        self.assertIn(gate.DIAGNOSTIC_RELEASE, inventory.call_args.args[2])
         self.assertEqual(inventory.call_args.args[2], gate.EXPECTED | {"new"})
 
     def test_attempt_guard_reads_first_attempt_for_exact_candidate(self):
