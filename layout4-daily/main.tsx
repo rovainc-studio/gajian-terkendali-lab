@@ -19,14 +19,13 @@ import { cycleAt } from '../engineering/m3_1-native/payday-plan';
 import { projectOpenings } from '../engineering/m3_1-native/baseline';
 import { calculateDebit, parseIdr } from '../engineering/m3_1-native/money';
 import { accountPostings, classifyFlows } from '../engineering/m3_1-native/ledger-events';
-import type { PostedTransaction } from '../engineering/m3_1-native/ledger-events';
 import { transactionEventId } from '../engineering/m3_1-native/operation-audit';
 import { Button, Dialog, Input, Select } from '../src/m2/ui';
 import { CurrencyInput } from '../src/native-preview/CurrencyInput';
 import { RupiahField, RupiahInput } from './rupiah-field';
 import { MvpGuide } from './MvpGuide';
 import { budgetGroups, canArchive, categoryColors, categoryIcons, defaultCategory } from '../src/native-preview/categories';
-import type { Category, CategoryStyle } from '../src/native-preview/categories';
+import type { CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './spacing.css';
 import solarSprite from '../public/assets/solar.svg?raw';
@@ -35,8 +34,9 @@ import './editorial.css';
 import './visual-grid.css';
 import { HistoryFlow, PaymentBreakdown, PilotCash, PilotReports, ProductInsights, remainingPrincipal, useInstallmentBreakdown } from './pilot-finance';
 import type { DebtPaymentPayload, SummaryPeriod } from './pilot-finance';
-import type { Payment } from '../engineering/layout4/pilot-finance';
 import { budgetCategoryChoices } from './planning-report';
+import { activeEntries, historyAccountName, historyCsv, historyEntryLabel, installmentId, kinds } from './history-export';
+import type { Entry } from './history-export';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
 declare const __GT2_DAILY_REST__: boolean;
@@ -54,11 +54,9 @@ const refinableDebt = hostedQc || __GT2_HOSTED_CONNECTED__ || productFixture && 
 const pilot = hostedQc || __GT2_DAILY_CONNECTED__ && __GT2_CONNECTED_PILOT__;
 
 const clock = () => new Date(time);
-const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
 const historyFilters = [['', 'Semua'], ['income', kinds.income], ['expense', kinds.expense],
   ['transfer', kinds.transfer], ['installment', 'Cicilan']] as const;
 const shortKinds = { income: 'Masuk', expense: 'Keluar', transfer: 'Pindah' } as const;
-const installmentId = 'expense-installment';
 const format = new Intl.NumberFormat('id-ID');
 const money = (value: string) => 'Rp' + format.format(BigInt(value));
 type Theme = 'system' | 'light' | 'dark';
@@ -90,7 +88,6 @@ function AnimatedMoney({ value }: { value: string }) {
 }
 
 type Client = Layout4<WorkbookTransport, CheckpointDevice>;
-type Entry = Readonly<{ id: string; draft: Draft; category?: Category; payment?: Payment; event?: PostedTransaction }>;
 type Edit = Readonly<{ entry: Entry; review: Review }>;
 const productViews = {
   summary: 'Ringkasan', history: 'Riwayat', entry: 'Catat', plan: 'Rencana', debt: 'Utang', manage: 'Kelola', reports: 'Laporan', settings: 'Pengaturan',
@@ -138,30 +135,6 @@ async function history(client: Client) {
   return activeEntries(records.map(row => decode<RecordEntry>(row)));
 }
 
-function activeEntries(records: readonly RecordEntry[], previous: readonly Entry[] = []) {
-  const entries = new Map([...previous].reverse().map(entry => [entry.id, entry] as const));
-  for (const { intent, transaction, movement, reclassified } of records) {
-    if (intent.kind === 'correct' || intent.kind === 'cancel' || intent.kind === 'reclassify') entries.delete(intent.payload.target.event.id);
-    if (intent.kind === 'debt-correct' || intent.kind === 'debt-cancel') entries.delete(intent.payload.target.fact.id);
-    const payment = reclassified ?? (movement?.kind === 'observed_repayment' ? movement : undefined);
-    if (payment) entries.set(payment.id, { id: payment.id, payment, draft: {
-      kind: 'expense', date: payment.date, account: payment.account, amount: payment.observedDebit,
-      categoryId: installmentId, fee: '0', note: '',
-    } });
-    if (transaction && (intent.kind === 'post' || intent.kind === 'correct')) {
-      const id = transaction.event.id;
-      entries.set(id, { id, event: transaction.event, category: transaction.details.category,
-        draft: intent.kind === 'post' ? intent.payload : intent.payload.replacement });
-    } else if (transaction && intent.kind === 'reclassify' && transaction.event.kind !== 'transfer') {
-      const { id, kind, date, account, amount } = transaction.event;
-      const { category, note } = transaction.details;
-      entries.set(id, { id, event: transaction.event, category, draft: { kind, date, account, amount, note, categoryId: category.id,
-        ...(kind === 'expense' ? { fee: transaction.event.fee ?? '0' } : {}) } });
-    }
-  }
-  return [...entries.values()].reverse();
-}
-
 type PilotHistory = {
   pages?: ReturnType<Client['historySegments']>;
   records: RecordEntry[];
@@ -182,11 +155,6 @@ function saveFile(name: string, raw: string, type = 'application/json') {
   const anchor = Object.assign(document.createElement('a'), { href: url, download: name });
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function csvText(value: string) {
-  const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(value) ? "'" + value : value;
-  return '"' + safe.replaceAll('"', '""') + '"';
 }
 
 async function newDurableClient(enabled: boolean) {
@@ -979,11 +947,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     const transfer = currentEntry?.event?.kind === 'transfer' && currentEntry.event.received !== '0' ? currentEntry.event : undefined;
     const transferPostings = transfer && accountPostings(transfer);
     const amendments = reportRecords?.filter(({ intent }) => ['correct', 'cancel', 'reclassify'].includes(intent.kind));
-    const accountName = (id: string) => state.accounts.find(account => account.id === id)?.label ?? id;
-    const entryLabel = (entry: Entry) => entry.payment
-      ? 'Cicilan · ' + (state.pilot?.debts.find(row => row.id === entry.payment?.debtId)?.label ?? 'Utang') : entry.draft.observedDebit ? 'Debit belum terklasifikasi' : entry.category?.name ??
-      state.categories.find(category => category.id === entry.draft.categoryId)?.name ??
-      kinds[entry.draft.kind];
+    const accountName = (id: string) => historyAccountName(state, id);
+    const entryLabel = (entry: Entry) => historyEntryLabel(state, entry);
     const entrySign = (entry: Entry) => entry.draft.kind === 'income' ? '+' : entry.draft.kind === 'expense' || entry.draft.observedDebit ? '−' : '';
     const visibleAccounts = state.accounts.filter(row => statusAt(row, state.today) !== 'hidden');
     const accountBalances = (type: 'operational' | 'savings') => report.accounts.filter(row =>
@@ -1027,20 +992,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     const filteredEntries = historyRows.flatMap(([, rows]) => rows);
     function exportHistory() {
       if (!reportRecords || exportBlocked || !filteredEntries.length) return;
-      const columns = ['Tanggal', 'Jenis transaksi', 'Kategori', 'Rekening transaksi', 'Rekening tujuan transfer',
-        'Nominal transaksi (Rp)', 'Nominal diterima (Rp)', 'Biaya tambahan (Rp)', 'Debit teramati (Rp)', 'Catatan'].join(',');
-      const csv = filteredEntries.map(entry => {
-        const { draft, payment } = entry;
-        return [
-        draft.date, payment ? 'Cicilan' : kinds[draft.kind],
-        entryLabel(entry),
-        accountName(draft.account), draft.destination ? accountName(draft.destination) : '',
-        BigInt(draft.amount), draft.received === undefined ? '' : BigInt(draft.received),
-        BigInt(draft.fee ?? '0'), draft.observedDebit !== undefined ? BigInt(draft.observedDebit) : payment ? BigInt(payment.observedDebit) : '',
-        draft.note ?? '',
-        ].map(value => typeof value === 'bigint' ? String(value) : csvText(value)).join(',');
-      }).join('\r\n');
-      saveFile('gt2-transaksi-' + state.today + '.csv', '\uFEFF' + columns + '\r\n' + csv + '\r\n', 'text/csv;charset=utf-8');
+      saveFile('gt2-transaksi-' + state.today + '.csv', historyCsv(filteredEntries, state), 'text/csv;charset=utf-8');
     }
 
     const transactionPanel = !readOnly && editable(<section className="product-compose" aria-labelledby="transaction">
