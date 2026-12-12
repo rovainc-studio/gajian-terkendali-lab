@@ -66,6 +66,20 @@ class HostedConnectedDailyTests(unittest.TestCase):
         self.assertIn(gate.PREVIOUS, inventory.call_args.args[2])
         self.assertEqual(inventory.call_args.args[2], gate.EXPECTED | {"new"})
 
+    def test_attempt_guard_reads_first_attempt_for_exact_candidate(self):
+        candidate = "b" * 40
+        runs = {"total_count": 2, "workflow_runs": [{"id": 100}, {"id": 101}]}
+        jobs = {"total_count": 1, "jobs": [{"name": gate.JOB, "conclusion": "failure"}]}
+        with patch.object(gate.common, "github", side_effect=[runs, jobs]) as github:
+            with self.assertRaisesRegex(gate.common.GateError, "sudah memiliki percobaan publish"):
+                gate.daily.once("fixture", candidate, "101", workflow=gate.hosted.WORKFLOW,
+                                job=gate.JOB, first_attempt=True)
+        self.assertIn("head_sha=" + candidate, github.call_args_list[0].args[1])
+        self.assertIn("/actions/runs/100/attempts/1/jobs?", github.call_args_list[1].args[1])
+        with patch.object(gate.common, "github", return_value={"total_count": 1, "workflow_runs": [{"id": 101}]}):
+            gate.daily.once("fixture", candidate, "101", workflow=gate.hosted.WORKFLOW,
+                            job=gate.JOB, first_attempt=True)
+
     def test_canonical_access_app_recognizes_destination_and_excludes_wildcard_preview(self):
         host = gate.hosted.HOST
         self.assertTrue(gate.canonical_app({"destinations": [{"uri": "https://" + host + "/auth/*"}]}))

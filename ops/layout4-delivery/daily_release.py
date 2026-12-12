@@ -168,7 +168,8 @@ def access_window_from_owner(token, evidence_id, client_id):
 
 
 
-def once(token, commit, run, *, workflow=WORKFLOW, job=JOB, all_commits=False, prewrite_rejections=None):
+def once(token, commit, run, *, workflow=WORKFLOW, job=JOB, all_commits=False, first_attempt=False,
+         prewrite_rejections=None):
     filters = {"event": "workflow_dispatch", "per_page": 100}
     if not all_commits:
         filters["head_sha"] = commit
@@ -179,7 +180,7 @@ def once(token, commit, run, *, workflow=WORKFLOW, job=JOB, all_commits=False, p
     for item in runs:
         if str(item["id"]) == run:
             continue
-        attempt = "/attempts/1" if all_commits else ""
+        attempt = "/attempts/1" if all_commits or first_attempt else ""
         response = common.github(token, f"/actions/runs/{item['id']}{attempt}/jobs?per_page=100")
         jobs = response["jobs"]
         require(response["total_count"] == len(jobs) < 100, "Riwayat job publish belum dapat dipastikan.")
