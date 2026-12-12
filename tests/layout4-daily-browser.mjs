@@ -306,7 +306,7 @@ try {
         await go('Laporan');
         const period = page.getByRole('region', { name: 'Laporan periode' });
         const installmentCost = period.locator('figure').getByRole('listitem').filter({ hasText: 'Biaya utang' });
-        await installmentCost.getByText('Rp20', { exact: true }).waitFor();
+        await installmentCost.getByRole('button', { name: /Biaya utang Rp20\b/ }).waitFor();
         const cashDistribution = period.locator('figure');
         await cashDistribution.getByRole('listitem').filter({ hasText: 'Pokok cicilan' }).getByText('Rp80').waitFor();
         await cashDistribution.getByRole('listitem').filter({ hasText: 'Biaya transfer' }).getByText('Rp30').waitFor();
