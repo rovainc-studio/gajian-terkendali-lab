@@ -8,7 +8,7 @@ import { DENSE_COLUMNS, DENSE_ROWS, readDenseCell, stageDenseWrites } from '../s
 import type { StoredCell } from '../sheets-grid';
 import { LIMIT, bytes, check, decode, encode, encodeEqual, guardFor } from '../wire';
 import type { Active, Binding, Proof } from '../wire';
-import { TITLE, batchCall, decodeGrid, fileCreate, googleOwner, maxReadableVersion, maxVersion, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
+import { TITLE, batchCall, decodeGrid, fileCreate, googleOwner, maxVersion, metadataGuard, ownerBinding, readRequest, seedSheet, topology,
   updateCells, verifiedOwner, verifyGuards } from './protocol';
 import type { Call, Send, WorkbookProfile } from './protocol';
 import { ProofHttpError, ProofHttpResponseTooLarge } from './http';
@@ -93,7 +93,7 @@ export class RestProofWorkbook implements WorkbookTransport {
     check(Number.isSafeInteger(sheetId) && sheetId >= 0, 'ID sheet dummy tidak sah.');
     const binding = await ownerBinding(send, fileId, run, approvedOwner, profile);
     verifyTrusted(binding, witness);
-    check(witness.head.version <= maxReadableVersion(profile), 'Head berada di luar batas proof.');
+    check(witness.head.version <= maxVersion(profile), 'Head berada di luar batas proof.');
     return new RestProofWorkbook(binding, { fileId, run, sheetId }, send, approvedOwner, beforeWrite, profile);
   }
 
@@ -122,7 +122,7 @@ export class RestProofWorkbook implements WorkbookTransport {
 
   async read(plan: ReadPlan) {
     const { active, guard, manifest, row } = plan;
-    const cap = maxReadableVersion(this.profile);
+    const cap = maxVersion(this.profile);
     check([active.first, active.count, guard, manifest].every(Number.isSafeInteger) && active.first >= 1 && active.count >= 0 &&
       active.first + active.count <= cap + 1 && guard >= 0 && guard <= cap &&
       manifest >= -1 && manifest < cap && (row === undefined || Number.isSafeInteger(row) && row >= 1 && row <= cap) &&
@@ -206,13 +206,30 @@ export class RestProofWorkbook implements WorkbookTransport {
     const recordKeys = records(first, count);
     const guard = 'guard/' + trusted.head.version;
     const manifest = 'manifest/' + (segment - 1);
-    const { cells, metadata } = await this.cells(['proof', 'access', guard, ...recordKeys, ...(segment > 0 ? [manifest] : [])]);
-    const read = (key: string) => readDenseCell(key, offset => at(cells, offset));
-    check(encodeEqual(this.head(cells, metadata), trusted) && read('access') === accessFor(this.binding) &&
-      read(guard) === encode(guardFor(trusted)), 'Head, guard atau akses berubah saat membuka histori.');
-    const rows = recordKeys.map(read);
-    check(rows.every((row): row is string => row !== null), 'Entri histori tidak lengkap.');
-    return { records: rows, manifest: segment > 0 ? read(manifest) : null };
+    const header = ['proof', 'access', guard, ...(segment > 0 ? [manifest] : [])];
+    const readPage = async (page: string[]) => {
+      const { cells, metadata } = await this.cells([...header, ...page]);
+      const read = (key: string) => readDenseCell(key, offset => at(cells, offset));
+      check(encodeEqual(this.head(cells, metadata), trusted) && read('access') === accessFor(this.binding) &&
+        read(guard) === encode(guardFor(trusted)), 'Head, guard atau akses berubah saat membuka histori.');
+      const rows = page.map(read);
+      check(rows.every((row): row is string => row !== null), 'Entri histori tidak lengkap.');
+      return { records: rows, manifest: segment > 0 ? read(manifest) : null };
+    };
+
+    try {
+      return await readPage(recordKeys);
+    } catch (error) {
+      if (!(error instanceof ProofHttpResponseTooLarge) || this.profile !== 'hosted-alpha' || recordKeys.length <= 8) throw error;
+    }
+    // Match the bounded archive fallback. The caller verifies the full segment before exposing any rows.
+    const result = await readPage(recordKeys.slice(0, 8));
+    for (let start = 8; start < recordKeys.length; start += 8) {
+      const page = await readPage(recordKeys.slice(start, start + 8));
+      check(page.manifest === result.manifest, 'Manifest berubah saat membuka histori.');
+      result.records.push(...page.records);
+    }
+    return result;
   }
 
   async exportRaw(ownership?: 'verify-again-after-read'): Promise<string> {

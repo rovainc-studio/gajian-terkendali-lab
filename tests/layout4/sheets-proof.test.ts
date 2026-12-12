@@ -4,12 +4,12 @@ import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbo
 import { ProofHttp, ProofHttpResponseTooLarge } from '../../engineering/layout4/sheets-proof/http';
 import * as protocol from '../../engineering/layout4/sheets-proof/protocol';
 import { CAP, appProperties, batchCall, fileCreate, findHostedWorkbook, maxVersion, metadataGuard, ownerBinding, readRequest, topology } from '../../engineering/layout4/sheets-proof/protocol';
-import { compactGuard } from '../../src/native-preview/alpha/incremental/sheet';
-import { clock, expense, opening } from './fixtures';
+import { clock, expense, income, opening } from './fixtures';
 import { FILE, OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
+import type { State } from '../../engineering/layout4/finance';
 import type { LocalState } from '../../engineering/layout4/client';
 import { denseOffsets } from '../../engineering/layout4/sheets-grid';
-import { LIMIT, bytes } from '../../engineering/layout4/wire';
+import { LIMIT, bytes, decode } from '../../engineering/layout4/wire';
 
 async function paired(provider: SheetsProvider, beforeWrite?: () => Promise<void>) {
   const initial = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER, beforeWrite);
@@ -116,9 +116,9 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     expect(oversized).toBe(true);
     expect(provider.calls.slice(beforeFallback).filter(call => call.channel === 'reads')).toHaveLength(12);
     expect(provider.calls.slice(beforeFallback).filter(call => call.channel === 'writes')).toHaveLength(0);
-    expect(maxVersion('hosted-alpha')).toBe(512);
-    expect(() => metadataGuard(512, 'hosted-alpha')).not.toThrow();
-    expect(() => metadataGuard(513, 'hosted-alpha')).toThrow(/512/);
+    expect(maxVersion('hosted-alpha')).toBe(1024);
+    expect(() => metadataGuard(1024, 'hosted-alpha')).not.toThrow();
+    expect(() => metadataGuard(1025, 'hosted-alpha')).toThrow(/1024/);
 
     provider.permissions = { permissions: [{ id: provider.principal, type: 'user', role: 'owner' },
       { id: 'someone-else', type: 'user', role: 'writer' }] };
@@ -153,43 +153,95 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     expect(next.device.read().state).toBeUndefined();
   });
 
-  it('reads and exports a future Hosted head without writing beyond the current limit', async () => {
+  it('continues the same Hosted workbook past 512 and verifies the full journal at 1024', async () => {
     const provider = new SheetsProvider('hosted-alpha');
     class OwnedDevice extends MemoryDevice {
       async adoptOwnedHead(revision: number, next: LocalState) { return this.compareAndSet(revision, next); }
     }
-    const { workbook, invitation } = await RestProofWorkbook.create(RUN, opening, provider.send, OWNER,
+    let largestRead = 0, largestWrite = 0, forceHistoryFallback = false;
+    const send: typeof provider.send = async call => {
+      const response = await provider.send(call);
+      if (call.channel === 'writes') largestWrite = Math.max(largestWrite, bytes(call.body!));
+      if (call.channel === 'reads') {
+        const size = bytes(JSON.stringify(response));
+        if (forceHistoryFallback || size > LIMIT.routineBytes) {
+          forceHistoryFallback = false;
+          throw new ProofHttpResponseTooLarge();
+        }
+        largestRead = Math.max(largestRead, size);
+      }
+      return response;
+    };
+    const { workbook, invitation } = await RestProofWorkbook.create(RUN, opening, send, OWNER,
       undefined, undefined, 'hosted-alpha');
-    const writer = new Layout4(workbook, new OwnedDevice(), clock);
+    const device = new OwnedDevice();
+    const writer = new Layout4(workbook, device, clock);
     await writer.pair(invitation.witness);
-    for (let version = 1; version <= 512; version++) await writer.commit(draft(writer, 'hosted-cap-' + version, '1'));
-    const beforeLimit = writes(provider).length;
-    const checkpoint = writer.device.read();
-    await expect(writer.commit(draft(writer, 'blocked-513', '1'))).rejects.toThrow(/512/);
-    expect(writes(provider)).toHaveLength(beforeLimit);
-    expect(writer.device.read()).toEqual(checkpoint);
+    await writer.commit({ ...writer.stamp('payday'), kind: 'cycle', payload: { day: 1, estimate: null } });
+    await writer.commit({ ...writer.stamp('salary'), kind: 'post', payload: income('10000', '2026-12-01') });
+    await writer.commit({ ...writer.stamp('plan'), kind: 'budget', payload: {
+      start: '2026-12-01', preset: '50/30/20', basis: { origin: 'salary', salary: '10000', extra: '0', total: '10000' },
+      shares: ['5000', '3000', '2000'], includeExtra: false, overageAcknowledged: false,
+    } });
+    await writer.commit({ ...writer.stamp('loan'), kind: 'debt-open', payload: {
+      label: 'Utang fiktif', obligation: '1000', dueOn: '2026-12-30',
+    } });
+    for (let version = 5; version <= 512; version++) await writer.commit(draft(writer, 'daily-' + version, '1'));
 
-    // Let only the isolated fixture produce a future record, then restore the real write guard before testing the reader.
-    const fixtureGuard = vi.spyOn(protocol, 'metadataGuard').mockImplementation(version =>
-      ({ createDeveloperMetadata: { developerMetadata: compactGuard(version) } }));
-    try {
-      await writer.commit(draft(writer, 'future-513', '1'));
-    } finally {
-      fixtureGuard.mockRestore();
-    }
+    const hosted = await RestProofWorkbook.openHosted(FILE, RUN, send, OWNER);
+    const continued = new Layout4(hosted, device, clock);
+    expect(await continued.adoptOwnedWorkbook()).toBe('current');
+    expect(continued.witness().head.version).toBe(512);
+
+    provider.failAck = true;
+    await expect(continued.commit({ ...continued.stamp('installment'), kind: 'debt-pay', payload: {
+      debtId: 'loan', account: 'ops', date: '2026-12-01', observedDebit: '110',
+      split: { principal: '100', interest: '10', admin: '0', penalty: '0' },
+    } })).rejects.toThrow(/applied and response lost/);
+    const afterAck = writes(provider).length;
+    const restarted = new Layout4(await RestProofWorkbook.openHosted(FILE, RUN, send, OWNER), device, clock);
+    expect(await restarted.adoptOwnedWorkbook()).toBe('confirmed');
+    expect(restarted.witness().head.version).toBe(513);
+    expect(writes(provider)).toHaveLength(afterAck);
+
+    const reviewed = await restarted.review('daily-5');
+    expect(reviewed.version).toBe(5);
+    expect(restarted.witness().head.active.first).toBeGreaterThan(reviewed.version);
+    await restarted.commit({ ...restarted.stamp('correct-old'), kind: 'correct', payload: {
+      target: reviewed, replacement: expense('10'), reason: 'Bukti fiktif',
+    } });
+    for (let version = 515; version <= 1024; version++) await restarted.commit(draft(restarted, 'daily-' + version, '1'));
+
+    const witness = restarted.witness();
+    expect(witness.head.version).toBe(1024);
     const beforeRead = writes(provider).length;
-    const witness = writer.witness();
-    const reopened = new Layout4(await RestProofWorkbook.openHosted(FILE, RUN, provider.send, OWNER), new OwnedDevice(), clock);
+    const checkpoint = device.read();
+    await expect(restarted.commit(draft(restarted, 'blocked-1025'))).rejects.toThrow(/1024/);
+    expect(device.read()).toEqual(checkpoint);
+
+    const reopened = new Layout4(await RestProofWorkbook.openHosted(FILE, RUN, send, OWNER), new OwnedDevice(), clock);
     expect(await reopened.adoptOwnedWorkbook()).toBe('current');
     expect(reopened.witness()).toEqual(witness);
-    const archive = await reopened.exportArchive();
-    expect(verifyArchive(workbook.binding, archive, witness).projection).toMatchObject({ tracked: amount(513 * 24), difference: '0', count: 513 });
-    await expect(reopened.commit(draft(reopened, 'blocked-514', '1'))).rejects.toThrow(/512/);
-    expect(reopened.device.read().state?.pending).toBeUndefined();
+    forceHistoryFallback = true;
+    const versions: number[] = [];
+    for await (const page of reopened.historySegments()) {
+      expect(page.proofDigest).toBe(witness.digest);
+      versions.unshift(...page.records.map(row => row.version));
+    }
+    expect(forceHistoryFallback).toBe(false);
+    expect(versions).toEqual(Array.from({ length: 1024 }, (_, index) => index + 1));
+    const replay = verifyArchive(hosted.binding, await reopened.exportArchive(), witness);
+    expect(replay.projection).toMatchObject({ tracked: '965449', operational: '885449', savings: '80000', difference: '0' });
+    expect(decode<State>(replay.checkpoint).pilot).toMatchObject({
+      debts: [{ principalPaid: '100' }], financingCosts: '10', budgets: [{ shares: ['5000', '3000', '2000'] }],
+    });
     expect(writes(provider)).toHaveLength(beforeRead);
-    provider.guards.delete(514);
+    expect(largestRead).toBeLessThanOrEqual(LIMIT.routineBytes);
+    expect(largestWrite).toBeLessThanOrEqual(LIMIT.batchBytes);
+    provider.guards.delete(1025);
     await expect(reopened.exportArchive()).rejects.toThrow(/Jumlah guard/);
-  }, 120_000);
+    console.log(JSON.stringify({ head: witness.head.version, largestRead, largestWrite, fixtureBatches: beforeRead }));
+  }, 180_000);
 
   it('bounds the pilot history at 512 versions and verifies each segment from the independently supplied head', async () => {
     const provider = new SheetsProvider('pilot-fixture');

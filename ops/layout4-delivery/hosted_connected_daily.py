@@ -1,4 +1,4 @@
-"""One reviewed static update, preserving the PR #123 rollback and existing candidates."""
+"""One reviewed static update, preserving the PR #124 rollback and existing candidates."""
 
 from datetime import timedelta
 import json
@@ -14,32 +14,34 @@ from hosted_connected_release import common, daily, qc, require
 
 hosted = session.hosted
 JOB = "Update Hosted Connected v1.0"
-PREVIOUS = "1799a083-743e-45ea-a17a-ec13860be820"
-PREVIOUS_COMMIT = "2c48bfec6e51a153fa381c06ddb86e65936bf5ff"
-PREVIOUS_MANIFEST = "a8e1edcdef3228a69412ca3c7633eed2cef3f3e01fc3b26320af5cdab9f90fb5"
+PREVIOUS = "d539c9eb-d786-4930-b09a-37cb986e234f"
+PREVIOUS_COMMIT = "227793fbbb854874e87037c035a5bd256692d381"
+PREVIOUS_MANIFEST = "122c19823b81ab1bc4bc5005c61614449eb859f3dbf58febf298c50346d924b6"
 EXPECTED = RETAINED | {
     "3ecb0676-8e19-4e92-a11d-bf0152e0e697", "2625c927-a4c1-447f-bda4-2d7bc003524b",
-    "4dc3d3cf-d49e-4868-be63-5111f45b8108", "9217693d-b130-4170-91a9-5d3219a3b0d0", PREVIOUS,
+    "4dc3d3cf-d49e-4868-be63-5111f45b8108", "9217693d-b130-4170-91a9-5d3219a3b0d0",
+    "1799a083-743e-45ea-a17a-ec13860be820", PREVIOUS,
 }
-PREVIOUS_ENTRIES = {name: session.PREVIOUS_ENTRIES[name] for name in (
-    "404.html", "_headers", daily.LICENSE,
-)} | {
-    "index.html": "dc71f7a7bae9094b3babf2c7e920707f6f75d410d1bf582eb2e4f80573a15889",
+PREVIOUS_ENTRIES = {
+    "404.html": "7a83e6894605769aa09f52ca9eeb9f4d306106865166a36bda56cb400cf711cf",
+    "_headers": "000a18a148b04a3d907bf3b007c2d0de44164c67b79887e8812553afd9c75d55",
     "assets/hosted-app-BIeE7YUs.css": "deb0bd5176e66ec09150760294d340df2fb9b20ab49511b47d0f101bf0fd04d4",
-    "assets/index-CfDJWeb3.js": "47eab501df727238a71d7dbd00f11e3ab9d657feb27cbea8edb3b01ffc3ab041",
+    "assets/hosted-app-uupEQEiO.js": "12b569f3cf016f53a3f46427ce8e991e3ee4d4739e6813bbb45756889dcc44ca",
     "assets/index-DB2q9F2B.css": "bd7454ba7aa1145587902c4174205ff3da3b030198bd36d985d6ed212c223390",
-    "assets/hosted-app-DK_wz6LC.js": "6127ac9d57000dbdd2f46332c7475065d5e22d2248f02f20109754edfe2939ee",
+    "assets/index-zun3NceP.js": "453018d0b0bf5a06e202865a8accb15bfe68a3b90cd31394c34477dfbbea07c5",
+    "index.html": "c77fd1e92e4a391c48f3ad9667019413860cb50a85bdd09c80607180aeebfdb2",
+    "licenses/THIRD-PARTY.txt": "f68fb41c743192a94777fffe19577fb88d0e42454f26d10808303a770e72f272",
 }
 
 
 def previous(service, deployments, *, canonical):
-    require(common.manifest_digest(PREVIOUS_ENTRIES) == PREVIOUS_MANIFEST, "Manifest rollback PR #123 berubah.")
+    require(common.manifest_digest(PREVIOUS_ENTRIES) == PREVIOUS_MANIFEST, "Manifest rollback PR #124 berubah.")
     prior = [item for item in deployments if item["id"] == PREVIOUS]
-    require(len(prior) == 1, "Deployment rollback PR #123 tidak tersedia.")
+    require(len(prior) == 1, "Deployment rollback PR #124 tidak tersedia.")
     info = daily.deployment_info(prior[0])
     require((info.get("branch"), info.get("commit_hash"), info.get("commit_message")) ==
-            (hosted.BRANCH, PREVIOUS_COMMIT, "GT2 Hosted Connected User Acceptance 48718946835"),
-            "Metadata rollback PR #123 berbeda.")
+            (hosted.BRANCH, PREVIOUS_COMMIT, "GT2 Hosted Connected v1.0 48724847200"),
+            "Metadata rollback PR #124 berbeda.")
     immutable = hosted.deployment_host(prior[0])
     hosted.verify_content(service, (hosted.HOST, immutable) if canonical else (immutable,), PREVIOUS_ENTRIES)
 
@@ -88,7 +90,7 @@ def preflight(service, token, entries):
             hosted.verify_private(host, path)
     session.verify_auth_access((hosted.HOST, wildcard))
     hosted.verify_empty_origin(wildcard, service.auth)
-    print("Preflight statis lulus. Access, Rp0 dan rollback PR #123 terverifikasi.", flush=True)
+    print("Preflight statis lulus. Access, Rp0 dan rollback PR #124 terverifikasi.", flush=True)
 
 
 def postflight(service, deployment, entries):
@@ -109,7 +111,7 @@ def postflight(service, deployment, entries):
     previous(service, session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]}), canonical=False)
     hosted.check_legacy(service)
     session.inventory(service, deployment["id"], EXPECTED | {deployment["id"]})
-    print(f"Postflight statis lulus. Deployment {deployment['id']}. Rollback PR #123 tersedia.", flush=True)
+    print(f"Postflight statis lulus. Deployment {deployment['id']}. Rollback PR #124 tersedia.", flush=True)
 
 
 def main(mode, directory, expected):
