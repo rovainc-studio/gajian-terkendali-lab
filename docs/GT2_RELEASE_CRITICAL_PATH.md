@@ -19,3 +19,9 @@ Simpan tetap memakai validasi sebelum POST, pengecekan bahwa target tunggal dan 
 ## P2 · Pemulihan sesi
 
 QC pemilik menyatakan grant Drive biasanya diingat dan pemilih akun sering dilewati. Refresh membuang token akses dalam memori. Reconnect yang aktif meminta token baru melalui tindakan pengguna dengan prompt kosong untuk akun yang dikenal. Browser GIS mendokumentasikan alur token yang dimulai dengan tindakan pengguna. Menyimpan bearer token ke penyimpanan browser atau sekadar mengotomasi popup saat refresh tidak memberikan pemulihan aman dan andal. Artefak sesi server sudah ada, tetapi publikasi bergantung pada konfigurasi privat Worker, basis data, kunci, verifikasi identitas dan gate provider yang terpisah. Pertahankan satu klik dan jangan menahan milestone pada sesi otomatis. [Alur token GIS](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [Gate jalur sesi](GT2_HOSTED_CONNECTED_FINAL_ACCEPTANCE.md)
+
+## Bukti aktual kandidat
+
+Satu sampel localhost pada kode runtime bd1bf9f, dengan akun dan fingerprint workbook fiktif PR #124 yang sama seperti pengukuran PR #132. Pada head 11, buka hangat sampai histori terverifikasi 4,417 detik, 5 GET Drive dan 2 baca Sheets. Total termasuk pembukaan pertama 14 Drive, 7 baca Sheets dan nol tulis. Baseline terdahulu 6,64 detik berasal dari pengukuran lokal terdahulu, jadi perbandingan waktu bersifat indikatif. Jalur simpan tidak berubah dan tidak ditulis ulang demi pengukuran.
+
+Branding pada proyek aktif sekarang tersimpan dengan tiga tautan resmi. Utamakan verifikasi kepemilikan pada domain yang diminta Google sebelum perubahan status Audience. Client ID dan scope aktif tetap.
