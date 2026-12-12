@@ -139,7 +139,9 @@ def main(mode, directory, expected):
         run = os.environ.get("GITHUB_RUN_ID")
         require(common.matches(r"[1-9][0-9]*", run) and os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
                 "Update statis memerlukan dispatch baru.")
-        daily.once(token, candidate, run, workflow=hosted.WORKFLOW, job=JOB, all_commits=True)
+        # A daily update always targets the dispatch SHA, so historical uploads of another SHA
+        # cannot be retries. Check attempt one because later reruns may mask its result.
+        daily.once(token, candidate, run, workflow=hosted.WORKFLOW, job=JOB, first_attempt=True)
     service = session.Target(*common.pages_credentials(), common.access_credentials(), candidate)
     service.retained_deployments = EXPECTED
     preflight(service, token, entries)
