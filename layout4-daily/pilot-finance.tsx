@@ -292,7 +292,7 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
         active={pilot.debts.filter(debt => remainingPrincipal(debt) > 0n || pilot.unallocated.some(row => row.debtId === debt.id))}
         income={basisFor(cycleReport, state.estimate, false)} />}
       {mvp && <h3 id="debt-registration">Daftarkan utang baru</h3>}
-      <form aria-labelledby={mvp ? "debt-registration" : undefined} key={version} onSubmit={event => {
+      <form className={mvp ? "product-debt-registration" : undefined} aria-labelledby={mvp ? "debt-registration" : undefined} key={version} onSubmit={event => {
         const data = form(event);
         const priorOpenedOn = field(data, 'priorOpenedOn');
         const openedOn = field(data, 'openedOn');
@@ -315,7 +315,7 @@ export function PilotCash({ state, write, records, version, productFixture, mvp 
             min={productFixture || debtRefinement ? undefined : state.today} required />
           {debtRefinement && <Input label="Catatan utang" name="note" maxLength={120} />}
         </div>
-        {debtRefinement && <label className="storage"><input type="checkbox" name="dashboard" defaultChecked /> Tampilkan di Ringkasan</label>}
+        {debtRefinement && <label className="storage product-debt-checkbox"><input type="checkbox" name="dashboard" defaultChecked /> Tampilkan di Ringkasan</label>}
         {productFixture && priorDay.ok && <details>
           <summary>Utang dari sebelum saldo awal</summary>
           <p>Isi pokok awal utang sebelum pembayaran historis. Catat buktinya sebelum memasukkan cicilan periode berjalan.</p>

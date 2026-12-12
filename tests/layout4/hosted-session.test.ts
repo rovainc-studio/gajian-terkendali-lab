@@ -83,7 +83,7 @@ it('stops before dispatch when pacing would overrun the Google token lifetime', 
     user: { permissionId: 'test', emailAddress: 'test@example.invalid' },
   }));
   vi.stubGlobal('fetch', fetcher);
-  await expect(hostedConnection({ token: 'test', expiresAt: Date.now() + 500 }, new AbortController().signal))
+  await expect(hostedConnection({ token: 'test', expiresAt: Date.now() + 125 }, new AbortController().signal))
     .rejects.toBeInstanceOf(HostedAuthorizationExpired);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });

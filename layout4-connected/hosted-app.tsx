@@ -65,7 +65,7 @@ function pendingLogout() {
 export function hostedApp<Entry, History>(
   Daily: ComponentType<{ connected?: { client: Client; entries: Entry[]; pilotHistory?: History;
     hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean }; ownershipFailure: (error: unknown) => string | undefined } }>,
-  history: (client: Client) => Promise<{ entries: Entry[]; pilotHistory: History }>,
+  history: (client: Client, replayed?: Active['replayed']) => Promise<{ entries: Entry[]; pilotHistory: History }>,
 ) {
   function Hosted() {
     const supported = location.origin === __GT2_HOSTED_CONNECTED_ORIGIN__ && location.pathname === '/';
@@ -180,7 +180,7 @@ export function hostedApp<Entry, History>(
           }
         }
         const revision = session.client.device.read().revision;
-        const list = session.outcome === 'pending' ? { entries: [] } : await history(session.client);
+        const list = session.outcome === 'pending' ? { entries: [] } : await history(session.client, session.provisioned ? undefined : session.replayed);
         check(await session.client.device.isCurrent(revision), 'Checkpoint berubah. Hubungkan ulang sebelum mencatat.');
         signal.throwIfAborted();
         opened.current = session;

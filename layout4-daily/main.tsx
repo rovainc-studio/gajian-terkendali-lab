@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Layout4, verifyArchive } from '../engineering/layout4/client';
-import type { CheckpointDevice, WorkbookTransport } from '../engineering/layout4/client';
+import type { AdoptedHistory, CheckpointDevice, WorkbookTransport } from '../engineering/layout4/client';
 import { bootstrap } from '../engineering/layout4/journal';
 import type { Archive } from '../engineering/layout4/mock';
 import type { Draft, Intent, RecordEntry, Review, Setup, Stamp, State } from '../engineering/layout4/finance';
@@ -29,6 +29,7 @@ import { budgetGroups, canArchive, categoryColors, categoryIcons, defaultCategor
 import type { Category, CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './spacing.css';
+import solarSprite from '../public/assets/solar.svg?raw';
 import './style.css';
 import './editorial.css';
 import './visual-grid.css';
@@ -96,30 +97,29 @@ const productViews = {
 } as const;
 type ProductView = keyof typeof productViews;
 
-// Original SVG paths, consistent 24px outline family; no external icon runtime.
 type ProductIcon = ProductView | 'income' | 'expense' | 'transfer' | 'wallet' | 'savings' | 'download' | 'logout';
-const navigationPaths: Record<ProductIcon, string> = {
-  summary: 'M3 10.5 12 3l9 7.5M5 9v10a2 2 0 0 0 2 2h3v-6h4v6h3a2 2 0 0 0 2-2V9',
-  entry: 'M12 5v14M5 12h14',
-  history: 'M3 12a9 9 0 1 1 3 6.7M3 5v7h7M12 7v5l3 2',
-  plan: 'M7 3v4M17 3v4M4 10h16M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 14h3m3 0h2m-8 3h3',
-  debt: 'M6 3h12a1 1 0 0 1 1 1v17l-3-2-4 2-4-2-3 2V4a1 1 0 0 1 1-1zM9 8h6M9 12h6M9 16h3',
-  manage: 'M4 7h14a2 2 0 0 1 2 2v10H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10M20 11h-4a2 2 0 0 0 0 4h4',
-  reports: 'M4 4v15a1 1 0 0 0 1 1h15M8 16v-4m5 4V7m5 9v-6',
-  logout: 'M10 4H5v16h5m-1-8h12m-4-4 4 4-4 4',
-  settings: 'M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4h4v4H9zM14 10h4v4h-4zM7 16h4v4H7z',
-  income: 'M18 6 6 18M6 7v11h11',
-  expense: 'M6 18 18 6M7 6h11v11',
-  transfer: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
-  wallet: 'M4 7h14a2 2 0 0 1 2 2v10H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10M20 11h-4a2 2 0 0 0 0 4h4',
-  savings: 'M4 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10H4zM7 7V4h10v3M9 12h6',
-  download: 'M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4',
+const solarIcons: Record<ProductIcon, readonly [string, string?]> = {
+  summary: ['home-2-broken', 'home-2-bold-duotone'],
+  entry: ['add-circle-bold-duotone'],
+  history: ['clock-circle-bold-duotone'],
+  plan: ['calendar-broken', 'calendar-bold-duotone'],
+  debt: ['bill-list-broken', 'bill-list-bold-duotone'],
+  manage: ['wallet-broken', 'wallet-bold-duotone'],
+  reports: ['book-broken', 'book-bold-duotone'],
+  logout: ['menu-dots-broken'],
+  settings: ['settings-broken', 'settings-bold-duotone'],
+  income: ['arrow-down-bold-duotone'],
+  expense: ['arrow-up-bold-duotone'],
+  transfer: ['transfer-horizontal-bold-duotone'],
+  wallet: ['wallet-bold-duotone'],
+  savings: ['shield-check-bold-duotone'],
+  download: ['arrow-down-bold-duotone'],
 };
 
-function ProductGlyph({ name }: { name: ProductIcon }) {
-  return <svg className="product-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-    <path d={navigationPaths[name]} />
+function ProductGlyph({ name, active = false }: { name: ProductIcon; active?: boolean }) {
+  const [normal, selected] = solarIcons[name];
+  return <svg className="product-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+    <use href={'#' + (active && selected ? selected : normal)} />
   </svg>;
 }
 
@@ -196,9 +196,9 @@ async function newDurableClient(enabled: boolean) {
   return new Layout4(sessionWorkbook, await openIndexedDevice(binding, enabled), clock);
 }
 
-function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, initialKind = 'expense', historical = false }: {
+function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, initialKind = 'expense', historical = false, saving = false }: {
   state: State; edit?: Edit; submit: (draft: Draft, reason: string) => void; close?: () => void; historical?: boolean;
-  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void; initialKind?: Draft['kind'];
+  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void; initialKind?: Draft['kind']; saving?: boolean;
 }) {
   const previous = historical ? addCalendarDays(state.baseline.date, -1) : undefined;
   const lastDate = previous?.ok ? previous.value : state.today;
@@ -285,7 +285,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
   const amountInput = <DailyAmount label={installment ? 'Total terdebit (Rp)' : showTransfer ? 'Nominal kirim (Rp)' : 'Nominal (Rp)'} name="amount" required
     placeholder={mvpShell ? 'Contoh 150.000' : undefined} value={amount}
     error={amountError} onValueChange={value => { setAmount(value); setReviewed(false); }} />;
-  return <form onSubmit={save} className={mvpShell ? 'product-entry' : undefined} data-kind={kind}>
+  return <form onSubmit={save} aria-busy={saving || undefined} className={mvpShell ? 'product-entry' : undefined} data-kind={kind}>
     {mvpShell && !historical && <div className="product-entry-amount" onClick={event => {
       event.currentTarget.querySelector('input')?.focus();
     }}>{amountInput}</div>}
@@ -377,7 +377,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
     {mvpShell && expenseDebit?.ok && <dl className="product-entry-total">
       <div><dt>Total debit <small>Termasuk biaya {money(fee)}</small></dt><dd>{money(expenseDebit.value)}</dd></div>
     </dl>}
-    <Button type="submit" variant="primary" disabled={!canSave}>{historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : installment ? 'Simpan pembayaran' : 'Simpan transaksi'}</Button>
+    <Button type="submit" variant="primary" disabled={saving || !canSave}>{saving ? 'Memverifikasi simpan…' : historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : installment ? 'Simpan pembayaran' : 'Simpan transaksi'}</Button>
     {edit && <Button onClick={close}>Kembali ke transaksi baru</Button>}
   </form>;
 }
@@ -582,6 +582,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     : 'Siapkan saldo contoh.');
   const [busy, setBusy] = useState(false);
   const [statusError, setStatusError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState(!!initial?.client.device.read().state?.pending);
   const [durable, setDurable] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -638,7 +639,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       setStatus(blocked ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : changed
         ? 'Versi berubah pada tab lain. Perbarui sesi sebelum mengubah jurnal.'
         : String(error instanceof Error ? error.message : error));
-    }).finally(() => { lock.current = false; setBusy(false); });
+    }).finally(() => { lock.current = false; setBusy(false); setSaving(false); });
   }
 
   async function show(next: Client, loadHistory: boolean) {
@@ -787,6 +788,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     if (!client || !confirmed || pending || needsRefresh || unavailable || initial?.readOnly ||
         initial?.hosted && confirmed.version >= initial.hosted.limit) return;
     run(async () => {
+      setSaving(true);
       const stamp = initial?.hosted ? client.stamp('entri-' + crypto.randomUUID(), 'pemilik') : client.stamp('latihan-' + crypto.randomUUID());
       check(stamp.expectedVersion === confirmed.version, 'Perbarui sesi sebelum mengubah jurnal.');
       const intent = await make(stamp);
@@ -819,7 +821,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         verifiedHistory.proofDigest !== record.previous || digest !== checkpoint) return false;
     const records = [...verifiedHistory.records, record];
     setVerifiedHistory({ ...verifiedHistory, records, proofDigest: checkpoint });
-    setEntries(activeEntries(records));
+    setEntries(rows => activeEntries([record], rows));
     return true;
   }
 
@@ -1025,7 +1027,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     const filteredEntries = historyRows.flatMap(([, rows]) => rows);
     function exportHistory() {
       if (!reportRecords || exportBlocked || !filteredEntries.length) return;
-      const columns = 'tanggal,jenis,kategori,rekening,tujuan,nominal_idr,diterima_idr,biaya_tambahan_idr,debit_teramati_idr,catatan';
+      const columns = ['Tanggal', 'Jenis transaksi', 'Kategori', 'Rekening transaksi', 'Rekening tujuan transfer',
+        'Nominal transaksi (Rp)', 'Nominal diterima (Rp)', 'Biaya tambahan (Rp)', 'Debit teramati (Rp)', 'Catatan'].join(',');
       const csv = filteredEntries.map(entry => {
         const { draft, payment } = entry;
         return [
@@ -1044,7 +1047,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <div className="product-section-head">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
         </div>
-        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} edit={edit} close={() => setEdit(undefined)}
+        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} saving={saving} edit={edit} close={() => setEdit(undefined)}
           submit={submitTransaction} initialKind={entryKind} openDebts={() => openView('debt')}
           submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
             setEntryForm(value => value + 1);
@@ -1164,12 +1167,13 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         </section>
         {initial?.hosted && <section className="product-storage-card" aria-labelledby="product-storage">
           <h3 id="product-storage">Penyimpanan pribadi</h3>
-          <p>Jurnal pribadi di Google Drive.</p>
+          <p>Jurnal pribadi di Google Drive dikelola otomatis oleh GT2.</p>
           {pending || unavailable || needsRefresh
           ? <p role="status">Periksa jurnal untuk memastikan status simpan terbaru.</p>
           : <p>Tersinkron · {remainingChanges ?? 0} perubahan tersisa.</p>}
-          <a className="button secondary" href={initial.hosted.spreadsheetUrl} target="_blank" rel="noopener noreferrer">Buka spreadsheet</a>
+          <a className="button secondary" href={initial.hosted.spreadsheetUrl} target="_blank" rel="noopener noreferrer">Buka penyimpanan data</a>
         </section>}
+        {initial?.hosted && <a href="/licenses/THIRD-PARTY.txt" target="_blank" rel="noopener noreferrer">Lisensi dan atribusi</a>}
         <MvpGuide mode={initial?.hosted ? 'hosted' : hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
         <section aria-labelledby="session-settings">
           <h3 id="session-settings">Sesi dan pemulihan</h3>
@@ -1291,19 +1295,20 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   }
 
   const workspace = <>
+    {mvpShell && <span className="product-icon-definitions" aria-hidden="true" dangerouslySetInnerHTML={{ __html: solarSprite }} />}
     {mvpShell ? <header className="product-header">
       <div className="product-header-copy">
         <ProductMark />
         <div>
         <h1>Gajian Terkendali</h1>
         <p>{hostedQc ? 'Latihan dengan data fiktif. Perubahan hanya ada di tab ini.' :
-          initial?.hosted ? 'Akses awal. Gunakan data fiktif.' :
+          initial?.hosted ? <span className="product-release-label">Early Access</span> :
           initial?.readOnly ? 'Workbook latihan · baca saja' : 'Workbook latihan terhubung'}</p>
         </div>
       </div>
       <div className="product-header-actions">
         {state && client && <Button className="product-mobile-settings" variant="quiet" aria-label="Pengaturan"
-          aria-current={view === 'settings' ? 'page' : undefined} onClick={() => openView('settings')}><ProductGlyph name="settings" /></Button>}
+          aria-current={view === 'settings' ? 'page' : undefined} onClick={() => openView('settings')}><ProductGlyph name="settings" active={view === 'settings'} /></Button>}
       </div>
     </header> : <><h1>{hostedQc ? 'Latihan harian GT2' : __GT2_DAILY_CONNECTED__ ? 'Jurnal Connected Daily Alpha' : 'Jurnal latihan GT2'}</h1>
     <p>{hostedQc ? 'Gunakan data fiktif. Perubahan hanya ada di tab ini dan hilang saat halaman dimuat ulang.' : __GT2_DAILY_HOSTED__
@@ -1328,7 +1333,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="m4.5 10 3.5 3.5 7.5-7.5" />
         </svg>}
-        {mvpShell && busy ? initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
+        {mvpShell && busy ? saving ? 'Menyimpan dan memverifikasi…' : initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
           initial?.hosted && status === 'Perubahan terverifikasi.' ? 'Tersimpan' : status}
       </p>
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
@@ -1440,7 +1445,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       <nav aria-label="Bagian jurnal harian" className="product-nav">
         {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage', 'debt'].includes(name))
           .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}
-            data-view={name} aria-label={productViews[name]} title={productViews[name]} onClick={() => openView(name)}><span className="product-nav-icon"><ProductGlyph name={name} /></span><span className="product-nav-label">{productViews[name]}</span></Button>)}
+            data-view={name} aria-label={productViews[name]} title={productViews[name]} onClick={() => openView(name)}><span className="product-nav-icon"><ProductGlyph name={name} active={view === name} /></span><span className="product-nav-label">{productViews[name]}</span></Button>)}
       </nav>
     </div>}
     <div className="product-workspace">{workspace}</div>
@@ -1448,8 +1453,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 }
 
 if (__GT2_DAILY_CONNECTED__) {
-  const load = async (client: Client) => {
-    const pilotHistory = await nextHistory(client);
+  const load = async (client: Client, replayed?: AdoptedHistory) => {
+    const pilotHistory = replayed?.proofDigest === client.witness().digest
+      ? { ...replayed, hasOlder: false } : await nextHistory(client);
     return { pilotHistory, entries: activeEntries(pilotHistory.records) };
   };
   const root = createRoot(document.getElementById('root')!);

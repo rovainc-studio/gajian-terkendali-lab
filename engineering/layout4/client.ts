@@ -14,6 +14,8 @@ import { checkDebtRemoval } from './pilot-finance';
 import type { HistorySegment } from './history';
 import type { Active } from './wire';
 
+export type AdoptedHistory = Readonly<{ proofDigest: string; records: RecordEntry[] }>;
+
 export type LocalState = Readonly<{ proof: Proof; checkpoint: string; pending?: string }>;
 
 export interface CheckpointDevice {
@@ -125,7 +127,7 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     return { candidate: proof, projection: report };
   }
 
-  async adoptOwnedWorkbook() {
+  async adoptOwnedWorkbook(onReplay?: (history: AdoptedHistory) => void) {
     const adopt = this.device.adoptOwnedHead;
     check(adopt && this.workbook.recheckOwner, 'Adopsi workbook hanya tersedia di Hosted Connected.');
     if (this.device.refresh) await this.device.refresh();
@@ -147,6 +149,7 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     }
     const pending = state?.pending && decode<Batch>(state.pending);
     await adopt.call(this.device, revision, { proof, checkpoint });
+    onReplay?.({ proofDigest: proof.digest, records: records.map(row => decode<RecordEntry>(row)) });
     if (!pending) return 'current';
     return records[pending.proof.head.version - 1] === pending.record ? 'confirmed' : 'conflict';
   }
