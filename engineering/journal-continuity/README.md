@@ -1,17 +1,27 @@
 # Prototipe buku lanjutan GT2
 
-Branch prototype/gt2-journal-continuity berangkat dari main PR #133. Modul ini hanya dijalankan pada fixture. Legacy Layout 4, provider GT2 dan batas Hosted 1.024 mutasi tidak diubah.
+Branch prototype/gt2-journal-continuity berangkat dari main PR #133. Rollover memakai fixture lokal. Primitive penguncian juga dibuktikan pada satu workbook Google fiktif. Legacy Layout 4, provider GT2 dan batas Hosted 1.024 mutasi tidak diubah.
 
 ## Perilaku yang diuji
 
 Dua perangkat berbagi record kontrol per pendahulu dan berebut compare-and-set. Hanya pemenang yang mencatat percobaan sebelum create. Bila ACK hilang, perangkat baru membaca record dan mencari marker yang sama. Satu penerus yang cocok dapat diselesaikan. Pencarian parsial atau belum menemukan file menahan penulisan. Dua penerus atau izin yang berubah memblokir seed dan aktivasi. Seed tidak menimpa checkpoint yang sudah berbeda.
 
-Prototipe membangun replay arsip gabungan dengan engine Layout 4 dan bukti head dari luar arsip. File penerus membawa hash checkpoint dan head pendahulu. Sesi penerus fixture menerima mutasi pertama dalam storage memori yang dipulihkan dari bukti itu. Arsip pendahulu tetap identik. Fixture tiga volume membandingkan saldo, utang, alokasi anggaran, koreksi, urutan transaksi dan arsip lengkap dengan replay satu buku. Pemindahan logika CSV aplikasi tidak termasuk prototipe ini.
+Prototipe membangun replay arsip gabungan dengan engine Layout 4 dan bukti head dari luar arsip. File penerus membawa hash checkpoint dan head pendahulu. Sesi penerus fixture menerima mutasi pertama dalam storage memori yang dipulihkan dari bukti itu. Arsip pendahulu tetap identik. Fixture tiga volume membandingkan saldo, utang, alokasi anggaran, koreksi, urutan transaksi dan arsip lengkap dengan replay satu buku. CSV lintas tiga volume memakai serializer dan proyeksi transaksi yang sama dengan aplikasi. Hasilnya identik dengan replay satu buku dan koreksi tidak menduplikasi transaksi.
 
-## Gate tinjauan sebelum pekerjaan provider
+## Google aktual · 12 Desember 2026 WIB
+
+Probe lokal memakai dua sesi OAuth independen di dua tab Chrome pada mesin yang sama. Kedua sesi memeriksa akun dan satu izin pemilik dari Google. Percobaan awal membuat satu workbook fiktif, lalu berhenti karena format fields baca Sheets. Koordinator membuktikan balapan belum dimulai. Resume memverifikasi fixture yang sama kosong, dengan nol create tambahan.
+
+Pada resume, kedua sesi membaca head kosong dan mencoba menulis ke sel yang sama dengan ID metadata unik yang sama, dalam jendela balapan yang ditentukan probe. A menerima HTTP 200 dan B menerima HTTP 400. Sel hanya memuat nilai A dan cocok dengan satu guard. Batch berikutnya diterima Google, lalu probe membuang respons sebelum klien menerima ACK. Kedua sesi membaca balik sel dan guard kedua. Tidak ada resend. Hitungan resume adalah A: 3 Drive, 3 baca, 2 batch tulis. B: 3 Drive, 3 baca, 1 batch tulis. Tidak ada panggilan pada workbook pengguna.
+
+Untuk menjalankan ulang setelah otorisasi spesifik, siapkan GT2_CONTINUITY_OAUTH_CLIENT_ID dan GT2_CONTINUITY_OWNER_EMAIL pada lingkungan lokal, lalu jalankan Vite dengan config google-actual/vite.config.mts dan buka kedua peran di port loopback 5173. Resuming memakai hanya ID dan marker fixture yang sama jika sudah diketahui belum ada percobaan tulis. Konstruktor browser juga memverifikasi fixture kosong sebelum fase balapan. Sesi Google, ID file dan identitas peserta tidak dicatat di repo.
+
+Probe membuktikan uniqueness metadata dan atomisitas batch satu workbook. Ia menggunakan koordinator loopback untuk menyelaraskan waktu, bukan menentukan pemenang. Bukti ini tidak menguji CAS lintas file, bootstrap record kontrol produksi, atau perangkat fisik kedua.
+
+## Gate tinjauan implementasi produksi
 
 1. **Fence klien lama.** Prototipe memerlukan pendahulu yang sudah dipagari, head cocok dan pending kosong. Untuk workbook lama pertama, pagar head 1.024 adalah kandidat. Buktikan eksplisit kondisi ketibaan mutasi yang bersaing dan versi lama yang masih online. Pagar byte lebih dini perlu desain tersendiri.
-2. **Resolusi CAS.** Port fixture memodelkan CAS atomik untuk reservasi, percobaan dan pointer aktif. Google tidak menyediakan transaksi lintas workbook. Buktikan implementasi koordinasi yang dimiliki pengguna dan berjangkar ke pendahulu, dengan semantik kondisional di store kontrol serta tanpa menambah metadata ke guard legacy. Bootstrap kontrol juga harus memilih identitas deterministik lintas perangkat. Jika provider tidak dapat memberikan properti ini, tahan rollover.
+2. **Resolusi CAS.** Port fixture memodelkan CAS atomik untuk reservasi, percobaan dan pointer aktif. Google tidak menyediakan transaksi lintas workbook. Gunakan primitive unik yang sudah terbukti sebagai salah satu komponen. Buktikan implementasi koordinasi yang dimiliki pengguna dan berjangkar ke pendahulu, dengan semantik kondisional di store kontrol serta tanpa menambah metadata ke guard legacy. Bootstrap kontrol juga harus memilih identitas deterministik lintas perangkat. Jika provider tidak dapat memberikan properti ini, tahan rollover.
 3. **Recovery create.** Tindakan setelah status ambiguous harus memakai bukti positif dari marker, atau prosedur operator dengan bukti bahwa upaya lama definitif tidak berjalan. Keadaan kosong tidak memberi izin membuat ulang. Jalur manual ini perlu ditinjau sebelum mengotomasi akses provider.
 4. **Tumbuh dan rollback.** Replay prototipe sengaja memeriksa ulang arsip penuh pada batas setiap volume sebagai oracle. Batas arsip dan engine awal masih berlaku untuk replika logis ini. Untuk produksi diperlukan model pembuktian checkpoint portabel dan append volume aktif yang tidak memutar ulang seluruh histori tiap buka. Klien lama tetap pembaca induk setelah rollover. Rollback setelah commit pada penerus perlu pembaca yang memahami rantai atau prosedur baca/pemulihan yang menghormati fence.
 5. **OAuth.** Uji fixture proyek baru sengaja memberi akses file yang sama dan menghilangkan metadata PROJECT. Klien lama menolak dengan GT2-GUARD dan tidak menulis apa pun. Google mendokumentasikan visibilitas metadata hanya untuk proyek pembuat. Klien Production terpisah memerlukan jalur kompatibilitas yang menjaga proof lama sebelum tes aktual baca-saja, tanpa memperluas OAuth scope atau mengubah workbook lama.

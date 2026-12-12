@@ -6,6 +6,7 @@ import { Layout4, verifyArchive } from '../../engineering/layout4/client';
 import type { State } from '../../engineering/layout4/finance';
 import type { Archive } from '../../engineering/layout4/mock';
 import { check, decode, encodeEqual } from '../../engineering/layout4/wire';
+import { activeEntries, historyCsv } from '../../layout4-daily/history-export';
 import { binding, clock, expense, opening, post } from './fixtures';
 
 const predecessor: VolumeSeal = { journalId: 'journal', ownerId: 'owner', fileId: 'root', ordinal: 0, version: 1_024,
@@ -181,6 +182,19 @@ it('menyamakan saldo, utang, anggaran, histori dan arsip tiga volume dengan repl
   });
   expect(chained.history.map(entry => entry.intent.id)).toEqual(['expense-before', 'loan', 'cycle', 'budget', 'payment', 'correction', 'allocation']);
   expect(chained.archive).toBe(oracle);
+  const finalState = decode<State>(chained.checkpoint);
+  const entries = activeEntries(chained.history);
+  expect(entries).toHaveLength(2);
+  expect(entries.map(entry => entry.id)).toEqual(['transaction.correction', 'payment']);
+  const csv = historyCsv(entries, finalState);
+  const directRecords = decode<Archive>(oracle).records.map(row => decode<(typeof chained.history)[number]>(row));
+  expect(csv).toBe(historyCsv(activeEntries(directRecords), finalState));
+  const rows = csv.trimEnd().split('\r\n');
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toMatch(/^\uFEFFTanggal,Jenis transaksi,Kategori,/);
+  expect(rows.slice(1).join('\n')).toContain('"Cicilan · Cicilan uji","Kas operasional","",100,"",0,100');
+  expect(rows.slice(1).join('\n')).toContain('"Kas operasional","",50,"",23,"","Belanja sintetis"');
+  expect(rows.slice(1).join('\n')).not.toContain('",100,"",23');
   expect(verifyArchive(fixtureBinding, root.raw, root.head).proof.head.version).toBe(4);
   expect(() => verifyContinuity(fixtureBinding, root, [third], finalHead)).toThrow('Rantai');
   expect(() => verifyContinuity(fixtureBinding, root, [second], finalHead)).toThrow('Head akhir');
