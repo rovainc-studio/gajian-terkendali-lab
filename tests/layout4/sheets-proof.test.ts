@@ -8,7 +8,7 @@ import { clock, expense, income, opening } from './fixtures';
 import { FILE, OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
 import type { State } from '../../engineering/layout4/finance';
 import type { LocalState } from '../../engineering/layout4/client';
-import { denseOffsets } from '../../engineering/layout4/sheets-grid';
+import { DENSE_COLUMNS, DENSE_ROWS, denseOffsets } from '../../engineering/layout4/sheets-grid';
 import { LIMIT, bytes, decode } from '../../engineering/layout4/wire';
 
 async function paired(provider: SheetsProvider, beforeWrite?: () => Promise<void>) {
@@ -129,6 +129,31 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
   it('fails closed when Hosted Drive listing is incomplete or finds duplicate files', async () => {
     await expect(findHostedWorkbook(async () => ({ incompleteSearch: true, files: [] }), RUN)).rejects.toThrow(/belum lengkap/);
     await expect(findHostedWorkbook(async () => ({ files: [{ id: FILE }, { id: FILE }] }), RUN)).rejects.toThrow(/lebih dari satu/);
+  });
+
+  it('identifies each incompatible Sheets response without accepting absent ranges or guards', () => {
+    const { ranges } = readRequest(FILE, 17, ['proof', 'setup']);
+    const props = { sheetId: 17, title: protocol.TITLE, sheetType: 'GRID', gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS } };
+    const data = [{ startColumn: 6 }, { startColumn: 1, rowData: [{ values: [{ userEnteredValue: { stringValue: 'proof' } }] }] }];
+    const book = { spreadsheetId: FILE, sheets: [{ properties: props, data }], developerMetadata: [] };
+    expect(protocol.decodeGrid(FILE, 17, ranges, book).cells).toEqual(new Map([[6, null], [1, 'proof']]));
+    const sheet = (properties: object) => ({ ...book, sheets: [{ properties, data }] });
+    const cases = [
+      [{ ...book, spreadsheetId: 'other' }, 'GT2-BOOK', undefined],
+      [{ ...book, sheets: [] }, 'GT2-TAB', 'JUMLAH'],
+      [sheet({ ...props, sheetId: 0 }), 'GT2-TAB', 'ID'],
+      [sheet({ ...props, title: 'Sheet1' }), 'GT2-TAB', 'NAMA'],
+      [sheet({ ...props, sheetType: 'OBJECT' }), 'GT2-TAB', 'TIPE'],
+      [sheet({ ...props, gridProperties: { rowCount: DENSE_ROWS + 1, columnCount: DENSE_COLUMNS } }), 'GT2-SIZE', 'BARIS'],
+      [sheet({ ...props, gridProperties: { rowCount: DENSE_ROWS, columnCount: DENSE_COLUMNS + 1 } }), 'GT2-SIZE', 'KOLOM'],
+      [{ ...book, developerMetadata: undefined }, 'GT2-GUARD', 'RESPONS'],
+      [{ ...book, sheets: [{ properties: props, data: [data[1]] }] }, 'GT2-RANGE', 'JUMLAH'],
+      [{ ...book, sheets: [{ properties: props, data: [data[1], data[1]] }] }, 'GT2-RANGE', 'POSISI'],
+    ] as const;
+    for (const [response, code, detail] of cases) {
+      expect(() => protocol.decodeGrid(FILE, 17, ranges, response)).toThrow(expect.objectContaining({ code, detail }));
+    }
+    expect(() => protocol.verifyGuards([], 0, 'hosted-alpha')).toThrow(expect.objectContaining({ code: 'GT2-GUARD', detail: 'JUMLAH' }));
   });
 
   it('reuses the authenticated Drive principal for cold reads and verifies it again before adoption', async () => {
