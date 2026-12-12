@@ -447,7 +447,7 @@ try {
     await evidence.getByLabel('Admin (Rp)').fill('10');
     await click(evidence, 'Simpan bukti prabaseline');
     await version(winner, 23);
-    await historicalDebt.getByText('Utang historis dummy · Sisa pokok terkonfirmasi Rp430', { exact: true }).waitFor();
+    await historicalDebt.locator(':scope > summary').filter({ hasText: /Sisa pokok Rp430$/ }).waitFor();
     await historicalDebt.getByText('Riwayat pembayaran', { exact: true }).click();
     await historicalDebt.getByText(/Prabaseline · Debit Rp100 · Pokok Rp70 · Biaya Rp30/).waitFor();
     await amounts(winner, winner === a ? 'Rp980.176' : 'Rp980.166', 'Rp0');
