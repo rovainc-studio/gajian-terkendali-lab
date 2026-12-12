@@ -85,6 +85,18 @@ describe('Layout 4 Sheets dummy transport with a provider-shaped mock', () => {
     expect(b.device.read().state?.pending).toBeUndefined();
     expect(b.witness()).toEqual(a.witness());
 
+    const beforeHistoryReuse = provider.calls.length;
+    const histories: string[][] = [];
+    expect(await b.adoptOwnedWorkbook(({ proofDigest, records }) => {
+      expect(proofDigest).toBe(b.witness().digest);
+      histories.push(records.map(record => record.intent.id));
+    })).toBe('current');
+    expect(histories).toEqual([['winning-debit']]);
+    const reopened = provider.calls.slice(beforeHistoryReuse);
+    expect(reopened.filter(call => call.channel === 'reads')).toHaveLength(1);
+    expect(reopened.filter(call => call.channel === 'drive')).toHaveLength(3);
+    expect(reopened.some(call => call.channel === 'writes')).toBe(false);
+
     provider.failAck = true;
     await expect(a.commit(draft(a, 'lost-ack'))).rejects.toThrow(/applied and response lost/);
     const writeCount = writes(provider).length;
