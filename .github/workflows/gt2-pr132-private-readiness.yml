@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: bea84c6ae602ad616f02c51b98ad13ad23905478
+          ref: 2f3c5d8a7ab4e14a6521706a811a36f2121fc41a
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -24,11 +24,11 @@ jobs:
         env:
           GT_ALPHA_ORIGIN: https://gt2-connected-alpha.pages.dev
         run: |
-          test "$(git rev-parse HEAD)" = "bea84c6ae602ad616f02c51b98ad13ad23905478"
+          test "$(git rev-parse HEAD)" = "2f3c5d8a7ab4e14a6521706a811a36f2121fc41a"
           export GT_ALPHA_GOOGLE_CLIENT_ID="$(awk '/^[0-9]+-.*\.apps\.googleusercontent\.com$/ { print; exit }' docs/INFRASTRUCTURE.md)"
           npm run typecheck
           npm run build:gt2-hosted-connected
-          test "$(python3 -B ops/layout4-delivery/hosted_connected_release.py manifest dist-layout4-hosted-connected)" = "eee2ccce2d224caaea22c44d65a6312c6734bcd4f59b1e7b97fb8736743fc8d5"
+          test "$(python3 -B ops/layout4-delivery/hosted_connected_release.py manifest dist-layout4-hosted-connected)" = "ab1f7c5caa7ce1b21751fc6366d7d460e968ed29fd0bd0bdc56eedafeab8fef3"
       - name: Apply the existing private release preflight without upload
         env:
           GT2_HOSTED_ACCESS_WINDOW: '7644680177'
@@ -46,13 +46,13 @@ jobs:
           import hosted_connected_daily as gate
 
           def main():
-              service = gate.session.Target(*gate.common.pages_credentials(), gate.common.access_credentials(), 'bea84c6ae602ad616f02c51b98ad13ad23905478')
+              service = gate.session.Target(*gate.common.pages_credentials(), gate.common.access_credentials(), '2f3c5d8a7ab4e14a6521706a811a36f2121fc41a')
               service.retained_deployments = gate.EXPECTED
               token = os.environ['GITHUB_TOKEN']
               gate.daily.cost_sources(token, {"freePlanEvidence": gate.hosted.COST_EVIDENCE,
                                              "githubBudgetEvidence": gate.hosted.COST_EVIDENCE})
               entries = gate.hosted.manifest(Path('dist-layout4-hosted-connected'))
-              gate.require(gate.common.manifest_digest(entries) == 'eee2ccce2d224caaea22c44d65a6312c6734bcd4f59b1e7b97fb8736743fc8d5', 'Release manifest changed.')
+              gate.require(gate.common.manifest_digest(entries) == 'ab1f7c5caa7ce1b21751fc6366d7d460e968ed29fd0bd0bdc56eedafeab8fef3', 'Release manifest changed.')
               gate.preflight(service, token, entries)
 
           try:
