@@ -477,7 +477,7 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-balance-dates { display: flex; justify-content: space-between; font-size: .74rem; color: var(--muted); }
 .product-shell .product-balance-selection { font-size: .82rem; margin-block: var(--gt-space-2); }
 .product-shell .product-balance-selection span { display: block; color: var(--muted); }
-.product-shell .product-balance-ends { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr)); gap: var(--gt-space-2); }
+.product-shell .product-balance-ends { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--gt-space-2); }
 .product-shell .product-balance-ends dt { font-size: .76rem; }
 .product-shell .product-balance-ends dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .product-shell .product-donut-segment[data-dimmed] { opacity: .28; }

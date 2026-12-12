@@ -107,3 +107,21 @@ Jika main hanya maju karena perubahan release gate, workflow tetap memakai SHA m
 ## Persiapan update privat PR #104
 
 Optimasi arsip memakai SHA merge `70c6b13e0ba342ed5f4e0d54e08bfe82341885ae` dan manifest `3cb6bb811f44bbdba710be50abd0a82a21c4f7752bad4e087e3cb4f8032814a6`. Pendahulu PR #101 memakai deployment `bb75d1af-6eea-4cce-874e-795ec7722756`. Inventaris mempertahankan PR #89, #92, #94, #96, dan #101. Batas tulis, format arsip, dan akses workbook tetap kompatibel dengan pendahulu. [Postflight PR #101](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7583248815)
+
+### Benchmark performa lokal dan batas pengukuran
+
+Pada 12 Desember 2026 WIB, Codex Local menguji Google Drive dan Sheets aktual melalui Chrome pada workbook fiktif yang sama. Baseline PR #131 membuka head 9 dan kandidat membuka head 10. Keduanya menulis satu pengeluaran fiktif Rp1 dan mengonfirmasi baca balik dengan selisih Rp0. Tidak ada workbook baru. Otorisasi, jaringan dan cache browser dapat berbeda antarpengukuran.
+
+| Tahap | PR #131 | Kandidat |
+| --- | ---: | ---: |
+| Otorisasi Google | 3,30 dtk | 0,74 dtk |
+| Penemuan workbook | 1,40 dtk | 0,84 dtk |
+| Buka dan verifikasi workbook | 7,47 dtk (checkpoint lokal) | 8,68 dtk (buka bersih) |
+| Replay arsip saat buka bersih | Tidak dijalankan | 0,04 dtk |
+| Siapkan histori dan render dashboard | 4,47 dtk | 0,04 dtk |
+| Dashboard sesudah otorisasi | 13,86 dtk | 10,08 dtk |
+| Buka ulang dengan checkpoint lokal, tanpa popup | 22,12 dtk | 6,64 dtk |
+| Simpan sampai konfirmasi lokal | 10,15 dtk | 4,38 dtk |
+| Baca balik transaksi | 1,66 dtk | 0,56 dtk |
+
+Pacing sebelumnya memisahkan setiap pasangan request dengan jeda yang sama walau kuota Drive, baca Sheets, dan tulis Sheets terpisah. Dashboard buka bersih sempat membaca ulang segmen yang isinya sudah diverifikasi oleh replay. Kandidat memakai histori dari replay tersebut dan mempertahankan verifikasi pemilik, izin, guard, pending dan baca balik. Target 3–5 dtk buka dan 1–3 dtk simpan masih belum tercapai pada sampel ini. Pengukuran ini memakai Chrome lokal dan satu workbook kecil. Validasi visual mencakup ukuran layar ponsel, tablet, dan desktop melalui Chromium. Safari fisik memakai bukti pemilik untuk PR #131.

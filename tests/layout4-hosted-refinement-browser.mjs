@@ -174,6 +174,13 @@ try {
         return Math.abs(heading.left - firstRow.left) <= 1;
       });
       assert(budgetAligned, 'Baris anggaran tidak sejajar dengan judul');
+      const amountsFit = await incomeCard.locator('.product-balance-ends dd').evaluateAll(amounts =>
+        amounts.every(amount => {
+          const range = document.createRange();
+          range.selectNodeContents(amount);
+          return new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size === 1;
+        }));
+      assert(amountsFit, 'Nominal ringkasan periode terpecah di tengah angka');
       await capture(page, 'ringkasan-' + width + '-' + theme);
       if (width !== 390) continue;
 
