@@ -54,8 +54,8 @@ try {
   fixture.calls.length = 0;
 
   const problems = [];
-  async function open(book, width, colorScheme = 'light') {
-    const context = await browser.newContext({ viewport: { width, height: width > 700 ? 900 : 844 },
+  async function open(book, width, colorScheme = 'light', height = width > 700 ? 900 : 844) {
+    const context = await browser.newContext({ viewport: { width, height },
       hasTouch: width <= 430, colorScheme, reducedMotion: 'reduce' });
     const page = await context.newPage();
     page.on('pageerror', error => problems.push(error.message));
@@ -114,8 +114,8 @@ try {
     await page.getByRole('navigation').getByRole('button', { name: 'Ringkasan', exact: true }).waitFor();
   };
 
-  for (const [width, theme] of [[375, 'light'], [390, 'light'], [430, 'dark'], [768, 'light'], [1440, 'light']]) {
-    const page = await open(fixture, width, theme);
+  for (const [width, theme, height] of [[375, 'light', 667], [390, 'light'], [430, 'dark'], [768, 'light'], [1440, 'dark']]) {
+    const page = await open(fixture, width, theme, height);
     try {
       const auth = page.locator('.gt-auth');
       await auth.getByRole('heading', { name: /Gaji lebih terarah/ }).waitFor();
@@ -124,8 +124,23 @@ try {
         return img?.complete && img.naturalWidth > 0;
       });
       if (width === 390 || width === 430 || width === 1440) await checkAuthAccessibility(page);
-      const split = await auth.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length);
-      assert.equal(split, width >= 832 ? 2 : 1);
+      await auth.getByText('Early Access · v1.0', { exact: true }).waitFor();
+      assert.equal(await auth.getByText(/data fiktif/).count(), 0);
+      const geometry = await auth.evaluate(node => {
+        const bounds = selector => node.querySelector(selector).getBoundingClientRect();
+        const copy = bounds('.gt-auth-copy');
+        const preview = bounds('.gt-auth-visual');
+        const button = bounds('.gt-auth-google');
+        return { width: copy.width, preview: preview.width, visualBeforeButton: preview.bottom < button.top,
+          textAlignment: getComputedStyle(node.querySelector('.gt-auth-copy')).textAlign,
+          centerX: copy.left + copy.width / 2, centerY: copy.top + copy.height / 2,
+          viewportWidth: innerWidth, viewportHeight: innerHeight, bottom: copy.bottom };
+      });
+      assert(geometry.width <= 400 && geometry.preview <= 260 && geometry.visualBeforeButton);
+      assert.equal(geometry.textAlignment, 'center');
+      assert(Math.abs(geometry.centerX - geometry.viewportWidth / 2) <= 1);
+      assert(Math.abs(geometry.centerY - geometry.viewportHeight / 2) <= 1);
+      assert(geometry.bottom <= geometry.viewportHeight);
       await capture(page, 'login-' + width + '-' + theme);
       await click(page, 'Lanjutkan dengan Google');
       await auth.getByRole('status').filter({ hasText: 'Memverifikasi koneksi Google' }).waitFor();
@@ -137,8 +152,42 @@ try {
       assert.equal(await summary(page).getByText(/versi/).count(), 0);
       const incomeCard = page.getByRole('region', { name: 'Arus kas', exact: true });
       await incomeCard.getByText('Rp4.397.500', { exact: true }).waitFor();
+      const accountCard = page.locator('.product-accounts');
+      const rowsAligned = await accountCard.evaluate(node => {
+        const groups = Array.from(node.querySelectorAll('.product-account-group'), item => item.getBoundingClientRect());
+        const row = node.querySelector('.product-reconciliation > div');
+        const [label, amount] = Array.from(row.children, item => item.getBoundingClientRect());
+        return groups.length === 2 && groups[1].top - groups[0].bottom === 20 &&
+          Math.abs(label.top - amount.top) < 4 && label.right <= amount.left &&
+          getComputedStyle(node).paddingLeft === '16px' && getComputedStyle(node).borderRadius === '16px';
+      });
+      assert(rowsAligned, 'Alignment atau spacing rekening berubah');
+      const budget = page.locator('.product-budget-card');
+      const budgetAligned = await budget.evaluate(node => {
+        const heading = node.querySelector('h3').getBoundingClientRect();
+        const firstRow = node.querySelector('.product-budget-bars li').getBoundingClientRect();
+        return Math.abs(heading.left - firstRow.left) <= 1;
+      });
+      assert(budgetAligned, 'Baris anggaran tidak sejajar dengan judul');
       await capture(page, 'ringkasan-' + width + '-' + theme);
       if (width !== 390) continue;
+
+      await click(page, 'Siklus gajian, buka Rencana');
+      const planCard = page.locator('.product-plan-payday');
+      await planCard.waitFor();
+      const planSpacing = await planCard.evaluate(node =>
+        node.nextElementSibling.getBoundingClientRect().top - node.getBoundingClientRect().bottom);
+      assert.equal(planSpacing, 20);
+      await click(planCard, 'Ubah jadwal');
+      const sheet = page.getByRole('dialog');
+      await sheet.getByRole('heading', { name: 'Ubah jadwal gajian' }).waitFor();
+      assert.equal(await sheet.evaluate(node => getComputedStyle(node).paddingLeft), '16px');
+      await capture(page, 'bottom-sheet-390');
+      await click(sheet, 'Tutup');
+      await click(page.getByRole('navigation'), 'Riwayat');
+      await page.locator('.product-history').waitFor();
+      await capture(page, 'riwayat-390');
+      await click(page.getByRole('navigation'), 'Ringkasan');
 
       const graph = page.getByRole('group', { name: 'Grafik arus kas' });
       await graph.getByRole('button').first().tap();
@@ -235,6 +284,7 @@ try {
   const newBook = provider();
   const newcomer = await open(newBook, 390);
   await click(newcomer, 'Lanjutkan dengan Google');
+  await newcomer.getByText('Gunakan data fiktif selama Early Access.', { exact: true }).waitFor();
   await newcomer.getByLabel('Estimasi gaji bulanan (Rp)').fill('5000000');
   await newcomer.getByLabel('Hari gajian tiap bulan').fill('25');
   await newcomer.getByLabel('Saldo operasional (Rp)', { exact: true }).fill('100000');

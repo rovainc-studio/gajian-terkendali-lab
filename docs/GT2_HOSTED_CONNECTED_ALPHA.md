@@ -30,6 +30,10 @@ Setelah GT2 memverifikasi kepemilikan workbook, **Detail bantuan workbook** memp
 
 Google Identity Services memakai token dalam memori. Setelah refresh, tombol **Hubungkan ulang Google** meminta token dengan prompt kosong dan petunjuk akun dari tab yang sama. Safari atau Google dapat tetap meminta interaksi. Hash akun sebelumnya memblokir pemuatan riwayat akun lain. Di **Pengaturan → Akun**, **Logout** membersihkan sesi dan petunjuk akun di tab. Jurnal tersimpan tetap berada di Drive pemilik.
 
+Login satu kolom menggunakan token spacing bersama Ringkasan, Riwayat, Catat, Rencana, Utang, Pengaturan, dan panel bawah. Peringatan data fiktif ditampilkan saat onboarding. Tombol **Siklus gajian** membuka Rencana.
+
+Build statis melanjutkan reconnect satu klik setelah refresh. GIS Token Client membutuhkan pemicu interaksi pengguna untuk meminta token baru. Petunjuk akun yang tersimpan di tab mengurangi pilihan akun berulang. Otorisasi Drive tetap diperlukan untuk membuka workbook. [Model token Google Identity Services](https://developers.google.com/identity/oauth2/web/guides/use-token-model)
+
 Untuk verifikasi kandidat, jalankan `GT_BROWSER_TOOLS=/path/ke/browser-tools GT_SCREENSHOTS=/path/ke/screenshot node tests/layout4-hosted-refinement-browser.mjs` setelah build Hosted. Chromium memakai OAuth, Drive, dan Sheets fixture, mencakup 375, 390, 430, 768, dan 1.440 px, serta memeriksa bahwa login ulang dan onboarding menghasilkan satu workbook. Pengujian iPhone Safari aktual dilakukan terpisah.
 
 ## Satu persetujuan dan satu sesi HTTPS

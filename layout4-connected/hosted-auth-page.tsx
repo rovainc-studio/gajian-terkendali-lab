@@ -36,31 +36,33 @@ export function WorkbookHelp({ issue }: { issue: SheetsWorkbookError }) {
   </details>;
 }
 
-export function HostedAuthPage({ children }: { children: ReactNode }) {
+export function HostedAuthPage({ children, onboarding }: { children: ReactNode; onboarding: boolean }) {
   return <main className="gt-auth connected-mvp-setup">
     <div className="gt-auth-copy">
       <p className="gt-auth-brand"><span aria-hidden="true">GT</span> Gajian Terkendali</p>
-      <h1>Gaji lebih terarah.<br />Hidup lebih tenang.</h1>
-      <p className="gt-auth-intro">Jurnal keuangan tersimpan di spreadsheet pribadi di Google Drive Anda.</p>
+      {!onboarding && <>
+        <h1>Gaji lebih terarah.<br />Hidup lebih tenang.</h1>
+        <p className="gt-auth-intro">Jurnal keuangan tersimpan di spreadsheet pribadi di Google Drive Anda.</p>
+        <aside className="gt-auth-visual" aria-hidden="true">
+          <div className="gt-preview">
+            <div className="gt-preview-header"><strong>Ringkasan gajian</strong><span>Contoh</span></div>
+            <div className="gt-preview-chart">
+              <p>Kas tersedia</p>
+              <strong>Rp3.847.500</strong>
+              <svg viewBox="0 0 320 86" focusable="false">
+                <path className="gt-preview-grid" d="M0 24h320M0 48h320M0 72h320" />
+                <path className="gt-preview-line" d="M4 69H52V33H104V42H156V28H210V41H264V48H315" />
+                <circle cx="315" cy="48" r="4" />
+              </svg>
+            </div>
+            <div className="gt-preview-row"><span>Tabungan</span><strong>Rp650.000</strong></div>
+            <div className="gt-preview-row"><span>Anggaran kebutuhan</span><strong>24%</strong></div>
+            <div className="gt-preview-meter"><span /></div>
+          </div>
+        </aside>
+      </>}
       {children}
-      <p className="gt-auth-alpha">Akses awal. Gunakan data fiktif.</p>
+      <footer className="gt-auth-alpha">Early Access · v1.0</footer>
     </div>
-    <aside className="gt-auth-visual" aria-hidden="true">
-      <div className="gt-preview">
-        <div className="gt-preview-header"><strong>Ringkasan gajian</strong><span>Contoh</span></div>
-        <div className="gt-preview-chart">
-          <p>Kas tersedia</p>
-          <strong>Rp3.847.500</strong>
-          <svg viewBox="0 0 320 86" focusable="false">
-            <path className="gt-preview-grid" d="M0 24h320M0 48h320M0 72h320" />
-            <path className="gt-preview-line" d="M4 69H52V33H104V42H156V28H210V41H264V48H315" />
-            <circle cx="315" cy="48" r="4" />
-          </svg>
-        </div>
-        <div className="gt-preview-row"><span>Tabungan</span><strong>Rp650.000</strong></div>
-        <div className="gt-preview-row"><span>Anggaran kebutuhan</span><strong>24%</strong></div>
-        <div className="gt-preview-meter"><span /></div>
-      </div>
-    </aside>
   </main>;
 }
