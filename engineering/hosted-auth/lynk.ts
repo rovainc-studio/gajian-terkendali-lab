@@ -1,3 +1,5 @@
+import { admit } from './admission';
+import type { AdmissionBinding } from './admission';
 import { readCustomerBody } from './customer-google';
 import { entitlements, lynkOrderPrefix, orderIdentity } from './entitlement';
 import { AuthError, encoder, jsonResponse } from './security';
@@ -21,9 +23,11 @@ type Order = {
 
 const integer = (value: unknown): value is number => Number.isSafeInteger(value);
 const orderIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
+const signaturePattern = /^[a-f0-9]{64}$/;
 
 async function verifiedEvent(request: Request, merchantKey: string | undefined) {
   const signature = request.headers.get('X-Lynk-Signature');
+  if (signature !== null && !signaturePattern.test(signature)) throw new AuthError(403);
   const text = await readCustomerBody(request, 65_536);
   let event;
   try {
@@ -35,7 +39,7 @@ async function verifiedEvent(request: Request, merchantKey: string | undefined) 
   // The provider's reachability probe is unsigned and has no side effects.
   if (event?.event === 'test_event' && signature === null) return 'test' as const;
   if (!merchantKey) throw new AuthError(503);
-  if (!signature || !/^[a-f0-9]{64}$/.test(signature)) throw new AuthError(403);
+  if (!signature) throw new AuthError(403);
   const messageId = event?.data?.message_id;
   const { refId, totals } = event?.data?.message_data ?? {};
   const grandTotal = totals?.grandTotal;
@@ -56,7 +60,7 @@ async function verifiedEvent(request: Request, merchantKey: string | undefined) 
   return { refId, customerPay: totals.customerPay as number };
 }
 
-export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_AUTH_DB: SessionDatabase }, fetcher: typeof fetch) {
+export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_AUTH_DB: SessionDatabase; GT2_ADMISSION?: AdmissionBinding }, fetcher: typeof fetch) {
   const event = await verifiedEvent(request, env.GT2_LYNK_MERCHANT_KEY);
   if (typeof event === 'string') return event;
 
@@ -65,6 +69,7 @@ export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_A
   if (!apiKey || !/^lynk_sk_[A-Za-z0-9_-]+$/.test(apiKey) || !blockId ||
       !minimum || !/^[1-9][0-9]*$/.test(minimum) || !integer(minIdr)) throw new AuthError(503);
 
+  await admit(env.GT2_ADMISSION, 'lynk-ingress');
   const id = await orderIdentity(lynkOrderPrefix + event.refId);
   const db = env.GT2_AUTH_DB.withSession('first-primary');
   // The stable order reference deduplicates provider retries even if their message IDs differ.

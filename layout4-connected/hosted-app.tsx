@@ -15,7 +15,7 @@ import { Button, Input, Select } from '../src/m2/ui';
 import { RupiahField } from '../layout4-daily/rupiah-field';
 import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError } from './hosted-session';
 import { beginPersistentAuth, closePersistentAuth, commercial, restorePersistentAuth } from './persistent-auth';
-import { GoogleMark, HostedAuthPage, WorkbookHelp } from './hosted-auth-page';
+import { GoogleMark, HostedAuthPage, HostedLoading, WorkbookHelp } from './hosted-auth-page';
 import './style.css';
 import './hosted-auth-page.css';
 
@@ -72,6 +72,8 @@ export function hostedApp<Entry, History>(
     const supported = location.origin === __GT2_HOSTED_CONNECTED_ORIGIN__ && location.pathname === '/';
     const [receipt, setReceipt] = useState('');
     const [ready, setReady] = useState(false);
+    const [preparing, setPreparing] = useState(persistent);
+    const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
     const [message, setMessage] = useState('');
     const [workbookIssue, setWorkbookIssue] = useState<SheetsWorkbookError>();
     const [busy, setBusy] = useState(false);
@@ -94,21 +96,14 @@ export function hostedApp<Entry, History>(
       window.addEventListener('pagehide', close);
       window.addEventListener('pageshow', reload);
       if (persistent) {
-        if (pendingLogout()) setReady(true);
-        else run(async () => {
-          const signal = controller.current.signal;
+        if (pendingLogout()) {
+          setReady(true);
+          setPreparing(false);
+        } else {
           const authResult = commercial ? new URLSearchParams(location.search).get('auth') : null;
           if (authResult) window.history.replaceState(null, '', '/');
-          try {
-            const token = await restorePersistentAuth(signal);
-            if (token) await connectToken(token, signal, token.owner, token.transport);
-            else if (authResult) setMessage(authResult === 'license'
-              ? 'Aktivasi belum berhasil. Periksa kode dan gunakan akun Google yang sesuai.'
-              : 'Sesi Google belum tersedia. Coba hubungkan kembali.');
-          } finally {
-            if (!signal.aborted) setReady(true);
-          }
-        });
+          run(() => prepareSession(false, authResult));
+        }
       } else {
         void loadIdentity().then(() => setReady(true)).catch((error: Error) => setMessage(error.message));
       }
@@ -158,7 +153,10 @@ export function hostedApp<Entry, History>(
       void pending.catch((error: unknown) => {
         if (signal.aborted) return;
         if (error instanceof HostedAccountMismatch) setChooseAccount(true);
-        if (error instanceof HostedAuthorizationExpired) clearConnection();
+        if (error instanceof HostedAuthorizationExpired) {
+          clearConnection();
+          setSessionOpen(false);
+        }
         if (error instanceof SheetsWorkbookError) {
           setConnection(undefined);
           setWorkbookIssue(error);
@@ -221,16 +219,37 @@ export function hostedApp<Entry, History>(
       setExpiresAt(token.expiresAt);
     }
 
+    async function prepareSession(startLogin: boolean, authResult?: string | null) {
+      const signal = controller.current.signal;
+      setPreparing(true);
+      setSessionCheckFailed(false);
+      try {
+        const token = await restorePersistentAuth(signal).catch((error: unknown) => {
+          if (!signal.aborted) setSessionCheckFailed(true);
+          throw error;
+        });
+        signal.throwIfAborted();
+        if (token) await connectToken(token, signal, token.owner, token.transport);
+        else {
+          setSessionOpen(false);
+          if (startLogin) await beginPersistentAuth(signal, receipt.trim());
+          else if (authResult) setMessage(authResult === 'license'
+            ? 'Aktivasi belum berhasil. Periksa kode dan gunakan akun Google yang sesuai.'
+            : 'Sesi Google belum tersedia. Coba hubungkan kembali.');
+        }
+      } finally {
+        setReady(true);
+        setPreparing(false);
+      }
+    }
+
     function login() {
       if (logoutPending) return;
       run(async () => {
         clearConnection();
         const signal = controller.current.signal;
-        if (persistent) {
-          const token = await restorePersistentAuth(signal);
-          if (token) await connectToken(token, signal, token.owner, token.transport);
-          else await beginPersistentAuth(signal, receipt.trim());
-        } else {
+        if (persistent) await prepareSession(true);
+        else {
           const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal, account && !chooseAccount ? '' : 'select_account',
             account && !chooseAccount ? loginHint(account) : undefined);
           await connectToken(token, signal);
@@ -292,7 +311,10 @@ export function hostedApp<Entry, History>(
       });
     }
 
-    if (active) return <Daily key={active.session.spreadsheetUrl} connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory, readOnly: active.session.readOnly,
+    if (supported && preparing) return <HostedLoading />;
+
+    if (active) {
+      const dashboard = <Daily key={active.session.spreadsheetUrl} connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory, readOnly: active.session.readOnly,
         hosted: { limit: active.session.limit, spreadsheetUrl: active.session.spreadsheetUrl, email: active.email,
           logout: endSession, rollover: active.session.readOnly ? undefined : () => run(() => open(active.connection)), reconnect: reconnect ? login : undefined, busy, notice: message || (active.session.readOnly ? 'Pemulihan jurnal baca-saja.' : active.session.outcome === 'conflict'
           ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined) },
@@ -301,6 +323,17 @@ export function hostedApp<Entry, History>(
           if (error instanceof SheetsWorkbookError) return workbookRecovery(error);
           return error instanceof HostedOwnershipError || error instanceof HostedAuthorizationExpired ? error.message : undefined;
         } }} />;
+      return persistent ? <div className="gt-hosted-dashboard">{dashboard}</div> : dashboard;
+    }
+
+    if (supported && persistent && !connection && (sessionCheckFailed || sessionOpen || logoutPending)) {
+      return <HostedAuthPage onboarding>
+        <p className="gt-auth-status" role="status">{message || 'Sesi GT2 belum bisa dipulihkan.'}</p>
+        {!logoutPending && <Button onClick={() => run(() => prepareSession(false))} disabled={busy}>Coba lagi</Button>}
+        {workbookIssue && <WorkbookHelp issue={workbookIssue} />}
+        {(sessionOpen || logoutPending) && <Button variant="quiet" onClick={endSession} disabled={busy}>Logout</Button>}
+      </HostedAuthPage>;
+    }
 
     const today = resolveBusinessDate(new Date().toISOString());
     return <HostedAuthPage onboarding={!!connection}>

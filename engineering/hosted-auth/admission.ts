@@ -6,12 +6,14 @@ export interface AdmissionBinding {
 export const admissionLimits = {
   start: { daily: 1_500, minute: 24, subject: 6 },
   'proxy-ingress': { daily: 20_000, minute: 420 },
+  'lynk-ingress': { daily: 120, minute: 12 },
   proxy: { subject: 360 },
 } as const;
 export type AdmissionLane = keyof typeof admissionLimits;
 
 export async function admit(binding: AdmissionBinding | undefined, lane: AdmissionLane, subject?: string) {
-  if (!binding || (lane === 'proxy-ingress' ? subject !== undefined : !subject || !noncePattern.test(subject))) {
+  const aggregate = lane === 'proxy-ingress' || lane === 'lynk-ingress';
+  if (!binding || (aggregate ? subject !== undefined : !subject || !noncePattern.test(subject))) {
     throw new AuthError(503);
   }
   let status: number;

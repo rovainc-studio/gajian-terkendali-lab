@@ -26,7 +26,7 @@ export class CustomerAdmission {
       { id: lane + ':day', expires: day, limit: admissionLimits[lane].daily },
       { id: lane + ':minute', expires: minute, limit: admissionLimits[lane].minute },
     );
-    if (lane !== 'proxy-ingress') {
+    if (lane === 'start' || lane === 'proxy') {
       counters.push({ id: lane + ':' + subject, expires: minute, limit: admissionLimits[lane].subject });
     }
     return storage.transactionSync(() => {
@@ -49,11 +49,12 @@ export class CustomerAdmission {
 
   async fetch(request: Request) {
     const lane = new URL(request.url).pathname.slice(1);
-    if (request.method !== 'POST' || (lane !== 'start' && lane !== 'proxy-ingress' && lane !== 'proxy')) {
+    if (request.method !== 'POST' || (lane !== 'start' && lane !== 'proxy-ingress' && lane !== 'proxy' && lane !== 'lynk-ingress')) {
       return new Response(null, { status: 404 });
     }
     const subject = await request.text();
-    if (lane === 'proxy-ingress' ? subject !== '' : !noncePattern.test(subject)) return new Response(null, { status: 400 });
+    const aggregate = lane === 'proxy-ingress' || lane === 'lynk-ingress';
+    if (aggregate ? subject !== '' : !noncePattern.test(subject)) return new Response(null, { status: 400 });
     return new Response(null, { status: this.take(lane, subject, Date.now()) ? 204 : 429 });
   }
 }

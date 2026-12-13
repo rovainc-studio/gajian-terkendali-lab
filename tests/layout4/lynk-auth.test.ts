@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
+import type { AdmissionBinding } from '../../engineering/hosted-auth/admission';
 import { lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
 import { FLOW, SESSION } from '../../engineering/hosted-auth/security';
 import { customerFixture, fixtureEmail, fixtureOrigin } from './customer-auth-fixture';
@@ -20,7 +21,7 @@ function payload() {
       customer: { email: 'untrusted-webhook@example.com' }, items: [{ title: 'Ignored display name' }] } } };
 }
 
-async function fixture() {
+async function fixture(admission?: { binding?: AdmissionBinding }) {
   const order = { order_id: orderId, status: 'PAID', currency: 'IDR', total: 59000, grand_total: 59000,
     items: [{ block_id: config.GT2_LYNK_BLOCK_ID, product_type: 'digital', quantity: 1, price: 59000, variant: null }] };
   const lookup = vi.fn<typeof fetch>(async (input, init) => {
@@ -29,7 +30,7 @@ async function fixture() {
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + config.GT2_LYNK_API_KEY);
     return Response.json({ status: 'success', code: 'ORDER_STATUS_OK', data: order });
   });
-  const f = await customerFixture(undefined, undefined, { env: config, fetch: lookup });
+  const f = await customerFixture(undefined, undefined, { env: config, fetch: lookup }, admission);
   function post(path: string, body: string, sig?: string, isolate = 0, origin = fixtureOrigin) {
     const headers = new Headers({ 'Content-Type': 'application/json' });
     if (sig !== undefined) headers.set('X-Lynk-Signature', sig);
@@ -69,6 +70,30 @@ it('allows the unsigned Test URL only as a no-op and rejects invalid or oversize
   expect(f.evidence()).toEqual([]);
 });
 
+it('admits only signed payment events and rejects a missing or exhausted gate before D1 or merchant lookup', async () => {
+  const missing = await fixture({});
+  expect((await missing.webhook()).status).toBe(503);
+  expect(missing.metrics).toEqual({ selects: 0, mutations: 0, changedRows: 0 });
+  expect(missing.lookup).not.toHaveBeenCalled();
+
+  const permit = vi.fn(async (request: Request) => {
+    expect(new URL(request.url).pathname).toBe('/lynk-ingress');
+    expect(request.body).toBeNull();
+    return new Response(null, { status: permit.mock.calls.length === 1 ? 204 : 429 });
+  });
+  const f = await fixture({ binding: { getByName: () => ({ fetch: permit }) } });
+  expect((await f.post('/auth/lynk/webhook', '{"event":"test_event"}')).status).toBe(200);
+  expect((await f.webhook(payload(), 'invalid')).status).toBe(403);
+  expect(permit).not.toHaveBeenCalled();
+  expect(f.metrics).toEqual({ selects: 0, mutations: 0, changedRows: 0 });
+  expect((await f.webhook()).status).toBe(200);
+  const saved = { ...f.metrics };
+  expect((await f.webhook(payload(), undefined, 1)).status).toBe(429);
+  expect(f.metrics).toEqual(saved);
+  expect(f.lookup).toHaveBeenCalledTimes(1);
+  expect(f.evidence()).toHaveLength(1);
+});
+
 it('requires provider PAID status and verifies block, currency, paid amount and minimum through the API', async () => {
   const f = await fixture();
   const event = payload();
@@ -88,6 +113,9 @@ it('requires provider PAID status and verifies block, currency, paid amount and 
   expect((await f.webhook()).status).toBe(403);
   f.order.total = 59000;
   event.event = 'payment.received';
+  expect((await f.webhook({ ...event, data: { ...event.data, message_data: {
+    ...event.data.message_data, totals: { grandTotal: 54600, customerPay: 0 },
+  } } })).status).toBe(400);
   event.data.message_data.totals.customerPay = 58999;
   expect((await f.webhook(event)).status).toBe(403);
   f.order.items[0].quantity = 2;

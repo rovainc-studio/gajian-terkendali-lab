@@ -4,7 +4,7 @@
 **Project:** Gajian Terkendali 2.0  
 **Repository:** rovainc-studio/gajian-terkendali-lab  
 **Related PR:** #136  
-**Status:** Documented — Live integration pending
+**Status:** Owner acceptance dikunci — verifikasi live Lynk tertunda
 
 ## 01. Objective
 
@@ -19,6 +19,8 @@ Lynk Webhook Documentation:
 https://documenter.getpostman.com/view/43601478/2sBXc8o3kn
 
 Referensi telah diperiksa berdasarkan teks dokumentasi dan enam screenshot yang diberikan owner pada 13 Desember 2026.
+
+[Spesifikasi resmi Lynk.id OpenAPI](https://api.lynk.id/openapi.yaml) diperiksa untuk skema `PaymentReceivedWebhook`, `OrderResponse`, dan prosedur **Settings → Integrations → Webhook**. Setelah **Test URL** sukses dan URL disimpan, workflow resmi menyediakan **Merchant Key → Copy**. **Regenerate** langsung mengganti kunci aktif. Gunakan secret Production yang sudah ada untuk pengujian berikutnya.
 
 ## 03. Webhook Contract
 
@@ -84,13 +86,7 @@ Automatic license delivery membutuhkan sumber identitas pembeli yang tepercaya.
 
 ### F03 — Payload compatibility
 
-Field customerPay yang digunakan adapter GT2 saat ini tidak tercantum dalam contoh payload resmi yang diperiksa.
-
-Adapter perlu dicocokkan dengan kontrak webhook dan Open API Lynk.id sebelum rilis.
-
-grandTotal webhook merupakan pendapatan bersih penjual. Nilai ini tidak boleh langsung dianggap sebagai nominal pembayaran pelanggan.
-
-Product UUID webhook juga tidak boleh diasumsikan identik dengan API block_id.
+Contoh Postman yang sebelumnya diperiksa tidak memuat `customerPay`. Skema resmi OpenAPI yang diperiksa untuk fase ini mewajibkan `totals.customerPay` dan mendefinisikannya sama dengan `grand_total` Order API. Adapter mempertahankan pemeriksaan kesamaan. Order API tetap menjadi sumber status `PAID`, mata uang IDR, `total` setelah voucher, dan `items[].block_id`. `grandTotal` webhook hanya mewakili penerimaan bersih penjual untuk signature. UUID produk webhook tidak dipakai untuk mencocokkan block ID. [Skema OpenAPI](https://api.lynk.id/openapi.yaml)
 
 ### F04 — Complimentary transactions
 
@@ -162,19 +158,15 @@ Secret values must never appear in documentation, source code, screenshots, or l
 
 ### Phase A — Owner acceptance
 
-- [ ] Complimentary Owner Key implemented.
-- [ ] Focused independent review completed.
-- [ ] Coordinated deployment with updated secrets.
-- [ ] Actual Google OAuth verified.
-- [ ] Customer workbook discovery verified.
-- [ ] Session restoration after refresh verified.
-- [ ] Logout and subsequent login verified.
+- [x] Complimentary Owner Key dan review independen selesai.
+- [x] Deployment Production `ac180fa4` dari aplikasi `3491d58`, dengan `fetch_redirect_error` dan email owner terverifikasi di snapshot.
+- [x] Owner mengonfirmasi OAuth aktual, discovery workbook fiktif, akses dashboard, pemulihan sesi setelah refresh dan membuka kembali tab, serta logout dan login kembali tanpa kode. [Bukti acceptance yang dikunci](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/136#issuecomment-7673267650)
 
 ### Phase B — Lynk integration
 
 - [ ] Webhook ingress architecture approved.
 - [ ] Public traffic and shared quota safeguards verified.
-- [ ] Adapter matched against documented payload.
+- [x] Field inti adapter dicocokkan dengan OpenAPI dan diverifikasi dengan fixture sintetis.
 - [ ] Lynk Test URL returns HTTP 200.
 - [ ] Webhook History confirms delivery.
 - [ ] Actual signed payment verified.
@@ -194,22 +186,27 @@ Secret values must never appear in documentation, source code, screenshots, or l
 
 ## 10. Architecture Decision
 
-Recommended commercial architecture: public customer application and webhook endpoint with application-level authentication, payment verification, and adequate ingress protection.
+1. **Webhook closed pilot.** Setelah otorisasi terpisah, pakai **Destinations → Manage public paths** pada aplikasi Access apex Customer Alpha dan override persis `/auth/lynk/webhook`. Pertahankan root, batas route lain, alias, dan GT2 privat di balik Access. Uji `POST test_event` → 200 dan nol efek samping, request pembayaran tanpa signature → ditolak, serta trailing slash, subpath, root dan alias → tetap dilindungi. Uji Test URL sebelum menyimpan URL, lalu verifikasi Webhook History. Jika override tidak tersedia untuk aplikasi akun ini, evaluasi Access app yang hanya mencakup path spesifik; dukungan Service Auth Lynk tetap perlu bukti header resmi. [Cloudflare Access public path overrides](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) · [Setup webhook Lynk.id](https://api.lynk.id/openapi.yaml)
+2. **Pembeli tanpa registrasi Access.** Untuk tahap komersial setelah persetujuan, gunakan origin apex yang sama dan buat pengecualian Access hanya untuk aset pelanggan yang diperlukan, root, dan rute pelanggan `/auth/state`, `/auth/start`, `/auth/callback`, `/auth/logout`, dan `/auth/google/*`. Pertahankan withdrawal operator dan alias di balik Access. Dengan alur ini pembeli memakai kode GT2 dan Google OAuth yang sudah ada tanpa OTP atau seat Access. Uji browser baru tanpa kredensial Access, manifest aset kandidat, dan penolakan route operator, privat, dan alias. Belum ada perubahan kebijakan.
+3. **Kapasitas sebelum exposure.** Lane `lynk-ingress` memakai SQLite DO yang sama, dengan anggaran terpisah 12 event pembayaran bertanda tangan per menit dan 120 per hari UTC, sebelum bukti D1 atau panggilan Lynk. Pesan 429/503 perlu **Resend** dari dashboard setelah kapasitas pulih karena Lynk tidak otomatis mengulang pengiriman gagal. Batas ini melindungi lookup dan mutasi, sementara invocation Pages publik tetap dihitung sebelum gate aplikasi. Untuk membuka akses pembeli, evaluasi juga abuse dengan cookie flow/sesi buatan pada `/auth/state`, callback dan logout sebelum D1. Gate rilis tetap membutuhkan kontrol edge atau isolasi kuota yang terverifikasi. Topologi Pages Free di akun bersama tanpa zone sendiri belum dapat menjamin kuota privat. [Dampak kuota dan opsi Rp0](GT2_COMMERCIAL_AUTH_SESSION.md#kelayakan-ingress-dan-isolasi-kuota)
+4. **Pengiriman kode awal Rp0.** Operator mencocokkan referensi, status lunas, dan email dari detail pesanan merchant, lalu memakai issuer lokal yang sudah ada dan mengirim kode secara privat lewat email GT2 yang sudah tersedia. Checkout boleh menyebut cara dan waktu pengiriman tanpa menaruh kode atau tautan sekali pakai di halaman produk. Email checkout harus cocok dengan akun Google pembeli yang terverifikasi. Ini mengizinkan aktivasi mandiri tanpa admin Access, dengan langkah penerbitan per pesanan bagi operator. Otomasi menunggu sumber email per pesanan yang tepercaya; alamat dari body webhook berada di luar signature dan Order API saat ini tidak menampilkan email tersebut. Receipt Lynk dapat memuat instruksi standar, sementara tidak ada bukti mekanisme resmi untuk menyisipkan kode GT2 dinamis per order. [Skema Order API dan receipt Lynk.id](https://api.lynk.id/openapi.yaml)
 
-Cloudflare Service Auth remains an optional closed-pilot solution, subject to Lynk.id compatibility.
+Urutan kandidat setelah persetujuan adalah update Worker admission existing terlebih dahulu agar lane baru tersedia, verifikasi gate dan snapshot binding, lalu upload kandidat Pages. Pertahankan compatibility flag `fetch_redirect_error`. Setelah build baru dan policy ingress sama-sama terverifikasi, jalankan Test URL dan pengiriman signed secara terpisah sesuai otorisasi. Rollback Pages ke `ac180fa4` dan tutup pengecualian Access sebelum membatalkan atau menunda ingress. Jangan hapus D1, grant, atau tombstone.
 
-Do not introduce new providers, paid infrastructure, or unnecessary changes to the financial engine.
+### Backlog UX
 
-This document records the proposed direction. It does not authorize public exposure, deployment, or real payment transactions.
+- Ukur latensi callback, pemeriksaan sesi dan discovery secara terpisah. Layar tunggu menunjukkan kerja yang sedang berjalan; optimasi waktu login masih terbuka.
+- Dialog reconnect sementara saat refresh ditangani kandidat dengan layar loading sampai hasil pemulihan sesi dan discovery tersedia. Konfirmasi kembali pada smoke kandidat, tanpa mengulang acceptance Owner Key baseline.
+- Siapkan favicon, ikon PWA dan ikon home screen sebagai perubahan terpisah.
 
 ## 11. Evidence Classification
 
 **Documented:** Official Lynk webhook contract and payload fields.
 
-**Implemented:** GT2 webhook handler, payment verification adapter, entitlement infrastructure, and customer pilot deployment.
+**Implemented:** Handler webhook, verifikasi order dan entitlement. Kandidat lokal menambahkan admission webhook tanpa perubahan schema.
 
-**Synthetic verification:** Internal webhook test and authentication fixtures.
+**Synthetic verification:** `test_event` tanpa efek samping, pembayaran dan aktivasi sintetis, penolakan/limit sebelum lookup, replay lintas isolate, dan withdrawal terminal.
 
-**Live observation:** Lynk Test URL returned HTTP 302.
+**Live observation:** Lynk Test URL mendapat HTTP 302 dari Access. Owner acceptance pada `ac180fa4` sudah lulus.
 
-**Pending live verification:** Actual payment, automatic license delivery, Google OAuth acceptance, and public ingress protection.
+**Pending live verification:** Ingress webhook, delivery bertanda tangan dan Resend, kecocokan paid checkout terhadap Order API dan email dashboard, refund/revocation operasional, serta akses pembeli tanpa Cloudflare Access. Alur refund tetap memakai withdrawal operator sampai kontrak event refund dikonfirmasi. Checkout berdiskon 100% belum didukung.

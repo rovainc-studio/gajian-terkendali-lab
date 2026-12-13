@@ -417,6 +417,23 @@ it('keeps the aggregate daily boundary across minute resets and rejects a nonemp
   expect(gate.take('proxy-ingress')).toBe(false);
 });
 
+it('shares the Lynk minute and daily budget without consuming the OAuth or proxy counters', async () => {
+  const gate = admissionFixture();
+  const request = (body?: string) => new Request('https://admission.invalid/lynk-ingress', { method: 'POST', body });
+  expect((await gate.object.fetch(request(nonce()))).status).toBe(400);
+  expect((await gate.object.fetch(request())).status).toBe(204);
+  gate.db.exec('DELETE FROM counters');
+  for (let count = 0; count < admissionLimits['lynk-ingress'].minute; count++) {
+    expect(gate.take('lynk-ingress')).toBe(true);
+  }
+  expect(gate.take('lynk-ingress')).toBe(false);
+  expect(gate.take('proxy-ingress')).toBe(true);
+  expect(gate.take('start', nonce())).toBe(true);
+  gate.db.prepare('UPDATE counters SET hits = ? WHERE id = ?').run(admissionLimits['lynk-ingress'].daily, 'lynk-ingress:day');
+  gate.advance();
+  expect(gate.take('lynk-ingress')).toBe(false);
+});
+
 it('retains the per-identity budget across sessions with only the bounded identity reads', async () => {
   const limited = admissionFixture();
   const f = await fixture(limited);
