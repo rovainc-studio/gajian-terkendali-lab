@@ -77,7 +77,7 @@ export async function unseal(key: CryptoKey, raw: string, context: readonly (num
 }
 
 /** Fixed endpoint callers opt in to bounded network requests without redirects. */
-export async function jsonResponse(fetcher: typeof fetch, url: string, init?: RequestInit): Promise<unknown> {
+export async function jsonResponse(fetcher: typeof fetch, url: string, init?: RequestInit, maxBytes = 65_536): Promise<unknown> {
   const response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(8000) });
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => undefined);
@@ -92,7 +92,7 @@ export async function jsonResponse(fetcher: typeof fetch, url: string, init?: Re
       const chunk = await reader.read();
       if (chunk.done) break;
       length += chunk.value.byteLength;
-      if (length > 65_536) throw new AuthError(503);
+      if (length > maxBytes) throw new AuthError(503);
       parts.push(utf8.decode(chunk.value, { stream: true }));
     }
     return JSON.parse(parts.join('') + utf8.decode()) as unknown;

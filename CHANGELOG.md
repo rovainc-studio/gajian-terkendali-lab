@@ -8,6 +8,8 @@ Adapter Lynk.id memverifikasi signature dan detail pembayaran Open API sebelum a
 
 Worker pelanggan memeriksa kepemilikan privat, penanda GT2, rantai workbook dan kontrak request sebelum operasi data Google. Admission lintas isolate membatasi awal login dan proxy. [Preflight perbaikan keamanan](docs/GT2_COMMERCIAL_AUTH_SESSION.md#preflight-untuk-perbaikan-review-6318737858)
 
+Gate proxy agregat berjalan sebelum lookup D1. Pointer volume baru mensyaratkan baca balik seed yang cocok dengan seal predecessor dan guard PROJECT. [Bukti review ulang](docs/GT2_COMMERCIAL_AUTH_SESSION.md#verifikasi-lokal)
+
 ## GT2 · Proof Google Sheets dummy Layout 4
 
 Paket localhost menguji transport Sheets dengan fixture provider untuk balapan dua penulis, pending, ownership, batas panggilan dan replay arsip. Runbook menyiapkan uji aktual dalam satu workbook fiktif setelah persetujuan eksplisit. [Runbook dan batas](docs/GT2_LAYOUT4_SHEETS_DUMMY_RUNBOOK.md)

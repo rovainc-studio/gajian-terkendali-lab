@@ -17,6 +17,17 @@ assert.equal((await worker.fetch(start(), env)).status, 503);
 assert.equal((await worker.fetch(start(), {
   ...env, GT2_ADMISSION: { getByName: () => ({ fetch: () => new Response(null, { status: 429 }) }) },
 })).status, 429);
+const proxy = () => new Request(origin + '/auth/google/drive/v3/about?fields=user(permissionId,emailAddress)', {
+  headers: { Cookie: '__Host-gt2-session=' + 'b'.repeat(43), 'X-GT2-CSRF': 'c'.repeat(43) },
+});
+assert.equal((await worker.fetch(proxy(), env)).status, 503);
+assert.equal((await worker.fetch(proxy(), {
+  ...env, GT2_ADMISSION: { getByName: () => ({ fetch: request => {
+    assert.equal(new URL(request.url).pathname, '/proxy-ingress');
+    assert.equal(request.body, null);
+    return new Response(null, { status: 429 });
+  } }) },
+})).status, 429);
 assert.equal(opened, false);
 const test = (base) => post(base, '/auth/lynk/webhook', { event: 'test_event' });
 const probe = await worker.fetch(test(origin), {});

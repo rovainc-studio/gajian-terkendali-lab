@@ -5,12 +5,15 @@ export interface AdmissionBinding {
 }
 export const admissionLimits = {
   start: { daily: 1_500, minute: 24, subject: 6 },
-  proxy: { daily: 20_000, minute: 420, subject: 360 },
+  'proxy-ingress': { daily: 20_000, minute: 420 },
+  proxy: { subject: 360 },
 } as const;
 export type AdmissionLane = keyof typeof admissionLimits;
 
-export async function admit(binding: AdmissionBinding | undefined, lane: AdmissionLane, subject: string) {
-  if (!binding || !noncePattern.test(subject)) throw new AuthError(503);
+export async function admit(binding: AdmissionBinding | undefined, lane: AdmissionLane, subject?: string) {
+  if (!binding || (lane === 'proxy-ingress' ? subject !== undefined : !subject || !noncePattern.test(subject))) {
+    throw new AuthError(503);
+  }
   let status: number;
   try {
     status = (await binding.getByName('gt2-customer-admission-v1').fetch(

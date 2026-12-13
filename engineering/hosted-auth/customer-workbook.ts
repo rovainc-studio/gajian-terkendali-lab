@@ -1,8 +1,9 @@
 import { reserve } from '../journal-continuity/transition';
+import { verifyCommittedHostedSeed } from '../journal-continuity/hosted-volume-storage';
 import type { Handoff } from '../journal-continuity/transition';
 import { appProperties, topology, verifyPrivateOwner } from '../layout4/sheets-proof/protocol';
 import type { Send } from '../layout4/sheets-proof/protocol';
-import { decode, digest as canonicalDigest, encodeEqual, hash, keys } from '../layout4/wire';
+import { decode, digest as canonicalDigest, encodeEqual, hash, keys, MARKER } from '../layout4/wire';
 import { bootstrapFields, controlFields, drive, fileFields, listFields, sheets, workbookId, workbookMime } from './customer-google';
 import type { WorkbookKind } from './customer-google';
 import { AuthError, digest, hostedOwner } from './security';
@@ -217,7 +218,8 @@ export function workbookAccess(send: Send, owner: string) {
     allow(index <= values.length);
     if (index < values.length) {
       allow(encodeEqual(decode(metadata.metadataValue), values[index]));
-      return;
+      // A lost ACK is recovered by the client rereading the immutable slot.
+      throw new AuthError(409);
     }
     const value = handoff(metadata.metadataValue, rootId, ownerId, previous, index);
     if (index % 3) allow(encodeEqual(values[index - 1].parent, value.parent));
@@ -225,6 +227,17 @@ export function workbookAccess(send: Send, owner: string) {
       const candidate = (await privateFile(value.fileId)).role;
       allow(candidate.kind === 'volume' && candidate.root === rootId && candidate.marker === value.marker &&
         await find(related('volume', rootId, value.marker)) === value.fileId);
+      const { parent } = value;
+      try {
+        await verifyCommittedHostedSeed(send, {
+          marker: MARKER, fileId: 'dummy-file-' + hash(rootId), datasetId: dataset, ownerId: parent.ownerId,
+        }, {
+          fileId: value.fileId, ownerId: parent.ownerId, ordinal: parent.ordinal + 1, marker: value.marker, privateToOwner: true,
+        }, parent);
+      } catch (error) {
+        if (error instanceof AuthError) throw error;
+        throw new AuthError(403);
+      }
     }
   }
 

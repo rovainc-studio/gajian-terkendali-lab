@@ -5,6 +5,8 @@ import { GOOGLE_PROXY, googleTarget, gridFilters, gridTopology, parseBody, readC
 import { createContract, listContract, workbookAccess } from './customer-workbook';
 import { seedSheet, topology } from '../layout4/sheets-proof/protocol';
 import type { Send } from '../layout4/sheets-proof/protocol';
+import { volumeSeedRange } from '../journal-continuity/hosted-volume-storage';
+import { LIMIT } from '../layout4/wire';
 import { entitlements, verifyOrder } from './entitlement';
 import { driveIdentity, googleOAuth } from './google';
 import { acceptLynkWebhook } from './lynk';
@@ -63,6 +65,17 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         startReceipt = await requestField(request, 'receipt');
         await admitStart(env.GT2_ADMISSION, request, env.GT2_AUTH_KEY);
       }
+      if (request.method === 'POST' && route !== 'POST /auth/order-withdrawal' && request.headers.get('Origin') !== origin) {
+        throw new AuthError(403);
+      }
+      const target = proxy ? googleTarget(url, request.method) : undefined;
+      const sessionCookie = route === 'POST /auth/order-withdrawal' ? undefined : readCookie(request, SESSION);
+      if (target) {
+        if (!sessionCookie) throw new AuthError(401);
+        if (!noncePattern.test(request.headers.get('X-GT2-CSRF') ?? '')) throw new AuthError(403);
+        // Reserve from one shared bucket before a session cookie can trigger any D1 work.
+        await admit(env.GT2_ADMISSION, 'proxy-ingress');
+      }
       const licenses = entitlements(env.GT2_AUTH_DB);
 
       if (route === 'POST /auth/order-withdrawal') {
@@ -71,10 +84,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         await licenses.withdraw(receipt.order, receipt.status);
         return json({ accepted: true });
       }
-      if (request.method === 'POST' && request.headers.get('Origin') !== origin) throw new AuthError(403);
-
       const store = authStore(env.GT2_AUTH_DB);
-      const sessionCookie = readCookie(request, SESSION);
       const active = sessionCookie ? await store.customerSession(await digest(sessionCookie), now()) : null;
       if (route === 'GET /auth/state') {
         if (!active) return json({ authenticated: false });
@@ -145,8 +155,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         return response;
       }
 
-      if (!active) throw new AuthError(401);
-      const target = googleTarget(url, request.method);
+      if (!active || !target) throw new AuthError(401);
       if (!await licenses.authorize(active.id, active.identity, now())) throw new AuthError(401);
       await admit(env.GT2_ADMISSION, 'proxy', active.identity);
       const body = request.method === 'POST' ? await readCustomerBody(request, target.operation === 'create' ? 4096 : 2_000_000) : undefined;
@@ -182,7 +191,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       }
       const proof: Send = call => jsonResponse(fetcher, call.url, {
         headers: { Authorization: 'Bearer ' + credential.token }, cache: 'no-store',
-      });
+      }, call.channel === 'reads' && new URL(call.url).searchParams.get('ranges') === volumeSeedRange ? LIMIT.routineBytes : undefined);
       async function verifyGrid(id: string, expected?: number) {
         const grid = await proof(topology(id, gridTopology));
         try {

@@ -3,6 +3,7 @@ import type { AdmissionLane } from './admission';
 import { noncePattern } from './security';
 
 type Row = { expires: number; hits: number };
+type Counter = { id: string; expires: number; limit: number };
 interface Storage {
   sql: {
     exec<T extends Record<string, number>>(query: string, ...args: (string | number)[]): Iterable<T>;
@@ -18,22 +19,25 @@ export class CustomerAdmission {
   take(lane: AdmissionLane, subject: string, now: number) {
     const { storage } = this.state;
     const { sql } = storage;
-    const limits = admissionLimits[lane];
     const minute = (Math.floor(now / 60_000) + 1) * 60_000;
     const day = (Math.floor(now / 86_400_000) + 1) * 86_400_000;
-    const counters = [
-      { id: lane + ':day', expires: day, limit: limits.daily },
-      { id: lane + ':minute', expires: minute, limit: limits.minute },
-      { id: lane + ':' + subject, expires: minute, limit: limits.subject },
-    ];
+    const counters: Counter[] = [];
+    if (lane !== 'proxy') counters.push(
+      { id: lane + ':day', expires: day, limit: admissionLimits[lane].daily },
+      { id: lane + ':minute', expires: minute, limit: admissionLimits[lane].minute },
+    );
+    if (lane !== 'proxy-ingress') {
+      counters.push({ id: lane + ':' + subject, expires: minute, limit: admissionLimits[lane].subject });
+    }
     return storage.transactionSync(() => {
-      for (const counter of counters) {
+      let cleanup = false;
+      for (const [index, counter] of counters.entries()) {
         const [row] = sql.exec<Row>('SELECT expires, hits FROM counters WHERE id = ?', counter.id);
         if (row?.expires === counter.expires && row.hits >= counter.limit) return false;
+        if (index === 1 && row?.expires !== minute) cleanup = true;
       }
-      // Cleanup runs only when the first request of a new minute is admitted.
-      const [window] = sql.exec<Row>('SELECT expires, hits FROM counters WHERE id = ?', lane + ':minute');
-      if (window?.expires !== minute) sql.exec('DELETE FROM counters WHERE expires <= ?', now);
+      // Only the first admitted request in a new aggregate window sweeps expired subjects.
+      if (cleanup) sql.exec('DELETE FROM counters WHERE expires <= ?', now);
       for (const counter of counters) {
         sql.exec(`INSERT INTO counters (id, expires, hits) VALUES (?, ?, 1)
           ON CONFLICT(id) DO UPDATE SET hits = CASE WHEN expires = excluded.expires THEN hits + 1 ELSE 1 END,
@@ -45,9 +49,11 @@ export class CustomerAdmission {
 
   async fetch(request: Request) {
     const lane = new URL(request.url).pathname.slice(1);
-    if (request.method !== 'POST' || (lane !== 'start' && lane !== 'proxy')) return new Response(null, { status: 404 });
+    if (request.method !== 'POST' || (lane !== 'start' && lane !== 'proxy-ingress' && lane !== 'proxy')) {
+      return new Response(null, { status: 404 });
+    }
     const subject = await request.text();
-    if (!noncePattern.test(subject)) return new Response(null, { status: 400 });
+    if (lane === 'proxy-ingress' ? subject !== '' : !noncePattern.test(subject)) return new Response(null, { status: 400 });
     return new Response(null, { status: this.take(lane, subject, Date.now()) ? 204 : 429 });
   }
 }

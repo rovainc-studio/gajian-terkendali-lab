@@ -2,14 +2,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { CustomerAdmission } from '../../engineering/hosted-auth/admission-worker';
 import { admissionLimits } from '../../engineering/hosted-auth/admission';
-import type { AdmissionBinding } from '../../engineering/hosted-auth/admission';
+import type { AdmissionBinding, AdmissionLane } from '../../engineering/hosted-auth/admission';
 import { bootstrapFields, controlFields, permissionsFields } from '../../engineering/hosted-auth/customer-google';
-import { FLOW, SESSION } from '../../engineering/hosted-auth/security';
+import { FLOW, SESSION, nonce } from '../../engineering/hosted-auth/security';
+import { hostedVolumeStorage, volumeSeedRange } from '../../engineering/journal-continuity/hosted-volume-storage';
 import { reserve } from '../../engineering/journal-continuity/transition';
 import { appProperties, batchCall, gridFields, readRequest, topology, topologyFields } from '../../engineering/layout4/sheets-proof/protocol';
 import type { Call } from '../../engineering/layout4/sheets-proof/protocol';
 import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
-import { digest, encode, hash } from '../../engineering/layout4/wire';
+import { digest, encode, hash, MARKER, proofFor } from '../../engineering/layout4/wire';
 import { FILE, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
 import { customerFixture, fixtureEmail, fixtureOrigin, fixtureOwner } from './customer-auth-fixture';
 import { opening } from './fixtures';
@@ -20,9 +21,16 @@ const volume = 'gt2-fixture-volume-001';
 const owner = hash('gt2-hosted-alpha:' + fixtureOwner);
 const run = owner.slice(0, 32).replace(/^(........)(....)(....)(....)/, '$1-$2-$3-$4-');
 const rootProps = appProperties(run, 'hosted-alpha');
+const rootBinding = { fileId: 'dummy-file-' + hash(root), ownerId: 'dummy-owner-' + hash(fixtureOwner),
+  datasetId: rootProps.gt2Dataset, marker: MARKER } as const;
+const checkpoint = 'x'.repeat(75_000);
+const proof = proofFor(rootBinding, {
+  version: 1024, entry: 'a'.repeat(64), state: hash(checkpoint), index: 'b'.repeat(64), manifest: 'c'.repeat(64),
+  historyBytes: 120_000, active: { segment: 5, first: 1025, count: 0, size: 0, digest: hash('') },
+});
 const parent = {
-  fileId: 'dummy-file-' + hash(root), ownerId: 'dummy-owner-' + hash(fixtureOwner), journalId: rootProps.gt2Dataset,
-  ordinal: 0, version: 1024, proof: 'a'.repeat(64), checkpoint: 'b'.repeat(64),
+  fileId: rootBinding.fileId, ownerId: rootBinding.ownerId, journalId: rootProps.gt2Dataset,
+  ordinal: 0, version: proof.head.version, proof: proof.digest, checkpoint: proof.head.state,
 };
 const reservation = reserve(parent);
 const controlProps = { gt2ControlVersion: '1', gt2ControlRoot: root, gt2ControlMarker: reservation.marker };
@@ -37,12 +45,18 @@ const guard = (metadataKey = 'g', metadataId = 2, metadataValue?: string) => ({
   createDeveloperMetadata: { developerMetadata: { metadataKey, metadataId, visibility: 'PROJECT',
     location: { spreadsheet: true }, ...(metadataValue !== undefined && { metadataValue }) } },
 });
+type VolumeRow = typeof cell.updateCells.rows[number];
 
 async function fixture(admission?: { binding?: AdmissionBinding }, providerOverride?: typeof fetch) {
   const files = new Map<string, { appProperties: object; ownerId?: string; owned?: boolean; shared?: boolean; trashed?: boolean }>([
     [root, { appProperties: rootProps }], [control, { appProperties: controlProps }], [volume, { appProperties: volumeProps }],
   ]);
-  let bootstrap = 3, handoff = 3;
+  let bootstrap = 3, lostAck: string | undefined;
+  const slots = ['reserved', 'attempted', 'active'].map((phase, index) =>
+    guard('gt2VolumeHandoff', index + 1, encode({ ...reservation, phase, ...(index === 2 && { fileId: volume }) }))
+      .createDeveloperMetadata.developerMetadata);
+  const rows = new Map<number, VolumeRow>();
+  const guards = new Map<number, ReturnType<typeof guard>['createDeveloperMetadata']['developerMetadata']>();
   const provider = async (raw: string, init?: RequestInit) => {
     const url = new URL(raw);
     if (url.pathname.endsWith('/about')) {
@@ -66,6 +80,25 @@ async function fixture(admission?: { binding?: AdmissionBinding }, providerOverr
         isAppAuthorized: true, appProperties: f.appProperties, capabilities: { canEdit: true } });
     }
     const fields = url.searchParams.get('fields');
+    if (init?.method === 'POST' && url.pathname.endsWith(':batchUpdate') && (id === volume || id === control)) {
+      const { requests } = JSON.parse(String(init.body));
+      const metadata = requests.at(-1).createDeveloperMetadata.developerMetadata;
+      if (id === control) {
+        if (metadata.metadataId !== slots.length + 1) return new Response(null, { status: 409 });
+        slots.push(metadata);
+      } else {
+        if (guards.has(metadata.metadataId)) return new Response(null, { status: 409 });
+        for (const request of requests) {
+          if (request.updateCells) rows.set(request.updateCells.start.rowIndex, request.updateCells.rows[0]);
+        }
+        guards.set(metadata.metadataId, metadata);
+      }
+      if (lostAck === id) {
+        lostAck = undefined;
+        throw new Error('fixture: acknowledgment lost after commit');
+      }
+      return Response.json({ spreadsheetId: id, replies: requests.map(() => ({})) });
+    }
     if (fields === bootstrapFields) return Response.json({
       spreadsheetId: id,
       namedRanges: ['reserve', 'attempt', 'active'].slice(0, bootstrap).map((phase, index) => ({
@@ -76,9 +109,11 @@ async function fixture(admission?: { binding?: AdmissionBinding }, providerOverr
     });
     if (fields === controlFields) return Response.json({
       spreadsheetId: id,
-      developerMetadata: ['reserved', 'attempted', 'active'].slice(0, handoff).map((phase, index) =>
-        guard('gt2VolumeHandoff', index + 1, encode({ ...reservation, phase, ...(index === 2 && { fileId: volume }) }))
-          .createDeveloperMetadata.developerMetadata),
+      developerMetadata: slots,
+    });
+    if (id === volume && url.searchParams.get('ranges') === volumeSeedRange) return Response.json({
+      spreadsheetId: id, developerMetadata: [...guards.values()],
+      sheets: [{ properties: { sheetId: 0 }, data: [{ rowData: rows.has(0) ? [rows.get(0)] : [] }] }],
     });
     return Response.json({ spreadsheetId: id, sheets: [{ properties: { sheetId: 0, sheetType: 'GRID' } }] });
   };
@@ -105,7 +140,8 @@ async function fixture(admission?: { binding?: AdmissionBinding }, providerOverr
       body,
     }), isolate);
   }
-  return { ...f, files, login, proxy, start, pending: () => { handoff = 2; }, bootstrapAttempt: () => { bootstrap = 2; } };
+  return { ...f, files, login, proxy, start, rows, guards, slots, loseAck: (id: string) => { lostAck = id; },
+    pending: () => { slots.length = 2; rows.clear(); guards.clear(); }, bootstrapAttempt: () => { bootstrap = 2; } };
 }
 
 it('blocks shared, foreign, trashed and non-GT2 files before a protected Sheets call or D1 write', async () => {
@@ -190,11 +226,6 @@ it('allows control and successor reads and writes only with the root anchor and 
   f.pending();
   expect((await f.proxy(auth, volumeRead)).status).toBe(200);
   expect((await f.proxy(auth, append.url, append.body)).status).toBe(400);
-  const seed = batchCall(volume, [{ updateSheetProperties: { properties: { sheetId: 0, gridProperties: { rowCount: 1025 } },
-    fields: 'gridProperties.rowCount' } }, cell, guard('gt2VolumeGuard', 1)]);
-  expect((await f.proxy(auth, seed.url, seed.body)).status).toBe(200);
-  const activeSlot = batchCall(control, [guard('gt2VolumeHandoff', 3, encode({ ...reservation, phase: 'active', fileId: volume }))]);
-  expect((await f.proxy(auth, activeSlot.url, activeSlot.body)).status).toBe(200);
   f.bootstrapAttempt();
   expect((await f.proxy(auth, topology(control, controlFields).url)).status).toBe(403);
   expect((await f.proxy(auth, volumeRead)).status).toBe(403);
@@ -203,6 +234,75 @@ it('allows control and successor reads and writes only with the root anchor and 
   expect((await f.proxy(auth, 'https://www.googleapis.com/drive/v3/files?fields=id', invalid)).status).toBe(403);
   expect(f.calls).toMatchObject({ create, writes });
   expect(f.metrics.mutations).toBe(changes);
+});
+
+it('requires a committed seed matching predecessor receipt, proof, checkpoint and PROJECT guard before activation', async () => {
+  const f = await fixture();
+  f.pending();
+  const auth = await f.login(await f.sign());
+  const pointer = batchCall(control, [guard('gt2VolumeHandoff', 3, encode({ ...reservation, phase: 'active', fileId: volume }))]);
+  const publish = () => f.proxy(auth, pointer.url, pointer.body, 1);
+  const reject = async () => {
+    const writes = f.calls.writes, mutations = f.metrics.mutations;
+    expect((await publish()).status).toBe(403);
+    expect(f.calls.writes).toBe(writes);
+    expect(f.metrics.mutations).toBe(mutations);
+    expect(f.slots).toHaveLength(2);
+  };
+  await reject();
+  const send = async (call: Call) => {
+    const response = await f.proxy(auth, call.url, call.body);
+    if (!response.ok) throw new Error('fixture status ' + response.status);
+    return response.json();
+  };
+  const storage = hostedVolumeStorage(send, rootBinding,
+    { fileId: volume, ownerId: parent.ownerId, ordinal: 1, marker: reservation.marker, privateToOwner: true }, parent, 0, async () => {});
+  f.loseAck(volume);
+  await expect(storage.seed({ proof, checkpoint })).rejects.toThrow('fixture status 503');
+  expect(f.rows.get(0)?.values.map(cell => cell.userEnteredValue.stringValue).join('').length).toBeGreaterThan(65_536);
+  const stored = structuredClone(f.rows.get(0)!);
+  const storedGuard = structuredClone(f.guards.get(1)!);
+  const malformed = structuredClone(stored);
+  malformed.values[0].userEnteredValue.stringValue = encode({
+    layout: 'gt2-volume-v1', fileId: volume, parent: { ...parent, fileId: root }, marker: reservation.marker,
+  });
+  f.rows.set(0, malformed);
+  await reject();
+  const wrongProof = structuredClone(stored);
+  wrongProof.values[1].userEnteredValue.stringValue = encode(proofFor(rootBinding, { ...proof.head, entry: 'f'.repeat(64) }));
+  f.rows.set(0, wrongProof);
+  await reject();
+  const corruptCheckpoint = structuredClone(stored);
+  corruptCheckpoint.values[2].userEnteredValue.stringValue += 'tampered';
+  f.rows.set(0, corruptCheckpoint);
+  await reject();
+  f.rows.set(0, stored);
+  f.guards.delete(1);
+  await reject();
+  f.guards.set(1, { ...storedGuard, visibility: 'DOCUMENT' });
+  await reject();
+  f.guards.set(1, storedGuard);
+  const advanced = structuredClone(stored);
+  advanced.values[1].userEnteredValue.stringValue = encode(proofFor(rootBinding, {
+    ...proof.head, version: 1025, active: { ...proof.head.active, count: 1 },
+  }));
+  f.rows.set(0, advanced);
+  f.guards.set(2, guard('gt2VolumeGuard', 2).createDeveloperMetadata.developerMetadata);
+  await reject();
+  f.rows.set(0, stored);
+  f.guards.delete(2);
+  const beforeSeedReplay = f.calls.writes;
+  await storage.seed({ proof, checkpoint });
+  expect(f.calls.writes).toBe(beforeSeedReplay);
+
+  f.loseAck(control);
+  expect((await publish()).status).toBe(503);
+  expect(f.slots).toHaveLength(3);
+  const beforePointerReplay = f.calls.writes;
+  expect((await publish()).status).toBe(409);
+  expect(f.calls.writes).toBe(beforePointerReplay);
+  const readback = await f.proxy(auth, topology(control, controlFields).url);
+  expect(await readback.json()).toMatchObject({ developerMetadata: f.slots });
 });
 
 function admissionFixture() {
@@ -222,10 +322,10 @@ function admissionFixture() {
     },
   } });
   let now = 1_000_000;
-  const take = (lane: 'start' | 'proxy', subject: string) => object.take(lane, subject, now);
+  const take = (lane: AdmissionLane, subject = '') => object.take(lane, subject, now);
   const binding: AdmissionBinding = { getByName: () => ({ fetch: async request =>
-    new Response(null, { status: take(new URL(request.url).pathname === '/start' ? 'start' : 'proxy', await request.text()) ? 204 : 429 }) }) };
-  return { binding, take, advance: () => { now += 60_000; } };
+    new Response(null, { status: take(new URL(request.url).pathname.slice(1) as AdmissionLane, await request.text()) ? 204 : 429 }) }) };
+  return { binding, take, object, db, advance: () => { now += 60_000; } };
 }
 
 it('fails closed before anonymous OAuth mutates D1 or calls Google, including across isolates and IPv6 interfaces', async () => {
@@ -247,7 +347,7 @@ it('fails closed before anonymous OAuth mutates D1 or calls Google, including ac
   expect((await f.start('', '2001:db8:9:8::a')).status).toBe(200);
 });
 
-it('caps anonymous traffic across subjects and rejects rate-limited or unavailable proxy before Google or D1 writes', async () => {
+it('caps anonymous traffic across subjects and stops ingress denial before any D1 or Google work', async () => {
   const gate = admissionFixture();
   for (let i = 0; i < admissionLimits.start.minute; i++) expect(gate.take('start', String(i))).toBe(true);
   expect(gate.take('start', 'another-subject')).toBe(false);
@@ -261,19 +361,73 @@ it('caps anonymous traffic across subjects and rejects rate-limited or unavailab
     f.advance(16_000);
     const before = { ...f.metrics }, calls = { ...f.calls };
     expect((await f.proxy(auth, topology(root, topologyFields).url, undefined, 1)).status).toBe(denied);
-    expect(f.metrics.mutations).toBe(before.mutations);
+    expect(f.metrics).toEqual(before);
     expect(f.calls).toEqual(calls);
   }
+  const unbound = await fixture({ binding: undefined });
+  const before = { ...unbound.metrics }, calls = { ...unbound.calls };
+  expect((await unbound.proxy({ cookie: SESSION + '=' + nonce(), csrf: nonce() }, topology(root).url)).status).toBe(503);
+  expect(unbound.metrics).toEqual(before);
+  expect(unbound.calls).toEqual(calls);
+});
 
+it('shares the aggregate proxy budget across forged cookies, methods and isolates before D1', async () => {
+  const gate = admissionFixture();
+  const f = await fixture(gate);
+  const auth = await f.login(await f.sign());
+  const ingressLimit = admissionLimits['proxy-ingress'].minute;
+  const read = topology(root).url;
+  const write = batchCall(root, [cell, guard()]);
+  const before = { ...f.metrics }, calls = { ...f.calls };
+  const forged = () => ({ cookie: SESSION + '=' + nonce(), csrf: nonce() });
+  for (let i = 0; i < ingressLimit; i++) {
+    const response = i % 2 ? await f.proxy(forged(), read) : await f.proxy(forged(), write.url, write.body, 1);
+    expect(response.status).toBe(401);
+  }
+  // Only indexed session lookup is reachable with a valid-shaped but unknown cookie.
+  const bounded = { ...before, selects: before.selects + ingressLimit };
+  expect(f.metrics).toEqual(bounded);
+  expect(await Promise.all([
+    f.proxy(forged(), read, undefined, 1),
+    f.proxy(auth, write.url, write.body),
+    f.proxy(auth, read, undefined, 1),
+  ]).then(results => results.map(response => response.status))).toEqual([429, 429, 429]);
+  expect(f.metrics).toEqual(bounded);
+  expect(f.calls).toEqual(calls);
+  expect((await f.proxy({ cookie: '', csrf: '' }, read)).status).toBe(401);
+  expect((await f.proxy({ ...auth, csrf: 'malformed' }, read)).status).toBe(403);
+  expect((await f.proxy({ ...auth, cookie: auth.cookie + '; ' + auth.cookie }, read)).status).toBe(403);
+  expect((await f.proxy(auth, read + '&fields=duplicate')).status).toBe(400);
+  expect(f.metrics).toEqual(bounded);
+  gate.advance();
+  expect((await f.proxy(auth, read)).status).toBe(200);
+});
+
+it('keeps the aggregate daily boundary across minute resets and rejects a nonempty ingress subject', async () => {
+  const gate = admissionFixture();
+  expect((await gate.object.fetch(new Request('https://admission.invalid/proxy-ingress', {
+    method: 'POST', body: nonce(),
+  }))).status).toBe(400);
+  expect(gate.db.prepare('SELECT COUNT(*) AS n FROM counters').get()?.n).toBe(0);
+  gate.db.prepare('INSERT INTO counters VALUES (?, ?, ?)').run(
+    'proxy-ingress:day', 86_400_000, admissionLimits['proxy-ingress'].daily - 1,
+  );
+  expect(gate.take('proxy-ingress')).toBe(true);
+  gate.advance();
+  expect(gate.take('proxy-ingress')).toBe(false);
+});
+
+it('retains the per-identity budget across sessions with only the bounded identity reads', async () => {
   const limited = admissionFixture();
   const f = await fixture(limited);
   const auth = await f.login(await f.sign()), restored = await f.login('', 1);
   const read = topology(root).url;
   for (let i = 0; i < admissionLimits.proxy.subject; i++) expect((await f.proxy(auth, read)).status).toBe(200);
-  const calls = { ...f.calls };
+  const before = { ...f.metrics }, calls = { ...f.calls };
   const response = await f.proxy(restored, read, undefined, 1);
   expect(response.status).toBe(429);
   expect(response.headers.get('retry-after')).toBe('60');
+  expect(f.metrics).toEqual({ ...before, selects: before.selects + 2 });
   expect(f.calls).toEqual(calls);
   limited.advance();
   expect((await f.proxy(restored, read, undefined, 1)).status).toBe(200);
