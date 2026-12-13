@@ -1,7 +1,8 @@
 import { AuthError, digest, encoder, fromBase64url, noncePattern } from './security';
 import { emailPattern } from './customer-identity';
 import type { SessionDatabase } from './store';
-import { complimentaryApproval, complimentaryReference, complimentaryPrefix, activationSeconds, grantSeconds } from './complimentary-contract';
+import { activationSeconds, complimentaryApproval, complimentaryPrefix, complimentaryReceiptVersion,
+  complimentaryReference, grantSeconds } from './complimentary-contract';
 
 type Complimentary = { source: 'complimentary'; approval: string; issued: number; expires: number };
 type Activation = { purpose: 'activate'; order: string; email: string } & ({ source: 'lynk' } | Complimentary);
@@ -17,7 +18,9 @@ export async function verifyOrder(receipt: string, secret: string, now: number):
   if (!noncePattern.test(secret)) throw new AuthError(503);
   if (receipt.length > 2048) throw new AuthError(400);
   const [version, payload, mac, extra] = receipt.split('.');
-  if (version !== 'v1' || !payload || !mac || extra !== undefined || !noncePattern.test(mac)) throw new AuthError(403);
+  const complimentary = version === complimentaryReceiptVersion;
+  if ((version !== 'v1' && !complimentary) || !payload || !mac || extra !== undefined ||
+      !noncePattern.test(mac)) throw new AuthError(403);
   try {
     const key = await crypto.subtle.importKey('raw', fromBase64url(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
     const valid = await crypto.subtle.verify('HMAC', key, fromBase64url(mac), encoder.encode(version + '.' + payload));
@@ -26,10 +29,10 @@ export async function verifyOrder(receipt: string, secret: string, now: number):
     const seconds = Math.floor(now / 1000);
     if (value?.product !== 'gt2' || typeof value.order !== 'string' || !/^[\w.-]{1,128}$/.test(value.order) ||
         !Number.isSafeInteger(value.exp) || value.exp <= seconds || value.exp > seconds + 86400) throw new AuthError(403);
-    const order = await orderIdentity(value.order);
-    const complimentary = value.order.startsWith(complimentaryPrefix);
-    if (complimentary !== (value.source === 'complimentary') ||
+    if (complimentary !== value.order.startsWith(complimentaryPrefix) ||
+        complimentary !== (value.source === 'complimentary') ||
         (complimentary && !complimentaryReference.test(value.order))) throw new AuthError(403);
+    const order = await orderIdentity(value.order);
     if (value.purpose === 'activate' && typeof value.email === 'string' &&
         value.email.length <= 254 && emailPattern.test(value.email)) {
       const activation = { purpose: 'activate' as const, order, email: value.email.toLowerCase() };

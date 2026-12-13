@@ -1,7 +1,8 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
-import { activationSeconds, complimentaryApproval, complimentaryPrefix, complimentaryReference, grantSeconds } from './complimentary-contract.ts';
+import { activationSeconds, complimentaryApproval, complimentaryPrefix, complimentaryReceiptVersion,
+  complimentaryReference, grantSeconds } from './complimentary-contract.ts';
 
 type Grant = { purpose: 'activate'; email: string; approval: string } | { purpose: 'withdraw' };
 
@@ -17,7 +18,7 @@ export function complimentaryReceipt(key: string | undefined, reference: string,
     ...base, purpose: grant.purpose, email: grant.email.toLowerCase(), approval: grant.approval,
     issued, grant_exp: issued + grantSeconds,
   } : { ...base, purpose: grant.purpose, status: 'revoked' };
-  const payload = 'v1.' + Buffer.from(JSON.stringify(receipt)).toString('base64url');
+  const payload = complimentaryReceiptVersion + '.' + Buffer.from(JSON.stringify(receipt)).toString('base64url');
   return payload + '.' + createHmac('sha256', Buffer.from(key, 'base64url')).update(payload).digest('base64url');
 }
 

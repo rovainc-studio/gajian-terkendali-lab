@@ -92,6 +92,8 @@ Grant hanya tersedia pada origin `https://gt2-customer-alpha.pages.dev` dan hany
 
 Pemeriksaan lokal memakai Google dan D1 sintetis. Penerapan schema pelanggan, pengaturan email owner, deployment, dan acceptance OAuth aktual memerlukan otorisasi terpisah.
 
+Receipt aktivasi dan pencabutan complimentary memakai envelope `complimentary-v1` yang menjadi bagian dari input HMAC. Baseline `509b84ac` hanya menerima envelope `v1`, yang tetap dipakai receipt Lynk. Saat rollback, pertahankan tabel grant complimentary dan tombstone. Baseline menolak receipt complimentary meskipun memakai signing key yang sama.
+
 ## Rollback
 
 Sebelum deployment, tutup draft untuk membatalkan kandidat. Sesudah deployment yang diotorisasi, hentikan penerbitan kode baru, pertahankan pengiriman refund, lalu rollback **proyek pelanggan** ke artefak komersial kompatibel yang tervalidasi. Pada rilis pertama tanpa predecessor, terbitkan halaman pemeliharaan pada proyek pelanggan dengan otorisasi terpisah. Pertahankan ledger D1, tombstone refund, penanda workbook dan semua file Drive. Hapus sesi sementara melalui pembersihan D1 yang diotorisasi bila perlu logout massal. Jika workbook penerus pernah ditulis, gunakan build pemulihan yang dapat membaca rantainya sesuai PR #134. Jangan memindahkan pelanggan ke hostname Access privat sebagai fallback.
