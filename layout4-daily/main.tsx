@@ -1057,12 +1057,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
                 document.querySelector<HTMLInputElement>('section[aria-labelledby="transaction"] form input[name="amount"]')?.focus();
               }}><span className="product-quick-icon"><ProductGlyph name={kind} /></span><span>{shortKinds[kind]}</span></Button>)}
           </div>}
-          <button type="button" className="product-cycle" aria-label="Siklus gajian, buka Rencana" aria-describedby="product-cycle-dates"
+          <button type="button" className="product-cycle" aria-description="Buka Rencana"
             onClick={() => openView('plan')}>
             <span className="product-ledger-icon"><ProductGlyph name="plan" /></span>
             <span className="product-cycle-copy">
               <strong>Siklus gajian</strong>
-              <span id="product-cycle-dates">{cycle ? <>{dateLabel(cycle.start)} – {dateLabel(cycle.end)}</> : 'Belum ada jadwal gajian'}</span>
+              <span>{cycle ? <>{dateLabel(cycle.start)} – {dateLabel(cycle.end)}</> : 'Belum ada jadwal gajian'}</span>
             </span>
             <svg className="product-glyph product-cycle-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
