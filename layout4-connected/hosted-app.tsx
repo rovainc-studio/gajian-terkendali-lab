@@ -14,7 +14,7 @@ import type { GoogleSession } from '../src/google/oauth';
 import { Button, Input, Select } from '../src/m2/ui';
 import { RupiahField } from '../layout4-daily/rupiah-field';
 import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError } from './hosted-session';
-import { beginPersistentAuth, closePersistentAuth, restorePersistentAuth } from './persistent-auth';
+import { beginPersistentAuth, closePersistentAuth, commercial, restorePersistentAuth } from './persistent-auth';
 import { GoogleMark, HostedAuthPage, WorkbookHelp } from './hosted-auth-page';
 import './style.css';
 import './hosted-auth-page.css';
@@ -70,6 +70,7 @@ export function hostedApp<Entry, History>(
   function Hosted() {
     const readOnly = new URLSearchParams(location.search).get('mode') === 'pemulihan-baca-saja';
     const supported = location.origin === __GT2_HOSTED_CONNECTED_ORIGIN__ && location.pathname === '/';
+    const [receipt, setReceipt] = useState('');
     const [ready, setReady] = useState(false);
     const [message, setMessage] = useState('');
     const [workbookIssue, setWorkbookIssue] = useState<SheetsWorkbookError>();
@@ -96,9 +97,14 @@ export function hostedApp<Entry, History>(
         if (pendingLogout()) setReady(true);
         else run(async () => {
           const signal = controller.current.signal;
+          const authResult = commercial ? new URLSearchParams(location.search).get('auth') : null;
+          if (authResult) window.history.replaceState(null, '', '/');
           try {
             const token = await restorePersistentAuth(signal);
-            if (token) await connectToken(token, signal, token.owner);
+            if (token) await connectToken(token, signal, token.owner, token.transport);
+            else if (authResult) setMessage(authResult === 'license'
+              ? 'Aktivasi belum berhasil. Periksa kode dan gunakan akun Google yang sesuai.'
+              : 'Sesi Google belum tersedia. Coba hubungkan kembali.');
           } finally {
             if (!signal.aborted) setReady(true);
           }
@@ -117,7 +123,13 @@ export function hostedApp<Entry, History>(
       if (expiresAt === undefined) return;
       const signal = controller.current.signal;
       const timer = window.setTimeout(() => {
-        if (!signal.aborted) setReconnect(true);
+        if (!signal.aborted) {
+          if (commercial) {
+            clearConnection();
+            setSessionOpen(false);
+            setMessage('Sesi GT2 berakhir. Hubungkan ulang Google.');
+          } else setReconnect(true);
+        }
       }, Math.min(2_147_483_647, Math.max(0, expiresAt - Date.now())));
       return () => window.clearTimeout(timer);
     }, [expiresAt]);
@@ -193,10 +205,10 @@ export function hostedApp<Entry, History>(
       }
     }
 
-    async function connectToken(token: GoogleSession, signal: AbortSignal, serverIdentity?: string) {
+    async function connectToken(token: GoogleSession, signal: AbortSignal, serverIdentity?: string, transport?: typeof fetch) {
       signal.throwIfAborted();
       if (persistent) setSessionOpen(true);
-      const next = await hostedConnection(token, signal, account, serverIdentity, undefined, readOnly);
+      const next = await hostedConnection(token, signal, account, serverIdentity, undefined, readOnly, transport);
       signal.throwIfAborted();
       if (next.found) await open(next);
       else {
@@ -216,8 +228,8 @@ export function hostedApp<Entry, History>(
         const signal = controller.current.signal;
         if (persistent) {
           const token = await restorePersistentAuth(signal);
-          if (token) await connectToken(token, signal, token.owner);
-          else await beginPersistentAuth(signal);
+          if (token) await connectToken(token, signal, token.owner, token.transport);
+          else await beginPersistentAuth(signal, receipt.trim());
         } else {
           const token = await authorize(__GT2_HOSTED_CONNECTED_CLIENT_ID__, signal, account && !chooseAccount ? '' : 'select_account',
             account && !chooseAccount ? loginHint(account) : undefined);
@@ -292,11 +304,15 @@ export function hostedApp<Entry, History>(
 
     const today = resolveBusinessDate(new Date().toISOString());
     return <HostedAuthPage onboarding={!!connection}>
-      {!supported ? <p role="status">Gunakan alamat privat GT2 yang disetujui.</p> : <>
+      {!supported ? <p role="status">{commercial ? 'Gunakan alamat GT2 yang disetujui.' : 'Gunakan alamat privat GT2 yang disetujui.'}</p> : <>
         <p className="gt-auth-status" data-issue={!!message || undefined} role="status">
           {busy ? 'Memverifikasi koneksi Google…' : message || (!ready ? 'Menyiapkan koneksi Google…' : '')}
         </p>
         {!connection ? <div className="gt-auth-actions">
+          {commercial && !sessionOpen && !logoutPending &&
+            <Input label="Kode aktivasi pembelian (pembeli baru)" value={receipt}
+              onChange={event => setReceipt(event.target.value)} maxLength={2048}
+              autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy} />}
           <Button disabled={!ready || busy || logoutPending} className="gt-auth-google" onClick={login}>
             <GoogleMark />{chooseAccount ? 'Pilih akun Google' : account || workbookIssue ? 'Hubungkan ulang Google' : 'Lanjutkan dengan Google'}
           </Button>

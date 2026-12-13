@@ -1,9 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { beforeAll, expect, it } from 'vitest';
 import { hostedAuth } from '../../engineering/hosted-auth/worker';
 import { FLOW, ISSUER, ORIGIN, SCOPE, SESSION, base64url, digest, encoder, nonce } from '../../engineering/hosted-auth/security';
-import type { SessionDatabase, SessionStatement } from '../../engineering/hosted-auth/store';
+import { sqliteAuth } from './auth-sqlite';
 
 const audience = 'e'.repeat(64);
 const time = 1_800_000_000_000;
@@ -27,43 +25,8 @@ async function assertion(claims = {}, algorithm = 'RS256') {
   return base + '.' + base64url(new Uint8Array(signature));
 }
 
-function sqlite() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../../engineering/hosted-auth/schema.sql', import.meta.url), 'utf8'));
-  const prepare = (sql: string): SessionStatement => {
-    const statement = db.prepare(sql);
-    let values: (string | number | null)[] = [];
-    return {
-      bind(...parameters) { values = parameters; return this; },
-      async first<T>() { return (statement.get(...values) ?? null) as T | null; },
-      async run() { return { success: true, meta: { changes: Number(statement.run(...values).changes) } }; },
-    };
-  };
-  const binding: SessionDatabase = {
-    withSession(bookmark) {
-      expect(bookmark).toBe('first-primary');
-      return {
-        prepare,
-        async batch(statements) {
-          db.exec('BEGIN IMMEDIATE');
-          try {
-            const results = [];
-            for (const statement of statements) results.push(await statement.run());
-            db.exec('COMMIT');
-            return results;
-          } catch (error) {
-            db.exec('ROLLBACK');
-            throw error;
-          }
-        },
-      };
-    },
-  };
-  return { db, binding };
-}
-
 async function fixture() {
-  const { db, binding } = sqlite();
+  const { db, binding } = sqliteAuth();
   const signed = await assertion();
   let now = time;
   let challenge: string | null = null;
@@ -145,6 +108,7 @@ async function fixture() {
 
 it('verifies JWT signature, issuer, audience, lifetime and email before exposing state', async () => {
   const { request } = await fixture();
+  expect((await request('/auth/state', { token: '' })).status).toBe(401);
   for (const claims of [{ aud: ['foreign'] }, { iss: 'https://other.invalid' }, { exp: 1 }, { email: undefined },
     { nbf: time / 1000 + 60 }]) {
     expect((await request('/auth/state', { token: await assertion(claims) })).status).toBe(401);

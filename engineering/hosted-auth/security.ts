@@ -67,7 +67,7 @@ export async function seal(key: CryptoKey, value: string, context: readonly (num
 
 export async function unseal(key: CryptoKey, raw: string, context: readonly (number | string)[]): Promise<string> {
   const [version, iv, encrypted, extra] = raw.split('.');
-  if (version !== '1' || !iv || !encrypted || extra !== undefined || raw.length > 8192) throw new AuthError(401);
+  if (version !== '1' || !iv || !encrypted || extra !== undefined || raw.length > 16384) throw new AuthError(401);
   try {
     return decoder.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64url(iv),
       additionalData: encoder.encode(JSON.stringify(context)) }, key, fromBase64url(encrypted)));

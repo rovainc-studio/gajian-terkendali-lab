@@ -27,7 +27,8 @@
     "build:v050-https": "tsc --noEmit && vite build --config vite.v050-https.config.ts --mode connected-alpha",
     "build:layout4-review": "tsc --noEmit && vite build --config vite.layout4-review.config.ts",
     "build:gt2-hosted-connected": "vite build --config vite.layout4-hosted-connected.config.ts",
-    "build:gt2-hosted-session": "vite build --config vite.layout4-hosted-connected.config.ts --mode hosted-session && vite build --config vite.hosted-auth-worker.config.ts --mode hosted-session"
+    "build:gt2-hosted-session": "vite build --config vite.layout4-hosted-connected.config.ts --mode hosted-session && vite build --config vite.hosted-auth-worker.config.ts --mode hosted-session",
+    "build:gt2-hosted-commercial": "vite build --config vite.layout4-hosted-connected.config.ts --mode hosted-commercial && vite build --config vite.hosted-auth-worker.config.ts --mode hosted-commercial"
   },
   "dependencies": {
     "react": "19.3.1",

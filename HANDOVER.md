@@ -260,3 +260,7 @@ Panduan pengguna mengikuti alur setup, jurnal, pairing, dan pemulihan yang terse
 ## GT2 · Design Integration
 
 Jurnal Layout 4 mengadopsi referensi v0.5.0 untuk ringkasan, rel desktop, navigasi bawah, filter riwayat, dan pengaturan. Bukti visual dan pemeriksaan input mendampingi kandidat yang sama untuk Hosted Product QC dan Connected. Alias Product QC yang aktif memakai PR #80, yang dipatok sebagai artefak pemulihan untuk rilis penerus. Publikasi privat dan sesi Google aktual masing-masing memerlukan otorisasi baru. [Bukti dan persiapan](docs/GT2_DESIGN_INTEGRATION.md)
+
+## GT2 · Kandidat autentikasi pelanggan
+
+Build komersial terisolasi memakai Google OIDC, entitlement D1 dan pemulihan sesi 30 menit. Provider produksi dan deployment pelanggan menunggu otorisasi. Lihat kontrak adapter, bukti sintetis, kapasitas, konfigurasi dan rollback di [runbook autentikasi komersial](docs/GT2_COMMERCIAL_AUTH_SESSION.md).

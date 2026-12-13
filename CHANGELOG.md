@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 · Kandidat autentikasi komersial
+
+Build pelanggan terisolasi memulihkan sesi Google 30 menit dan memeriksa entitlement D1 sebelum permintaan workbook. Aktivasi, refund, dan revokasi tersedia melalui kontrak order bertanda tangan dan terbukti pada fixture. [Konfigurasi dan bukti](docs/GT2_COMMERCIAL_AUTH_SESSION.md)
+
 ## GT2 · Proof Google Sheets dummy Layout 4
 
 Paket localhost menguji transport Sheets dengan fixture provider untuk balapan dua penulis, pending, ownership, batas panggilan dan replay arsip. Runbook menyiapkan uji aktual dalam satu workbook fiktif setelah persetujuan eksplisit. [Runbook dan batas](docs/GT2_LAYOUT4_SHEETS_DUMMY_RUNBOOK.md)
