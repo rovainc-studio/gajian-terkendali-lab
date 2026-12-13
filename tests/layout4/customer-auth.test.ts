@@ -3,6 +3,8 @@ import { FLOW, SESSION, nonce } from '../../engineering/hosted-auth/security';
 import { appProperties } from '../../engineering/layout4/sheets-proof/protocol';
 import { hash } from '../../engineering/layout4/wire';
 import { customerFixture, fixtureAccess, fixtureEmail, fixtureOrigin, fixtureOwner, fixtureRefresh } from './customer-auth-fixture';
+import { activationSeconds, complimentaryOrigin, grantSeconds } from '../../engineering/hosted-auth/complimentary-contract';
+import { complimentaryReceipt } from '../../engineering/hosted-auth/complimentary-receipt';
 
 const about = '/auth/google/drive/v3/about?fields=user(permissionId,emailAddress)';
 const cookies = (response: Response, name: string) => response.headers.getSetCookie()
@@ -11,16 +13,16 @@ const cookies = (response: Response, name: string) => response.headers.getSetCoo
 type Browser = { cookie?: string; csrf?: string };
 type Call = Browser & { method?: string; origin?: string; data?: object; isolate?: number };
 
-async function fixture() {
-  const f = await customerFixture();
+async function fixture(pilot?: Parameters<typeof customerFixture>[4]) {
+  const f = await customerFixture(undefined, undefined, undefined, undefined, pilot);
   const request = (path: string, options: Call = {}) => {
     const method = options.method ?? 'GET';
     const headers = new Headers();
-    if (method === 'POST') headers.set('Origin', options.origin ?? fixtureOrigin);
+    if (method === 'POST') headers.set('Origin', options.origin ?? f.origin);
     if (options.cookie) headers.set('Cookie', options.cookie);
     if (options.csrf) headers.set('X-GT2-CSRF', options.csrf);
     if (options.data) headers.set('Content-Type', 'application/json');
-    return f.handle(new Request(new URL(path, fixtureOrigin), { method, headers,
+    return f.handle(new Request(new URL(path, f.origin), { method, headers,
       body: options.data ? JSON.stringify(options.data) : undefined }), options.isolate);
   };
   async function flow(receipt: string, claims = {}) {
@@ -153,7 +155,7 @@ it('binds each order to one verified Google subject and requires the session-spe
   expect((await f.signIn('', { sub: 'different' })).headers.get('Location')).toBe('/?auth=license');
   expect((await f.signIn(receipt, { sub: 'different' })).headers.get('Location')).toBe('/?auth=license');
   expect((await f.signIn(receipt, { email: 'foreign@gmail.com' })).headers.get('Location')).toBe('/?auth=license');
-  const b = await f.login(await f.sign({ order: 'other-order' }), { sub: 'different', email: fixtureEmail });
+  const b = await f.login(await f.sign({ order: 'lynk.other-order' }), { sub: 'different', email: fixtureEmail });
   expect((await f.request(about, { cookie: a.cookie, csrf: b.csrf })).status).toBe(403);
   expect((await f.request(about, { csrf: a.csrf })).status).toBe(401);
   expect((await f.request('/auth/google/drive/v3/files/id', { ...a, method: 'POST', data: {} })).status).toBe(400);
@@ -181,8 +183,8 @@ it('verifies signed, expiring activation, and never reopens a refunded or revoke
     expect(f.calls.drive).toBe(calls);
     expect((await f.signIn(receipt)).headers.get('Location')).toBe('/?auth=license');
     expect((await f.signIn()).headers.get('Location')).toBe('/?auth=license');
-    await f.withdraw(status, { order: 'withdrawn-before-activation' });
-    expect((await f.signIn(await f.sign({ order: 'withdrawn-before-activation' }))).headers.get('Location')).toBe('/?auth=license');
+    await f.withdraw(status, { order: 'lynk.withdrawn-before-activation' });
+    expect((await f.signIn(await f.sign({ order: 'lynk.withdrawn-before-activation' }))).headers.get('Location')).toBe('/?auth=license');
   }
 });
 
@@ -194,6 +196,97 @@ it('recovers after a binding succeeds and the session insert fails', async () =>
   expect(f.db.prepare('SELECT COUNT(*) as n FROM gt2_auth_sessions').get()?.n).toBe(0);
   await f.login('');
   expect(f.db.prepare('SELECT COUNT(*) as n FROM gt2_orders').get()?.n).toBe(1);
+});
+
+const complimentaryId = 'complimentary.01234567-89ab-4def-a123-456789abcdef';
+const ownerGrant = { purpose: 'activate', email: fixtureEmail, approval: 'PR-136/owner-approval' } as const;
+const enabledPilot = { origin: complimentaryOrigin, owner: fixtureEmail, schema: true };
+
+it('issues a separate, expiring complimentary grant bound to the verified owner and restores it without a code', async () => {
+  const f = await fixture(enabledPilot);
+  const code = complimentaryReceipt(f.orderKey, complimentaryId, ownerGrant, f.now());
+  expect((await f.signIn(code, { email_verified: false })).headers.get('Location')).toBe('/?auth=retry');
+  expect((await f.signIn(code, { email: 'foreign@gmail.com' })).headers.get('Location')).toBe('/?auth=license');
+  expect(f.db.prepare('SELECT id FROM gt2_complimentary_grants').all()).toEqual([]);
+  f.interruptSessionInsert();
+  expect((await f.signIn(code)).headers.get('Location')).toBe('/?auth=retry');
+  const grant = f.db.prepare('SELECT approval, issued, expires FROM gt2_complimentary_grants').get();
+  expect(grant?.approval).toBe(ownerGrant.approval);
+  expect(Number(grant?.expires) - Number(grant?.issued)).toBe(grantSeconds * 1000);
+  const s = await f.login('');
+  expect((await f.request(about, s)).status).toBe(200);
+  expect((await f.signIn(code, { sub: 'different' })).headers.get('Location')).toBe('/?auth=license');
+  expect(f.db.prepare('SELECT id FROM gt2_orders').all()).toEqual([]);
+  expect(f.db.prepare('SELECT id FROM gt2_lynk_payments').all()).toEqual([]);
+  f.configureComplimentaryOwner();
+  expect((await f.request(about, s)).status).toBe(401);
+  f.configureComplimentaryOwner('different@gmail.com');
+  expect((await f.request(about, s)).status).toBe(401);
+  f.configureComplimentaryOwner(fixtureEmail);
+  f.advance(activationSeconds * 1000 + 1000);
+  expect((await f.request('/auth/start', { method: 'POST', data: { receipt: code } })).status).toBe(403);
+  f.advance(Number(grant?.expires) - f.now() - 5000);
+  const lastSession = await f.login('');
+  expect(lastSession.expiresAt).toBeGreaterThan(Number(grant?.expires));
+  f.advance(6000);
+  const callsAtExpiry = f.calls.drive;
+  expect((await (await f.request('/auth/state', lastSession)).json()).authenticated).toBe(false);
+  expect((await f.request(about, lastSession)).status).toBe(401);
+  expect(f.calls.drive).toBe(callsAtExpiry);
+  expect((await f.signIn()).headers.get('Location')).toBe('/?auth=license');
+});
+
+it('rejects complimentary activation outside the enabled owner pilot and never accepts unpaid customer receipts', async () => {
+  for (const settings of [
+    { origin: complimentaryOrigin },
+    { origin: fixtureOrigin, owner: fixtureEmail },
+    { ...enabledPilot, owner: 'different@gmail.com' },
+  ]) {
+    const f = await fixture(settings);
+    const code = complimentaryReceipt(f.orderKey, complimentaryId, ownerGrant, f.now());
+    expect((await f.request('/auth/start', { method: 'POST', data: { receipt: code } })).status).toBe(403);
+    expect(f.metrics.mutations).toBe(0);
+    expect(f.calls.exchange).toBe(0);
+  }
+  const f = await fixture(enabledPilot);
+  const code = complimentaryReceipt(f.orderKey, complimentaryId, ownerGrant, f.now());
+  const malformed = [
+    code.slice(0, -43) + nonce(),
+    await f.sign({ order: complimentaryId }),
+    await f.sign({ order: 'lynk.fixture-order', source: 'complimentary' }),
+    await f.sign({ order: 'unsupported.fixture-order' }),
+    await f.sign({ order: 'lynk.no-payment' }, false),
+  ];
+  for (const receipt of malformed) {
+    expect((await f.request('/auth/start', { method: 'POST', data: { receipt } })).status).toBe(403);
+  }
+  expect(f.metrics.mutations).toBe(0);
+  expect(f.calls.exchange).toBe(0);
+  const paid = await f.login();
+  expect((await f.request(about, paid)).status).toBe(200);
+});
+
+it('revokes complimentary access independently and makes revocation terminal even before activation', async () => {
+  const f = await fixture(enabledPilot);
+  const code = complimentaryReceipt(f.orderKey, complimentaryId, ownerGrant, f.now());
+  const s = await f.login(code);
+  const revoke = (reference: string) => f.request('/auth/order-withdrawal', { method: 'POST', data: {
+    receipt: complimentaryReceipt(f.orderKey, reference, { purpose: 'withdraw' }, f.now()),
+  } });
+  expect((await revoke(complimentaryId)).status).toBe(200);
+  expect((await revoke(complimentaryId)).status).toBe(200);
+  const googleCalls = f.calls.drive;
+  expect((await f.request(about, s)).status).toBe(401);
+  expect(f.calls.drive).toBe(googleCalls);
+  expect((await f.signIn(code)).headers.get('Location')).toBe('/?auth=license');
+
+  const unused = 'complimentary.12345678-89ab-4def-a123-456789abcdef';
+  expect((await revoke(unused)).status).toBe(200);
+  expect((await f.signIn(complimentaryReceipt(f.orderKey, unused, ownerGrant, f.now())))
+    .headers.get('Location')).toBe('/?auth=license');
+  const paid = await f.login();
+  expect((await revoke(complimentaryId)).status).toBe(200);
+  expect((await f.request(about, paid)).status).toBe(200);
 });
 
 it('blocks a second workbook create across sessions after a lost acknowledgment', async () => {

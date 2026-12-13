@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { customerAuth } from '../../engineering/hosted-auth/customer-worker';
 import type { AdmissionBinding } from '../../engineering/hosted-auth/admission';
 import type { LynkEnv } from '../../engineering/hosted-auth/lynk';
 import { SCOPE, base64url, digest, encoder, nonce } from '../../engineering/hosted-auth/security';
+import { lynkOrderPrefix, orderIdentity } from '../../engineering/hosted-auth/entitlement';
 import { sqliteAuth } from './auth-sqlite';
 
 export const client = '12345-fixture.apps.googleusercontent.com';
@@ -15,14 +17,18 @@ export const fixtureScope = SCOPE + ' openid https://www.googleapis.com/auth/use
 const encode = (value: object) => base64url(encoder.encode(JSON.stringify(value)));
 
 export async function customerFixture(provider?: (input: string, init?: RequestInit) => Promise<Response>, runtime = customerAuth,
-  lynk?: { env: LynkEnv; fetch: typeof fetch }, admission?: { binding?: AdmissionBinding }) {
+  lynk?: { env: LynkEnv; fetch: typeof fetch }, admission?: { binding?: AdmissionBinding },
+  pilot?: { origin: string; owner?: string; schema?: boolean }) {
   const sql = sqliteAuth();
+  const origin = pilot?.origin ?? fixtureOrigin;
+  if (pilot?.schema) sql.db.exec(readFileSync(new URL('../../engineering/hosted-auth/complimentary-schema.sql', import.meta.url), 'utf8'));
   const access = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
   const jwk = await crypto.subtle.exportKey('jwk', access.publicKey);
   const order = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256 }, true, ['sign']);
   const env = { GT2_AUTH_DB: sql.binding, GT2_AUTH_KEY: nonce(), GT2_GOOGLE_CLIENT_SECRET: 'synthetic-secret-only',
     GT2_ORDER_KEY: base64url(new Uint8Array(await crypto.subtle.exportKey('raw', order))),
+    GT2_COMPLIMENTARY_OWNER_EMAIL: pilot?.owner,
     GT2_ADMISSION: admission ? admission.binding : { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
     ASSETS: { fetch: async () => new Response('asset') }, ...lynk?.env };
   let delta = 0;
@@ -65,7 +71,7 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
       assert(entry);
       authorizations.delete(code);
       assert.equal(await digest(params.get('code_verifier') ?? ''), entry.url.searchParams.get('code_challenge'));
-      assert.equal(params.get('redirect_uri'), fixtureOrigin + '/auth/callback');
+      assert.equal(params.get('redirect_uri'), origin + '/auth/callback');
       const seconds = Math.floor(now() / 1000);
       const payload = encode({ iss: 'https://accounts.google.com', aud: client, exp: seconds + 600, iat: seconds,
         sub: 'fixture-subject', email: fixtureEmail, email_verified: true, nonce: entry.url.searchParams.get('nonce'), ...entry.claims });
@@ -92,7 +98,7 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
     return result;
   };
 
-  const runtimes = [runtime(fixtureOrigin, client, fetcher, now), runtime(fixtureOrigin, client, fetcher, now)];
+  const runtimes = [runtime(origin, client, fetcher, now), runtime(origin, client, fetcher, now)];
   async function handle(request: Request, isolate = 0) {
     if (new URL(request.url).pathname === '/auth/start') {
       calls.start++;
@@ -106,18 +112,23 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
     const code = nonce();
     authorizations.set(code, { url, claims });
-    const callback = new URL('/auth/callback', fixtureOrigin);
+    const callback = new URL('/auth/callback', origin);
     callback.search = new URLSearchParams({ state: url.searchParams.get('state')!, code }).toString();
     return callback;
   }
-  async function sign(fields: object = {}) {
-    const payload = 'v1.' + encode({
-      order: 'fixture-order', product: 'gt2', purpose: 'activate', email: fixtureEmail,
+  async function sign(fields: Record<string, unknown> = {}, withPaidProof = true) {
+    const receipt = {
+      order: 'lynk.fixture-order', product: 'gt2', purpose: 'activate', email: fixtureEmail,
       exp: Math.floor(now() / 1000) + 600, ...fields,
-    });
+    };
+    if (withPaidProof && receipt.purpose === 'activate' && receipt.order.startsWith(lynkOrderPrefix)) {
+      sql.db.prepare('INSERT OR IGNORE INTO gt2_lynk_payments (id) VALUES (?)').run(await orderIdentity(receipt.order));
+    }
+    const payload = 'v1.' + encode(receipt);
     return payload + '.' + base64url(new Uint8Array(await crypto.subtle.sign('HMAC', order, encoder.encode(payload))));
   }
-  return { ...sql, handle, authorize, sign, calls, orderKey: env.GT2_ORDER_KEY, now,
+  return { ...sql, handle, authorize, sign, calls, orderKey: env.GT2_ORDER_KEY, now, origin,
+    configureComplimentaryOwner: (email?: string) => { env.GT2_COMPLIMENTARY_OWNER_EMAIL = email; },
     advance: (ms: number) => { delta += ms; },
     shortGrant: () => { tokenLife = 30; }, rejectRefresh: () => { rejectRefresh = true; },
     differentDrive: () => { driveEmail = 'different@gmail.com'; }, invalidSignature: () => { rejectSignature = true; },

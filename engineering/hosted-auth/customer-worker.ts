@@ -1,4 +1,4 @@
-import { customerIdentity } from './customer-identity';
+import { customerIdentity, emailPattern } from './customer-identity';
 import { admit, admitStart } from './admission';
 import type { AdmissionBinding } from './admission';
 import { GOOGLE_PROXY, googleTarget, gridFilters, gridTopology, parseBody, readCustomerBody, requestField, sheetBatch, sheetsRead } from './customer-google';
@@ -7,6 +7,7 @@ import { seedSheet, topology } from '../layout4/sheets-proof/protocol';
 import type { Send } from '../layout4/sheets-proof/protocol';
 import { volumeSeedRange } from '../journal-continuity/hosted-volume-storage';
 import { LIMIT } from '../layout4/wire';
+import { complimentaryOrigin } from './complimentary-contract';
 import { entitlements, verifyOrder } from './entitlement';
 import { driveIdentity, googleOAuth } from './google';
 import { acceptLynkWebhook } from './lynk';
@@ -22,6 +23,7 @@ type Env = LynkEnv & {
   GT2_AUTH_KEY: string;
   GT2_GOOGLE_CLIENT_SECRET: string;
   GT2_ORDER_KEY: string;
+  GT2_COMPLIMENTARY_OWNER_EMAIL?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
 };
 type Credential = { token: string; refresh: string; expiresAt: number };
@@ -76,19 +78,28 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         // Reserve from one shared bucket before a session cookie can trigger any D1 work.
         await admit(env.GT2_ADMISSION, 'proxy-ingress');
       }
-      const licenses = entitlements(env.GT2_AUTH_DB);
+      const configuredOwner = env.GT2_COMPLIMENTARY_OWNER_EMAIL?.toLowerCase();
+      const complimentaryEmail = origin === complimentaryOrigin && configuredOwner && configuredOwner.length <= 254 &&
+        emailPattern.test(configuredOwner) ? configuredOwner : undefined;
+      const complimentaryOwner = complimentaryEmail ? await digest('gt2-complimentary-owner:' + complimentaryEmail) : undefined;
+      const licenses = entitlements(env.GT2_AUTH_DB, complimentaryOwner);
 
       if (route === 'POST /auth/order-withdrawal') {
         const receipt = await verifyOrder(await requestField(request, 'receipt'), env.GT2_ORDER_KEY, now());
         if (receipt.purpose !== 'withdraw') throw new AuthError(403);
-        await licenses.withdraw(receipt.order, receipt.status);
+        if (receipt.source === 'complimentary') {
+          if (origin !== complimentaryOrigin) throw new AuthError(403);
+          await licenses.revokeComplimentary(receipt.order, now());
+        } else {
+          await licenses.withdraw(receipt.order, receipt.status);
+        }
         return json({ accepted: true });
       }
       const store = authStore(env.GT2_AUTH_DB);
       const active = sessionCookie ? await store.customerSession(await digest(sessionCookie), now()) : null;
       if (route === 'GET /auth/state') {
         if (!active) return json({ authenticated: false });
-        if (!await licenses.active(active.identity)) return json({ authenticated: false, csrf: active.csrf });
+        if (!await licenses.active(active.identity, now())) return json({ authenticated: false, csrf: active.csrf });
         return json({ authenticated: true, csrf: active.csrf, owner: active.owner, expiresAt: active.expires });
       }
       if (active && route !== 'GET /auth/callback' && !equalNonce(active.csrf, request.headers.get('X-GT2-CSRF'))) {
@@ -104,11 +115,12 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       const google = googleOAuth(clientId, env.GT2_GOOGLE_CLIENT_SECRET, fetcher, now, origin, true);
 
       if (route === 'POST /auth/start') {
-        if (active && await licenses.active(active.identity)) throw new AuthError(409);
+        if (active && await licenses.active(active.identity, now())) throw new AuthError(409);
         const receipt = startReceipt!;
         if (receipt) {
           const activation = await verifyOrder(receipt, env.GT2_ORDER_KEY, now());
-          if (activation.purpose !== 'activate' || activation.lynk && !await licenses.lynkPaid(activation.order)) {
+          if (activation.purpose !== 'activate' || (activation.source === 'complimentary'
+            ? activation.email !== complimentaryEmail : !await licenses.lynkPaid(activation.order))) {
             throw new AuthError(403);
           }
         }
@@ -136,13 +148,17 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         if (drive.email !== identity.email || flow.expires <= now()) throw new AuthError(403);
         const activation = receipt ? await verifyOrder(receipt, env.GT2_ORDER_KEY, now()) : undefined;
         if (activation) {
-          if (activation.purpose !== 'activate' || !identity.authoritativeEmail || activation.email !== identity.email) {
+          if (activation.purpose !== 'activate' || !identity.authoritativeEmail || activation.email !== identity.email ||
+              (activation.source === 'complimentary' && activation.email !== complimentaryEmail)) {
             throw new AuthError(403);
           }
           // Bind before issuing a session. A later retry can recover using the same verified sub.
-          if (!await licenses.bind(activation.order, identity.id, activation.lynk)) throw new AuthError(403);
+          const bound = activation.source === 'complimentary'
+            ? await licenses.bindComplimentary(activation, identity.id, now())
+            : await licenses.bind(activation.order, identity.id);
+          if (!bound) throw new AuthError(403);
         }
-        if (!await licenses.active(identity.id)) throw new AuthError(403);
+        if (!await licenses.active(identity.id, now())) throw new AuthError(403);
         const freshCookie = nonce();
         const next: Session = { id: await digest(freshCookie), identity: identity.id, owner: await hostedOwner(drive.owner),
           csrf: nonce(), sealed: '', expires: now() + SESSION_SECONDS * 1000 };
@@ -183,7 +199,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
             credential = { token: grant.token, refresh: grant.refresh ?? credential.refresh, expiresAt: grant.expiresAt };
           }
           ciphertext = await seal(key, JSON.stringify(credential), sessionContext(session));
-          if (!await licenses.active(active.identity) || !await store.publishRefresh(session, lock, ciphertext, now())) throw new AuthError(401);
+          if (!await licenses.active(active.identity, now()) || !await store.publishRefresh(session, lock, ciphertext, now())) throw new AuthError(401);
         } catch {
           await store.discardLocked(active.id, active.identity, lock);
           throw new AuthError(401);
