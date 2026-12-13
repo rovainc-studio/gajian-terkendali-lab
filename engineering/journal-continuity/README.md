@@ -1,6 +1,6 @@
 # Prototipe buku lanjutan GT2
 
-Branch prototype/gt2-journal-continuity berangkat dari main PR #133. Rollover memakai fixture lokal. Primitive penguncian juga dibuktikan pada satu workbook Google fiktif. Legacy Layout 4, provider GT2 dan batas Hosted 1.024 mutasi tidak diubah.
+Branch prototype/gt2-journal-continuity berangkat dari main PR #133. Rollover dimulai di lingkungan pengujian dengan workbook fiktif. Kandidat Hosted memakai batas 1.024 mutasi per volume dan menjaga binding Layout 4 dari buku pertama.
 
 ## Perilaku yang diuji
 
@@ -53,4 +53,17 @@ Satu setup membuat tiga workbook fiktif privat. Setup dilanjutkan dari marker ya
 
 Tes lokal tambahan memakai transport Hosted dengan batas 1.024. Klien lama menolak mutasi ke-1.025 sebelum membuat pending atau mengirim batch. Induk tetap byte-identik, dan pembaca rollback memasukkan mutasi pertama penerus tanpa ID ganda, dengan selisih rekonsiliasi Rp0. Pengujian baru tidak mengubah batas atau schema Hosted.
 
-Gate produksi masih terbuka. Fixture Google memakai receipt induk/anak dan penerus yang dipersiapkan sebelum balapan. Bukti ini mencakup izin create tunggal, penguncian dan pemulihan pointer Google aktual, tetapi belum mencakup Drive create penerus saat rollover, bootstrap kontrol produksi, cap legacy pada induk yang sama dalam satu uji Google, atau persistensi dan rekonsiliasi penuh jurnal Hosted lintas volume. Jangan migrasi, merge atau deploy rollover sebelum jalur produksi dan rollback lintas volume lulus.
+Fixture awal membuktikan izin create tunggal, penguncian dan pemulihan pointer Google pada workbook fiktif yang dipersiapkan sebelumnya. Jalur Hosted memakai bukti itu untuk primitive kontrol dan menjalankan pengujian terpisah untuk bukti yang masih kurang.
+
+
+## Rollover Hosted dan pemulihan aktual
+
+Acceptance memakai workbook kapasitas fiktif PR #125 yang sudah terverifikasi pada versi 1.024. Pengawas loopback memanggil `hostedConnection().open()` beserta transport dan engine produksi Hosted. Override marker fixture tersedia hanya pada build loopback, akun yang terikat, dan port 5173. Pembuatan buku induk baru diblokir dalam pengujian ini.
+
+Bootstrap menautkan tiga slot rentang bernama pada buku terminal tanpa mengubah isi sel atau guard Layout 4. Google menerima slot pertama. Pengawas menahan proses karena bentuk respons Google menghilangkan koordinat bernilai nol. Setelah verifikasi dinormalisasi, kelanjutan menambah dua slot dan satu workbook kontrol privat. Induk tetap versi 1.024 dengan selisih Rp0. Percobaan awal memakai 17 Drive, 74 baca Sheets, dan satu batch bootstrap. Kelanjutan memakai 24 Drive, 11 baca Sheets, dua batch bootstrap, dan satu Drive create.
+
+Uji penerus menggunakan buku kontrol yang sama. Pengawas mencatat satu Drive create penerus dan lima batch sebelum izin Google berakhir. Pembukaan ulang, dengan Drive create dan seluruh batch tulis diblokir, menemukan penerus pada versi 1.025 dan tepat satu transaksi fiktif Rp1. Pagar klien lama menolak mutasi tambahan pada induk. Rekonsiliasi Rp0 dan CSV memuat 1.021 baris transaksi. Run yang sempat terputus memakai 104 Drive dan 103 baca Sheets. Pemeriksaan ulang memakai 55 Drive, 88 baca Sheets, nol tulis dan nol create.
+
+Buka ulang memakai pointer aktif, seed terikat pada seal pendahulu, guard PROJECT per mutasi volume, dan replay yang memeriksa checkpoint setiap batas buku. Setiap volume menyimpan delta. Format buku induk dan data lama tetap kompatibel. Mode pemulihan Hosted `?mode=pemulihan-baca-saja` menahan penulisan dan berhenti jika rangkaian atau pending belum terverifikasi. Setelah mutasi tercatat pada penerus, rollback ke build lama hanya menyajikan jurnal induk. Gunakan pembaca pemulihan yang memahami rantai untuk menjaga akses ke histori lengkap.
+
+Implementasi masih bergantung pada batas arsip 48 MB dan batas bukti Layout 4 sebesar 29.999 versi jurnal. Pembukaan dari perangkat baru memutar ulang histori. Kedua batas tersebut adalah keterbatasan kandidat dan tidak boleh disamakan dengan batas 1.024 mutasi per volume.

@@ -108,6 +108,11 @@ export class RestProofWorkbook implements WorkbookTransport {
     await this.verifyFile();
   }
 
+  hostedTerminalAnchor() {
+    check(this.profile === 'hosted-alpha', 'Anchor rollover hanya untuk workbook Hosted.');
+    return { fileId: this.identity.fileId, sheetId: this.identity.sheetId };
+  }
+
   private async verifyFile(authenticated?: Awaited<ReturnType<typeof googleOwner>>) {
     const { fileId, run } = this.identity;
     check(encodeEqual(await ownerBinding(this.send, fileId, run, this.approvedOwner, this.profile, authenticated), this.binding),

@@ -73,13 +73,19 @@ export async function advanceContinuity(store: ContinuityStore, expected: Volume
   if (handoff.phase === 'reserved') {
     const discovery = await findChild(store, reservation);
     if (!discovery.complete) return { status: 'waiting' };
-    // A candidate visible before an attempt marker is inconsistent with this protocol.
-    check(!discovery.child, 'Penerus ditemukan sebelum percobaan tercatat.');
-    const attempted = { ...reservation, phase: 'attempted' } as const;
-    if (!await store.compareHandoff(expected, handoff, attempted)) return { status: 'retry' };
-    handoff = attempted;
-    // Only the recorded CAS winner can issue this call. An ambiguous outcome is never resent.
-    await store.createChild(reservation);
+    if (discovery.child) {
+      // A different client can advance while this client is discovering.
+      const current = await store.readHandoff(expected.fileId);
+      check(current && current.phase !== 'reserved' && encodeEqual(current.parent, expected) &&
+        current.marker === reservation.marker, 'Penerus ditemukan sebelum percobaan tercatat.');
+      handoff = current;
+    } else {
+      const attempted = { ...reservation, phase: 'attempted' } as const;
+      if (!await store.compareHandoff(expected, handoff, attempted)) return { status: 'retry' };
+      handoff = attempted;
+      // Only the recorded CAS winner can issue this call. An ambiguous outcome is never resent.
+      await store.createChild(reservation);
+    }
   }
 
   const discovery = await findChild(store, reservation);

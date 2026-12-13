@@ -13,7 +13,7 @@ import { authorize, loadIdentity } from '../src/google/oauth';
 import type { GoogleSession } from '../src/google/oauth';
 import { Button, Input, Select } from '../src/m2/ui';
 import { RupiahField } from '../layout4-daily/rupiah-field';
-import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError, hostedVersionCap } from './hosted-session';
+import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError } from './hosted-session';
 import { beginPersistentAuth, closePersistentAuth, restorePersistentAuth } from './persistent-auth';
 import { GoogleMark, HostedAuthPage, WorkbookHelp } from './hosted-auth-page';
 import './style.css';
@@ -63,18 +63,19 @@ function pendingLogout() {
 }
 
 export function hostedApp<Entry, History>(
-  Daily: ComponentType<{ connected?: { client: Client; entries: Entry[]; pilotHistory?: History;
-    hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean }; ownershipFailure: (error: unknown) => string | undefined } }>,
+  Daily: ComponentType<{ connected?: { client: Client; entries: Entry[]; pilotHistory?: History; readOnly?: boolean;
+    hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean; rollover?: () => void }; ownershipFailure: (error: unknown) => string | undefined } }>,
   history: (client: Client, replayed?: Active['replayed']) => Promise<{ entries: Entry[]; pilotHistory: History }>,
 ) {
   function Hosted() {
+    const readOnly = new URLSearchParams(location.search).get('mode') === 'pemulihan-baca-saja';
     const supported = location.origin === __GT2_HOSTED_CONNECTED_ORIGIN__ && location.pathname === '/';
     const [ready, setReady] = useState(false);
     const [message, setMessage] = useState('');
     const [workbookIssue, setWorkbookIssue] = useState<SheetsWorkbookError>();
     const [busy, setBusy] = useState(false);
     const [connection, setConnection] = useState<Connection>();
-    const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History; email: string }>();
+    const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History; readOnly?: boolean; email: string; connection: Connection }>();
     const [account, setAccount] = useState(() => supported ? tabAccount() : undefined);
     const [chooseAccount, setChooseAccount] = useState(false);
     const [reconnect, setReconnect] = useState(false);
@@ -183,8 +184,9 @@ export function hostedApp<Entry, History>(
         const list = session.outcome === 'pending' ? { entries: [] } : await history(session.client, session.provisioned ? undefined : session.replayed);
         check(await session.client.device.isCurrent(revision), 'Checkpoint berubah. Hubungkan ulang sebelum mencatat.');
         signal.throwIfAborted();
+        opened.current?.close();
         opened.current = session;
-        setActive({ session, ...list, email: next.email });
+        setActive({ session, ...list, email: next.email, connection: next });
       } catch (error) {
         session.close();
         throw error;
@@ -194,10 +196,11 @@ export function hostedApp<Entry, History>(
     async function connectToken(token: GoogleSession, signal: AbortSignal, serverIdentity?: string) {
       signal.throwIfAborted();
       if (persistent) setSessionOpen(true);
-      const next = await hostedConnection(token, signal, account, serverIdentity);
+      const next = await hostedConnection(token, signal, account, serverIdentity, undefined, readOnly);
       signal.throwIfAborted();
       if (next.found) await open(next);
       else {
+        check(!readOnly, 'Jurnal yang dapat dipulihkan tidak ditemukan.');
         check(!account, 'Workbook yang sebelumnya terhubung belum ditemukan. Periksa akses sebelum melanjutkan.');
         setConnection(next);
       }
@@ -277,10 +280,10 @@ export function hostedApp<Entry, History>(
       });
     }
 
-    if (active) return <Daily connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory,
-        hosted: { limit: hostedVersionCap, spreadsheetUrl: active.session.spreadsheetUrl, email: active.email,
-          logout: endSession, reconnect: reconnect ? login : undefined, busy, notice: active.session.outcome === 'conflict'
-          ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined },
+    if (active) return <Daily key={active.session.spreadsheetUrl} connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory, readOnly: active.session.readOnly,
+        hosted: { limit: active.session.limit, spreadsheetUrl: active.session.spreadsheetUrl, email: active.email,
+          logout: endSession, rollover: active.session.readOnly ? undefined : () => run(() => open(active.connection)), reconnect: reconnect ? login : undefined, busy, notice: message || (active.session.readOnly ? 'Pemulihan jurnal baca-saja.' : active.session.outcome === 'conflict'
+          ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined) },
         ownershipFailure: error => {
           if (error instanceof HostedAuthorizationExpired && opened.current === active.session) setReconnect(true);
           if (error instanceof SheetsWorkbookError) return workbookRecovery(error);

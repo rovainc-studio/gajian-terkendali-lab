@@ -515,7 +515,7 @@ function OpeningAndHistory({ state, version, records, write }: {
 }
 
 type ConnectedView = { client: Client; entries: Entry[]; pilotHistory?: PilotHistory;
-  readOnly?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean };
+  readOnly?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean; rollover?: () => void };
   ownershipFailure: (error: unknown) => string | undefined };
 
 function App({ connected }: { connected?: ConnectedView } = {}) {
@@ -548,6 +548,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     ? initial.client.device.read().state?.pending ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.'
       : initial.hosted?.notice ?? (initial.hosted ? '' : 'Saldo contoh terverifikasi.')
     : 'Siapkan saldo contoh.');
+  const hostedNotice = initial?.hosted?.notice;
+  useEffect(() => {
+    if (hostedNotice) setStatus(hostedNotice);
+  }, [hostedNotice]);
+
   const [busy, setBusy] = useState(false);
   const [statusError, setStatusError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -781,6 +786,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       }
       setConfirmed(next);
       setStatus('Perubahan terverifikasi.');
+      if (initial?.hosted && next.version === initial.hosted.limit) initial.hosted.rollover?.();
     });
   }
 
@@ -837,6 +843,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       }
       setConfirmed(next);
       setStatus('Perubahan terverifikasi.');
+      if (initial?.hosted && next.version === initial.hosted.limit) initial.hosted.rollover?.();
     });
   }
 
@@ -850,6 +857,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     }
     if (initial?.hosted) await client.adoptOwnedWorkbook();
     await show(client, true);
+    if (initial?.hosted && client.witness().head.version === initial.hosted.limit) initial.hosted.rollover?.();
   }
 
   const liveDate = initial?.hosted && resolveBusinessDate(new Date().toISOString());

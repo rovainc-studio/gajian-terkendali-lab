@@ -78,6 +78,24 @@ describe('prototipe handoff jurnal', () => {
     expect(persistent.children).toHaveLength(1);
   });
 
+  it('reads the durable attempt when another device creates a child during discovery', async () => {
+    const reservation = reserve(predecessor);
+    const persistent = { ...scenario(), handoff: { ...reservation, phase: 'reserved' } as Handoff };
+    const store = device(persistent);
+    const find = store.findChildren;
+    let competing = true;
+    store.findChildren = async marker => {
+      if (competing) {
+        competing = false;
+        persistent.handoff = { ...reservation, phase: 'attempted' };
+        await store.createChild(reservation);
+      }
+      return find(marker);
+    };
+    expect(await advanceContinuity(store, predecessor)).toEqual({ status: 'active', fileId: 'child' });
+    expect(persistent).toMatchObject({ createCalls: 1, seedWrites: 1 });
+  });
+
   it.each(['reserve', 'create-after', 'seed-before', 'seed-after', 'activate'] as const)(
     'membuka kembali salinan state setelah koneksi putus pada %s', async fault => {
       const persistent = { ...scenario(), fault };

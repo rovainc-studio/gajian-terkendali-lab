@@ -1,4 +1,4 @@
-import { restoreLayout4, verifyArchive } from '../layout4/client';
+import { Layout4, MemoryDevice, readArchive, verifyArchiveCheckpoints } from '../layout4/client';
 import type { RecordEntry } from '../layout4/finance';
 import type { Archive } from '../layout4/mock';
 import { check, decode, encode, encodeEqual, hash } from '../layout4/wire';
@@ -29,45 +29,58 @@ function verifyLink(file: Child, seal: VolumeSeal, active: ActiveHandoff) {
     file.marker === reserve(seal).marker && encodeEqual(file.seed, seal), 'Rantai, kepemilikan atau seed penerus berbeda.');
 }
 
-// The prototype exposes a full verified replay. It never treats a cached seed as financial truth.
-export function verifyContinuity(binding: Binding, root: { raw: string; head: Proof }, successors: readonly Continuation[],
+export function replayContinuity(binding: Binding, root: { raw: string; head: Proof }, successors: readonly Continuation[],
   trustedHead: Proof, trustedHandoffs: readonly ActiveHandoff[]) {
   check(successors.length === trustedHandoffs.length, 'Rantai pointer tidak lengkap.');
-  let verified = verifyArchive(binding, root.raw, root.head);
-  let archive = decode<Archive>(root.raw);
-  let seal = sealVolume(binding.datasetId, binding.fileId, 0, verified.proof, verified.checkpoint);
+  const base = readArchive(root.raw);
+  check(base.proof === encode(root.head) && base.records.length === root.head.head.version &&
+    base.guards.length === base.records.length + 1 && base.manifests.length === root.head.head.active.segment,
+    'Arsip induk berbeda dari head tepercaya.');
+  const records = [...base.records], guards = [...base.guards], manifests = [...base.manifests];
+  const checkpoints = [{ proof: root.head, checkpoint: base.checkpoint }];
+  let seal = sealVolume(binding.datasetId, binding.fileId, 0, root.head, base.checkpoint);
   const seen = new Set([seal.fileId]);
 
   for (const [index, next] of successors.entries()) {
-    const { file, head, records, guards, manifests } = next;
-    check(!seen.has(file.fileId), 'Rantai memakai ID workbook berulang.');
-    verifyLink(file, seal, trustedHandoffs[index]);
-    check(records.length === guards.length && head.head.version === seal.version + records.length,
-      'Nomor versi penerus tidak berkelanjutan.');
-    archive = { ...archive, proof: encode(head), checkpoint: next.checkpoint,
-      records: [...archive.records, ...records], guards: [...archive.guards, ...guards],
-      manifests: [...archive.manifests, ...manifests] };
-    verified = verifyArchive(binding, encode(archive), head);
-    seal = sealVolume(seal.journalId, file.fileId, file.ordinal, verified.proof, verified.checkpoint);
-    seen.add(file.fileId);
+    check(!seen.has(next.file.fileId), 'Rantai memakai ID workbook berulang.');
+    verifyLink(next.file, seal, trustedHandoffs[index]);
+    check(next.records.length === next.guards.length && next.head.head.version === seal.version + next.records.length &&
+      manifests.length + next.manifests.length === next.head.head.active.segment,
+      'Nomor versi atau manifest penerus tidak berkelanjutan.');
+    for (const record of next.records) records.push(record);
+    for (const guard of next.guards) guards.push(guard);
+    for (const manifest of next.manifests) manifests.push(manifest);
+    checkpoints.push({ proof: next.head, checkpoint: next.checkpoint });
+    seal = sealVolume(seal.journalId, next.file.fileId, next.file.ordinal, next.head, next.checkpoint);
+    seen.add(seal.fileId);
   }
 
-  check(encodeEqual(verified.proof, trustedHead), 'Head akhir berbeda dari bukti tepercaya.');
-  return { projection: verified.projection, checkpoint: verified.checkpoint, seal,
-    history: archive.records.map(record => decode<RecordEntry>(record)), archive: encode(archive) };
+  const last = checkpoints[checkpoints.length - 1];
+  check(encodeEqual(last.proof, trustedHead), 'Head akhir berbeda dari bukti tepercaya.');
+  const archive = encode({ ...base, proof: encode(trustedHead), checkpoint: last.checkpoint, records, guards, manifests });
+  const verified = verifyArchiveCheckpoints(binding, archive, trustedHead, checkpoints);
+  return { verified, result: { projection: verified.projection, checkpoint: verified.checkpoint, seal,
+    history: records.map(record => decode<RecordEntry>(record)), archive } };
+}
+
+export function verifyContinuity(binding: Binding, root: { raw: string; head: Proof }, successors: readonly Continuation[],
+  trustedHead: Proof, trustedHandoffs: readonly ActiveHandoff[]) {
+  return replayContinuity(binding, root, successors, trustedHead, trustedHandoffs).result;
 }
 
 // Open a fresh successor in memory after its independently supplied handoff is active.
 // The original archive and previous volumes remain untouched.
 export function openFixtureSuccessor(binding: Binding, root: { raw: string; head: Proof }, previous: readonly Continuation[],
   trustedHead: Proof, active: ActiveHandoff, file: Child, clock: () => Date, trustedHandoffs: readonly ActiveHandoff[]) {
-  const verified = verifyContinuity(binding, root, previous, trustedHead, trustedHandoffs);
-  const seed = verified.seal;
+  const { verified, result } = replayContinuity(binding, root, previous, trustedHead, trustedHandoffs);
+  const seed = result.seal;
   check(!previous.some(volume => volume.file.fileId === file.fileId) && file.fileId !== binding.fileId,
     'Rantai memakai ID workbook berulang.');
   verifyLink(file, seed, active);
-  const base = decode<Archive>(verified.archive);
-  const client = restoreLayout4(binding, verified.archive, trustedHead, clock);
+  const base = decode<Archive>(result.archive);
+  const device = new MemoryDevice();
+  device.compareAndSet(0, { proof: verified.proof, checkpoint: verified.checkpoint });
+  const client = new Layout4(verified.workbook, device, clock);
   return { client, async exportVolume(): Promise<Continuation> {
     const written = decode<Archive>(await client.exportArchive());
     return { file, head: decode<Proof>(written.proof), checkpoint: written.checkpoint,
