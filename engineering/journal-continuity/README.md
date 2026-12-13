@@ -80,3 +80,9 @@ Pertahankan snapshot kode kandidat yang sudah terverifikasi. Pada perangkat pemi
 
 Penerus memeriksa ulang anchor bootstrap, kepemilikan workbook kontrol dan pointer aktif sebelum simpan serta sebelum pengiriman ulang batch. Hilangnya kontrol menahan penulisan. Pemulihan yang menemukan kontrol aktif tanpa penerus akan menampilkan buku induk jika pencarian lengkap dan tidak ada percobaan ambigu.
 Revalidasi Hosted berikutnya pada Google menautkan kembali kontrol sebelum mencatat satu utang fiktif pada versi 1.027. Guard ukuran tersimpan dan isi baris cocok saat dibaca ulang. Selisih Rp0 dan CSV tetap memuat 1.021 baris transaksi. Pengawas mencatat 100 Drive, 106 baca Sheets, satu batch tulis dan nol create. Sesudah itu pemeriksaan pointer dibundel menjadi satu pembacaan kontrol. Saat ada beberapa penerus, head terminal dan kepemilikan tiap volume yang sudah ditutup ikut diverifikasi lagi. Uji aktual masih mencakup satu rollover fisik. Buka ulang pada panjang dan ukuran arsip maksimal belum diukur.
+
+### Gate pemulihan dan QC lanjutan
+
+Pada baseline PR #135 dan kandidat awal, wrapper Ringkasan memiliki margin atas 16 px yang menggeser KPI relatif terhadap panel Catat. Menghapus margin itu hanya pada layout Ringkasan desktop yang dapat ditulis menyelaraskan kedua panel. Hosted Product QC Chromium lulus pada sembilan kombinasi ukuran dan tema, termasuk desktop terang dan gelap, dengan assertion dan ambang yang sama.
+
+Halaman pemulihan loopback berjalan terpisah dari Cloudflare. Login Google menggunakan akun uji yang terikat dan memakai fixture privat yang sama. Pembaca Hosted memverifikasi head 1.027, kepemilikan, pointer, dan selisih Rp0. Unduhan arsip berisi 1.027 mutasi berurutan serta 1.028 guard, dan CSV berisi 1.021 baris transaksi. Transport pemulihan menolak semua mutasi dan Drive create.
