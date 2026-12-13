@@ -55,11 +55,13 @@ export function mountedHostedVolume(binding: Binding, root: { raw: string; head:
       const before = view.currentForEmulator().proof;
       check(batch.previous === before.digest && batch.proof.head.version <= limit, 'Head atau batas volume telah berubah.');
       check(fault !== 'before', 'Respons hilang sebelum batch dikirim.');
+      await verifyChain();
       await storage.append(before, batch);
       if (fault === 'after') throw new SimulatedAcknowledgmentLoss();
       view.atomic(raw, undefined, false);
     },
     async exportRaw() {
+      await verifyChain();
       return (await synchronize()).exportRaw();
     },
     async recheckOwner() {

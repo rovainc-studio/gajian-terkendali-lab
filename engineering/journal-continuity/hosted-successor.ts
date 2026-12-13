@@ -119,6 +119,12 @@ export async function prepareHostedSuccessor(send: Send, target: Target, verifyT
     const seeded = await storage.readHead();
     return { complete: true, files: [{ ...child, seed: seeded ? parent : undefined }] };
   }
+  async function boundSuccessor(witness: Extract<Handoff, { phase: 'active' }>) {
+    const { storage } = await volume(witness.fileId);
+    return { status: 'active' as const, fileId: witness.fileId, storage, witness, async verifyActive() {
+      check(encodeEqual(await control.readHandoff(parent.fileId), witness), 'Pointer penerus aktif berubah.');
+    } };
+  }
   async function existingSuccessor() {
     await verifyTerminal();
     const witness = await control.readHandoff(parent.fileId);
@@ -131,8 +137,7 @@ export async function prepareHostedSuccessor(send: Send, target: Target, verifyT
     }
     const child = discovery.files[0];
     check(child?.fileId === witness.fileId && child.seed, 'Pointer rollback tidak menunjuk ke volume yang memiliki seed.');
-    const { storage } = await volume(witness.fileId);
-    return { status: 'active' as const, fileId: witness.fileId, storage, witness };
+    return boundSuccessor(witness);
   }
   if (readOnly) return existingSuccessor();
   const outcome = await advanceContinuity({
@@ -157,5 +162,5 @@ export async function prepareHostedSuccessor(send: Send, target: Target, verifyT
   if (outcome.status !== 'active') return outcome;
   const witness = await control.readHandoff(parent.fileId);
   check(witness?.phase === 'active' && witness.fileId === outcome.fileId, 'Pointer aktif belum terbaca balik.');
-  return { ...outcome, witness, storage: (await volume(outcome.fileId)).storage };
+  return boundSuccessor(witness);
 }

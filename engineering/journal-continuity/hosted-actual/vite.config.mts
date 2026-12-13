@@ -4,20 +4,29 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const raw = process.env.GT2_HOSTED_BOOTSTRAP_FIXTURE;
-if (!raw || process.env.GT2_HOSTED_BOOTSTRAP_ARM !== '1') throw Error('Izin probe Hosted belum dipasang.');
-const fixture = JSON.parse(raw) as { account: string; run: string; clientId: string };
-if (!/^[^ @]+@[^ @]+\.[^ @]+$/.test(fixture.account) ||
-  !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(fixture.run) ||
-  !/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(fixture.clientId)) throw Error('Fixture Hosted berbeda.');
+const recovery = process.env.GT2_HOSTED_RECOVERY_ARM === '1';
+const fixture = raw && process.env.GT2_HOSTED_BOOTSTRAP_ARM === '1'
+  ? JSON.parse(raw) as { account: string; run: string; clientId: string } : undefined;
+const clientId = recovery ? process.env.GT_ALPHA_GOOGLE_CLIENT_ID : fixture?.clientId;
+if (!clientId || !/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId) || recovery === !!fixture) {
+  throw Error('Pilih satu mode loopback Hosted dan pasang Client ID.');
+}
+if (fixture && (!/^[^ @]+@[^ @]+\.[^ @]+$/.test(fixture.account) ||
+  !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(fixture.run))) throw Error('Fixture Hosted berbeda.');
+const settings = fixture ? { run: fixture.run, clientId,
+  accountHash: createHash('sha256').update(fixture.account.trim().toLowerCase()).digest('hex') } : null;
 const ready = new Map<string, ServerResponse>();
-const accountHash = createHash('sha256').update(fixture.account.trim().toLowerCase()).digest('hex');
 
 export default defineConfig(({ command }) => {
   if (command !== 'serve') throw Error('Probe Hosted hanya untuk loopback.');
   return {
     root: fileURLToPath(new URL('./', import.meta.url)), envDir: false, envPrefix: [], publicDir: false, appType: 'mpa',
     resolve: { alias: { 'node:crypto': fileURLToPath(new URL('../../../layout4-review/browser-crypto.ts', import.meta.url)) } },
-    define: { 'import.meta.env.GT2_HOSTED_FIXTURE': 'true', 'import.meta.env.GT2_HOSTED_BOOTSTRAP_FIXTURE': JSON.stringify({ run: fixture.run, accountHash, clientId: fixture.clientId }) },
+    define: {
+      'import.meta.env.GT2_HOSTED_FIXTURE': JSON.stringify(!!fixture),
+      'import.meta.env.GT2_HOSTED_BOOTSTRAP_FIXTURE': JSON.stringify(settings),
+      'import.meta.env.GT2_HOSTED_RECOVERY_CLIENT_ID': JSON.stringify(clientId),
+    },
     server: {
       host: 'localhost', port: 5173, strictPort: true, hmr: false, ws: false, cors: false,
       fs: { allow: [fileURLToPath(new URL('../../../', import.meta.url))] },
@@ -32,6 +41,8 @@ export default defineConfig(({ command }) => {
         server.middlewares.use((request, response, next) => {
           if (request.headers.host !== 'localhost:5173') { response.statusCode = 403; return response.end(); }
           const url = new URL(request.url ?? '/', 'http://localhost:5173');
+          if (recovery && url.pathname === '/') { response.statusCode = 303; response.setHeader('Location', '/recovery.html'); return response.end(); }
+          if (recovery || !fixture) return next();
           if (url.pathname !== '/__hosted_race') return next();
           const role = url.searchParams.get('role') ?? '';
           if (request.method !== 'POST' || request.headers.origin !== 'http://localhost:5173' ||

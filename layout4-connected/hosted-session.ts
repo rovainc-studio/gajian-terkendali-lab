@@ -38,8 +38,9 @@ type HostedAcceptanceFixture = Readonly<{ run: string; accountHash: string; boot
 
 export async function hostedConnection(token: GoogleSession, signal: AbortSignal, expectedIdentity?: string, serverIdentity?: string,
   fixture?: HostedAcceptanceFixture, readOnly = false) {
+  const budget = { drive: 360, reads: 600, writes: 180 };
   const http = new ProofHttp(token, token.expiresAt, signal, (input, init) => fetch(input, init), Date.now, undefined,
-    { drive: 360, reads: 600, writes: 180 }, { drive: 250, reads: 1100, writes: 1100 }, true);
+    budget, { drive: 250, reads: 1100, writes: 1100 }, true);
   const request: Send = async call => {
     check(!readOnly || call.channel !== 'writes' && !(call.channel === 'drive' && call.body),
       'Pemulihan baca-saja menolak permintaan yang dapat mengubah workbook.');
@@ -132,13 +133,13 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
         await checkRoot();
         check((await client.currentWitness()).digest === witness.digest, 'Head terminal berubah sebelum rollover.');
       }
-      async function readControl(witness: Proof) {
+      async function readControl(witness: Proof, inspectOnly = readOnly) {
         check(witness.head.version === hostedVersionCap && anchor.fileId === rootId, 'Anchor terminal workbook Hosted berbeda.');
         const local = client.device.read().state;
         check(local && !local.pending && encodeEqual(local.proof, witness), 'Checkpoint terminal belum terverifikasi.');
         const seal = sealVolume(witness.binding.datasetId, witness.binding.fileId, 0, witness, local.checkpoint);
         check(seal.checkpoint === witness.head.state, 'Checkpoint pendahulu telah berubah.');
-        return bootstrapHostedControl(request, { ...anchor, ownerId, seal }, () => verifyRoot(witness), readOnly);
+        return bootstrapHostedControl(request, { ...anchor, ownerId, seal }, () => verifyRoot(witness), inspectOnly);
       }
       const legacy = {
         client, outcome, replayed, spreadsheetUrl: spreadsheet(rootId), provisioned, readOnly, limit: hostedVersionCap,
@@ -149,6 +150,8 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       if (fixture?.bootstrapOnly || outcome === 'pending' || client.witness().head.version !== hostedVersionCap) return legacy;
 
       const rootHead = client.witness();
+      // Deep chains can require more owner checks. The per-channel pacing is unchanged.
+      budget.drive = 760;
       const control = await readControl(rootHead);
       if (control.status === 'absent') return legacy;
       check(control.status === 'active', 'Pembuatan kontrol belum terkonfirmasi. Hubungkan ulang untuk memeriksa hasilnya.');
@@ -157,6 +160,13 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       const rootCheckpoint = readArchive(raw).checkpoint;
       const rootSeal = sealVolume(workbook.binding.datasetId, workbook.binding.fileId, 0, rootHead, rootCheckpoint);
       const pointers: Extract<Handoff, { phase: 'active' }>[] = [];
+      const verifyPointers: (() => Promise<void>)[] = [];
+      async function verifyChain() {
+        const liveControl = await readControl(rootHead, true);
+        check(liveControl.status === 'active' && control.status === 'active' && liveControl.fileId === control.fileId,
+          'Kontrol jurnal tidak lagi cocok. Penulisan ditahan.');
+        for (const verify of verifyPointers) await verify();
+      }
       const volumes: Awaited<ReturnType<ReturnType<typeof hostedVolumeStorage>['snapshot']>>[] = [];
       let parent = rootSeal, witness = rootHead, checkpoint = rootCheckpoint;
       let verifyTerminal = () => verifyRoot(rootHead);
@@ -168,8 +178,10 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
         }, verifyTerminal, readOnly);
         if (next.status === 'active' && 'storage' in next && next.storage && next.witness) {
           pointers.push(next.witness);
+          verifyPointers.push(next.verifyActive);
           finalVolume = { storage: next.storage, id: next.fileId, limit: Math.min(parent.version + hostedVersionCap, LIMIT.versions - 1) };
         } else {
+          if (readOnly && next.status === 'absent' && pointers.length === 0) return legacy;
           check(readOnly && next.status === 'absent' && finalVolume && volumes.length > 0,
             'Buku lanjutan belum terkonfirmasi. Hubungkan ulang untuk memeriksa hasilnya.');
           volumes.pop();
@@ -178,7 +190,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
         const head = await storage.readHead();
         check(head, 'Seed buku lanjutan belum tersedia.');
         if (next.status === 'absent' || head.proof.head.version < limit || limit === LIMIT.versions - 1) {
-          const activeBook = mountedHostedVolume(workbook.binding, root, volumes, pointers, storage, checkRoot, limit, readOnly);
+          const activeBook = mountedHostedVolume(workbook.binding, root, volumes, pointers, storage, verifyChain, limit, readOnly);
           const activeDevice = await openIndexedDevice(workbook.binding, true, 'hosted', id);
           try {
             const activeClient = new Layout4(activeBook, activeDevice);
@@ -199,7 +211,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
         const local = await openIndexedDevice(workbook.binding, true, 'hosted', id);
         try {
           if (local.read().state?.pending) {
-            const terminalBook = mountedHostedVolume(workbook.binding, root, volumes, pointers, storage, checkRoot, limit, readOnly);
+            const terminalBook = mountedHostedVolume(workbook.binding, root, volumes, pointers, storage, verifyChain, limit, readOnly);
             const terminalClient = new Layout4(terminalBook, local);
             const outcome = await terminalClient.adoptOwnedWorkbook();
             check(outcome !== 'pending' && encodeEqual(terminalClient.witness(), snapshot.head),

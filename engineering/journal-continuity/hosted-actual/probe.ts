@@ -16,10 +16,12 @@ const rootMarker = appProperties(setup.run, 'hosted-alpha');
 const parameters = new URLSearchParams(location.search);
 const stage = parameters.get('stage');
 const role = parameters.get('role');
-const race = stage === 'race';
+const guardRun = stage === 'guard';
+const race = stage === 'race' || guardRun;
 const rollback = stage === 'rollback';
 const verifyOnly = stage === 'verify' || rollback;
 const raceIntent = 'uji-hosted-koreksi-serentak';
+const guardIntent = 'uji-hosted-utang-guard-volume';
 const successorRun = stage === 'successor' || verifyOnly || race;
 const deadline = Date.now() + 15 * 60_000;
 let root: string | undefined;
@@ -54,7 +56,8 @@ window.fetch = async (input, init) => {
         check(changes.length === 3 && slot?.metadataKey === 'gt2VolumeGuard' &&
           (slot.metadataId === 1 && changes[0]?.updateSheetProperties ||
             slot.metadataId === 2 && String(init?.body).includes(raceId) ||
-            race && role === 'active' && slot.metadataId === 3 && String(init?.body).includes(raceIntent)),
+            race && role === 'active' && slot.metadataId === 3 && String(init?.body).includes(raceIntent) ||
+            guardRun && slot.metadataId === 4 && /^[1-9]\d*$/.test(slot.metadataValue) && String(init?.body).includes(guardIntent)),
         'Batch volume di luar transaksi uji.');
       } else {
         forbiddenWrites++;
@@ -65,7 +68,7 @@ window.fetch = async (input, init) => {
     return original(input, init);
   }
 
-  check(++drive <= (successorRun ? 115 : 55), 'Plafon Drive tercapai.');
+  check(++drive <= (guardRun ? 145 : successorRun ? 115 : 55), 'Plafon Drive tercapai.');
   if (path === '/drive/v3/about') {
     check(method === 'GET', 'Metode identitas berbeda.');
     return original(input, init);
@@ -147,7 +150,12 @@ go.addEventListener('click', async () => {
       const before = session.client.witness();
       check(control && successor && [hostedVersionCap + 1, hostedVersionCap + 2].includes(before.head.version),
         'Head Hosted penerus tidak cocok dengan fixture yang sudah terverifikasi.');
-      if (race) {
+      if (guardRun) {
+        check(before.head.version === hostedVersionCap + 2, 'Fixture belum berada di head sebelum uji guard.');
+        result.textContent = 'Memeriksa kontrol dan pointer sebelum mencatat satu utang fiktif.';
+        await session.client.commit({ ...session.client.stamp(guardIntent), kind: 'debt-open',
+          payload: { label: 'Utang fiktif untuk uji guard Hosted', obligation: '400', dueOn: new Date().toISOString().slice(0, 10) } });
+      } else if (race) {
         check(role === 'active' && before.head.version === hostedVersionCap + 1, 'Koreksi uji sudah pernah atau belum bisa dikirim.');
         const target = await session.client.review(raceId);
         const replacement = income('2', target.event.date);
@@ -165,11 +173,12 @@ go.addEventListener('click', async () => {
       const written = readArchive(await session.client.exportArchive());
       const history = [];
       for await (const page of session.client.historySegments()) history.unshift(...page.records);
+      if (guardRun) check(history.filter(row => row.intent.id === guardIntent).length === 1, 'Utang uji belum muncul tepat satu kali.');
       check(history.length === written.records.length && report.difference === '0' &&
         history.some(row => row.intent.id === raceId) && (!race || history.filter(row => row.intent.id === raceIntent).length === 1),
       'Histori lintas volume atau rekonsiliasi berbeda.');
       const csv = historyCsv(activeEntries(history), decode<State>(written.checkpoint));
-      result.textContent = JSON.stringify({ status: race ? 'PASS_ACTIVE_RACE' : 'PASS_HOSTED_ROLLBACK',
+      result.textContent = JSON.stringify({ status: guardRun ? 'PASS_HOSTED_CHAIN_GUARD' : race ? 'PASS_ACTIVE_RACE' : 'PASS_HOSTED_ROLLBACK',
         head: written.records.length, difference: report.difference, csvRows: csv.trimEnd().split('\r\n').length - 1,
         counts: { drive, reads, writes, creates } }, null, 2);
       return;

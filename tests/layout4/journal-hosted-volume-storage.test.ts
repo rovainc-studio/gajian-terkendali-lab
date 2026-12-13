@@ -25,7 +25,7 @@ it('persists and rereads only the successor delta, reconciles rollback and rejec
   const file = { fileId: id, ownerId: parent.ownerId, ordinal: 1, marker: reservation.marker, privateToOwner: true };
   const pointer = { ...reservation, fileId: id, phase: 'active' as const };
   const rows = new Map<number, Row>();
-  const guards = new Map<number, object>();
+  const guards = new Map<number, { metadataValue?: string }>();
   let appliedBatches = 0;
   const send: Send = async call => {
     const url = new URL(call.url);
@@ -62,6 +62,12 @@ it('persists and rereads only the successor delta, reconciles rollback and rejec
   expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
   expect(appliedBatches).toBe(2);
 
+  const previousGuard = guards.get(2)!;
+  const storedSize = previousGuard.metadataValue;
+  expect(Number(storedSize)).toBeGreaterThan(0);
+  previousGuard.metadataValue = '12';
+  await expect(mount().snapshot()).rejects.toThrow('ukuran guard');
+  delete previousGuard.metadataValue;
   const reread = await mount().snapshot();
   expect(reread.records).toEqual([batch.record]);
   const rollback = openContinuityRollback(binding, root, [reread], {
@@ -92,6 +98,16 @@ it('persists and rereads only the successor delta, reconciles rollback and rejec
   await expect(rollbackClient.commit({ ...rollbackClient.stamp('rollback-cannot-write'), kind: 'post', payload: expense('1') }))
     .rejects.toThrow('baca-saja');
   expect(rollbackClient.device.read().state?.pending).toBeUndefined();
+  expect(appliedBatches).toBe(3);
+  let canReachControl = true;
+  const protectedClient = new Layout4(mountedHostedVolume(binding, root, [], [pointer], mount(), async () => {
+    if (!canReachControl) throw Error('Kontrol jurnal tidak tersedia.');
+  }, 1_025), new MemoryDevice(), clock);
+  await protectedClient.pair(recovered.proof);
+  canReachControl = false;
+  await expect(protectedClient.commit({ ...protectedClient.stamp('kontrol-hilang'), kind: 'post', payload: expense('1') }))
+    .rejects.toThrow('Kontrol jurnal tidak tersedia');
+  expect(protectedClient.device.read().state?.pending).toBeUndefined();
   expect(appliedBatches).toBe(3);
   guards.delete(2);
   await expect(mount().snapshot()).rejects.toThrow('guard fisik');
