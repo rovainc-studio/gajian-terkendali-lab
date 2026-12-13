@@ -71,7 +71,7 @@ export function hostedVolumeStorage(send: Send, binding: Binding, child: Child, 
   async function readRows(range: string, rowStart: number, includeMetadata = false) {
     const gridFields = 'spreadsheetId,sheets(properties(sheetId),data(startRow,startColumn,rowData(values(userEnteredValue))))';
     const fields = includeMetadata ? gridFields + ',developerMetadata(metadataId,metadataKey,metadataValue,visibility,location)' : gridFields;
-    const query = new URLSearchParams({ ranges: range, fields });
+    const query = new URLSearchParams({ ranges: range, fields, prettyPrint: 'false' });
     const data = await send({ channel: 'reads', url: url + '?' + query }) as Grid;
     const sheet = data?.sheets?.[0];
     const grid = sheet?.data?.[0];

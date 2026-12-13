@@ -25,6 +25,37 @@ function safeId(value: unknown) {
   return value;
 }
 
+async function readControlSlots(send: Send, id: string) {
+  const result = await send({ channel: 'reads', url: sheets + safeId(id) +
+    '?prettyPrint=false&fields=spreadsheetId,developerMetadata(metadataId,metadataKey,metadataValue,visibility,location)' }) as {
+    spreadsheetId?: string;
+    developerMetadata?: { metadataId: number; metadataKey: string; metadataValue: string; visibility: string;
+      location?: { spreadsheet?: boolean; locationType?: string } }[];
+  };
+  check(result?.spreadsheetId === id && (result.developerMetadata === undefined || Array.isArray(result.developerMetadata)),
+    'Workbook kontrol tidak cocok.');
+  const ids = new Set<number>();
+  return (result.developerMetadata ?? []).map(item => {
+    check(item.metadataKey === slotKey && item.visibility === 'PROJECT' && item.location?.spreadsheet === true &&
+      Number.isSafeInteger(item.metadataId) && item.metadataId > 0 && !ids.has(item.metadataId), 'Metadata workbook kontrol berbeda.');
+    ids.add(item.metadataId);
+    return { id: item.metadataId, value: decode<Handoff>(item.metadataValue) };
+  });
+}
+
+export async function verifyHostedHandoffs(send: Send, controlId: string,
+  witnesses: readonly Extract<Handoff, { phase: 'active' }>[]) {
+  const slots = new Map((await readControlSlots(send, controlId)).map(slot => [slot.id, slot.value]));
+  for (const [index, witness] of witnesses.entries()) {
+    const start = index * 3 + 1;
+    const reservation = reserve(witness.parent);
+    check(witness.parent.ordinal === index &&
+      encodeEqual(slots.get(start) ?? null, { ...reservation, phase: 'reserved' }) &&
+      encodeEqual(slots.get(start + 1) ?? null, { ...reservation, phase: 'attempted' }) &&
+      encodeEqual(slots.get(start + 2) ?? null, witness), 'Pointer penerus aktif berubah.');
+  }
+}
+
 export async function prepareHostedSuccessor(send: Send, target: Target, verifyTerminal: () => Promise<void>, readOnly = false) {
   const { parent, binding, rootId, controlId, principal, rootSeal } = target;
   check(safeId(rootId) !== safeId(controlId) && rootSeal.fileId === binding.fileId && binding.fileId === 'dummy-file-' + hash(rootId) && rootSeal.ordinal === 0 &&
@@ -48,22 +79,8 @@ export async function prepareHostedSuccessor(send: Send, target: Target, verifyT
     async read(id, ids) {
       check(id === controlId, 'Target kontrol berubah.');
       await verifyFile(id, controlProps);
-      const result = await send({ channel: 'reads', url: sheets + id +
-        '?fields=spreadsheetId,developerMetadata(metadataId,metadataKey,metadataValue,visibility,location)' }) as {
-        spreadsheetId?: string;
-        developerMetadata?: { metadataId: number; metadataKey: string; metadataValue: string; visibility: string;
-          location?: { spreadsheet?: boolean; locationType?: string } }[];
-      };
-      check(result?.spreadsheetId === id &&
-        (result.developerMetadata === undefined || Array.isArray(result.developerMetadata)), 'Workbook kontrol tidak cocok.');
-      const slots = (result.developerMetadata ?? []).map(item => {
-        check(item.metadataKey === slotKey && item.visibility === 'PROJECT' && item.location?.spreadsheet === true &&
-          Number.isSafeInteger(item.metadataId), 'Metadata workbook kontrol berbeda.');
-        return item;
-      });
-      return { binding: controlBinding, privateToOwner: true, slots: slots.filter(item => ids.includes(item.metadataId)).map(item => ({
-        id: item.metadataId, value: decode<Handoff>(item.metadataValue),
-      })) };
+      const slots = await readControlSlots(send, id);
+      return { binding: controlBinding, privateToOwner: true, slots: slots.filter(slot => ids.includes(slot.id)) };
     },
     async insert(id, slot) {
       check(id === controlId && slot.id > parent.ordinal * 3 && slot.id <= (parent.ordinal + 1) * 3, 'Slot kontrol Hosted di luar rollout awal.');
@@ -121,9 +138,7 @@ export async function prepareHostedSuccessor(send: Send, target: Target, verifyT
   }
   async function boundSuccessor(witness: Extract<Handoff, { phase: 'active' }>) {
     const { storage } = await volume(witness.fileId);
-    return { status: 'active' as const, fileId: witness.fileId, storage, witness, async verifyActive() {
-      check(encodeEqual(await control.readHandoff(parent.fileId), witness), 'Pointer penerus aktif berubah.');
-    } };
+    return { status: 'active' as const, fileId: witness.fileId, storage, witness };
   }
   async function existingSuccessor() {
     await verifyTerminal();

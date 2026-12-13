@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { verifyHostedHandoffs } from '../../engineering/journal-continuity/hosted-successor';
+import { reserve } from '../../engineering/journal-continuity/transition';
 import { bootstrapHostedControl } from '../../engineering/journal-continuity/hosted-bootstrap';
 import { ProofHttpError } from '../../engineering/layout4/sheets-proof/http';
 import type { Call, Send } from '../../engineering/layout4/sheets-proof/protocol';
-import { hash } from '../../engineering/layout4/wire';
+import { encode, hash } from '../../engineering/layout4/wire';
 
 const root = 'dummy-hosted-root-001';
 const control = 'dummy-hosted-control-001';
@@ -98,4 +100,27 @@ describe('bootstrap kontrol pada workbook Hosted terminal', () => {
     expect(second.ranges.size).toBe(2);
     expect(second.driveFiles).toHaveLength(1);
   });
+});
+
+
+it('memeriksa pointer dua penerus dengan satu pembacaan kontrol dan menolak perubahan pointer', async () => {
+  const first = { ...reserve(source.seal), fileId: 'dummy-hosted-volume-001', phase: 'active' as const };
+  const second = { ...reserve({ ...source.seal, fileId: first.fileId, ordinal: 1, version: 2_048 }),
+    fileId: 'dummy-hosted-volume-002', phase: 'active' as const };
+  const slots = [first, second].flatMap((witness, index) =>
+    ['reserved', 'attempted', 'active'].map((phase, offset) => ({
+      metadataId: index * 3 + offset + 1, metadataKey: 'gt2VolumeHandoff', visibility: 'PROJECT', location: { spreadsheet: true },
+      metadataValue: encode(phase === 'active' ? witness : { ...reserve(witness.parent), phase }),
+    })));
+  let reads = 0;
+  const send: Send = async call => {
+    reads++;
+    expect(call.channel).toBe('reads');
+    expect(new URL(call.url).searchParams.get('prettyPrint')).toBe('false');
+    return { spreadsheetId: control, developerMetadata: slots };
+  };
+  await verifyHostedHandoffs(send, control, [first, second]);
+  expect(reads).toBe(1);
+  slots[2].metadataValue = encode({ ...first, fileId: 'dummy-hosted-orphan-003' });
+  await expect(verifyHostedHandoffs(send, control, [first, second])).rejects.toThrow('Pointer penerus aktif berubah');
 });

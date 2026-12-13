@@ -1,6 +1,6 @@
 import { readArchive } from '../engineering/layout4/client';
 import { sealVolume } from '../engineering/journal-continuity/archive';
-import { prepareHostedSuccessor } from '../engineering/journal-continuity/hosted-successor';
+import { prepareHostedSuccessor, verifyHostedHandoffs } from '../engineering/journal-continuity/hosted-successor';
 import { mountedHostedVolume } from '../engineering/journal-continuity/hosted-volume-transport';
 import type { hostedVolumeStorage } from '../engineering/journal-continuity/hosted-volume-storage';
 import type { Handoff } from '../engineering/journal-continuity/transition';
@@ -151,7 +151,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
 
       const rootHead = client.witness();
       // Deep chains can require more owner checks. The per-channel pacing is unchanged.
-      budget.drive = 760;
+      budget.drive = 960;
       const control = await readControl(rootHead);
       if (control.status === 'absent') return legacy;
       check(control.status === 'active', 'Pembuatan kontrol belum terkonfirmasi. Hubungkan ulang untuk memeriksa hasilnya.');
@@ -160,12 +160,13 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
       const rootCheckpoint = readArchive(raw).checkpoint;
       const rootSeal = sealVolume(workbook.binding.datasetId, workbook.binding.fileId, 0, rootHead, rootCheckpoint);
       const pointers: Extract<Handoff, { phase: 'active' }>[] = [];
-      const verifyPointers: (() => Promise<void>)[] = [];
+      const verifySealed: (() => Promise<void>)[] = [];
       async function verifyChain() {
         const liveControl = await readControl(rootHead, true);
         check(liveControl.status === 'active' && control.status === 'active' && liveControl.fileId === control.fileId,
           'Kontrol jurnal tidak lagi cocok. Penulisan ditahan.');
-        for (const verify of verifyPointers) await verify();
+        await verifyHostedHandoffs(request, liveControl.fileId, pointers);
+        for (const verify of verifySealed) await verify();
       }
       const volumes: Awaited<ReturnType<ReturnType<typeof hostedVolumeStorage>['snapshot']>>[] = [];
       let parent = rootSeal, witness = rootHead, checkpoint = rootCheckpoint;
@@ -178,13 +179,13 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
         }, verifyTerminal, readOnly);
         if (next.status === 'active' && 'storage' in next && next.storage && next.witness) {
           pointers.push(next.witness);
-          verifyPointers.push(next.verifyActive);
           finalVolume = { storage: next.storage, id: next.fileId, limit: Math.min(parent.version + hostedVersionCap, LIMIT.versions - 1) };
         } else {
           if (readOnly && next.status === 'absent' && pointers.length === 0) return legacy;
           check(readOnly && next.status === 'absent' && finalVolume && volumes.length > 0,
             'Buku lanjutan belum terkonfirmasi. Hubungkan ulang untuk memeriksa hasilnya.');
           volumes.pop();
+          verifySealed.pop();
         }
         const { storage, id, limit } = finalVolume;
         const head = await storage.readHead();
@@ -225,10 +226,11 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
         checkpoint = snapshot.checkpoint;
         parent = sealVolume(rootSeal.journalId, id, snapshot.file.ordinal, witness, checkpoint);
         const expected = head;
-        verifyTerminal = async () => {
-          await checkRoot();
-          check(encodeEqual(await storage.readHead(), expected), 'Head terminal buku lanjutan berubah.');
+        const verifyClosed = async () => {
+          check(encodeEqual(await storage.readHead() ?? null, expected), 'Head terminal buku lanjutan berubah.');
         };
+        verifySealed.push(verifyClosed);
+        verifyTerminal = async () => { await checkRoot(); await verifyClosed(); };
       }
     } catch (error) {
       device.close();
