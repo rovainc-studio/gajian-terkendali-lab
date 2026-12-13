@@ -22,6 +22,8 @@ Referensi telah diperiksa berdasarkan teks dokumentasi dan enam screenshot yang 
 
 [Spesifikasi resmi Lynk.id OpenAPI](https://api.lynk.id/openapi.yaml) diperiksa untuk skema `PaymentReceivedWebhook`, `OrderResponse`, dan prosedur **Settings → Integrations → Webhook**. Setelah **Test URL** sukses dan URL disimpan, workflow resmi menyediakan **Merchant Key → Copy**. **Regenerate** langsung mengganti kunci aktif. Gunakan secret Production yang sudah ada untuk pengujian berikutnya.
 
+[Koleksi Lynk Webhook yang dirujuk CS](https://documenter.getpostman.com/view/3211564/2sB2cVf2Kp) menyediakan contoh `payment.received` tanpa `totals.customerPay`. Koleksi ini dikonfirmasi melalui [FAQ webhook Lynk.id](https://www.lynk.id/faq/detail/6908cd80402bd9e753aa85e0-4149-956987938).
+
 ## 03. Webhook Contract
 
 | Parameter | Specification |
@@ -86,7 +88,7 @@ Automatic license delivery membutuhkan sumber identitas pembeli yang tepercaya.
 
 ### F03 — Payload compatibility
 
-Contoh Postman yang sebelumnya diperiksa tidak memuat `customerPay`. Skema resmi OpenAPI yang diperiksa untuk fase ini mewajibkan `totals.customerPay` dan mendefinisikannya sama dengan `grand_total` Order API. Adapter mempertahankan pemeriksaan kesamaan. Order API tetap menjadi sumber status `PAID`, mata uang IDR, `total` setelah voucher, dan `items[].block_id`. `grandTotal` webhook hanya mewakili penerimaan bersih penjual untuk signature. UUID produk webhook tidak dipakai untuk mencocokkan block ID. [Skema OpenAPI](https://api.lynk.id/openapi.yaml)
+Contoh resmi yang dirujuk CS memuat `totals.grandTotal` tanpa `totals.customerPay`, sedangkan OpenAPI mencantumkan keduanya. Adapter menerima kedua bentuk. Order API tetap menjadi sumber status `PAID`, mata uang IDR, `total` setelah voucher, `grand_total` pembeli, dan `items[].block_id`. `customerPay`, bila ada, harus berupa nominal positif yang cocok dengan `grand_total` dari API. `grandTotal` webhook mewakili penerimaan bersih penjual dan dipakai untuk signature. UUID produk webhook tidak dipakai untuk mencocokkan block ID. [Koleksi Postman Lynk yang dirujuk CS](https://documenter.getpostman.com/view/3211564/2sB2cVf2Kp) · [Skema OpenAPI](https://api.lynk.id/openapi.yaml)
 
 ### F04 — Complimentary transactions
 
@@ -207,6 +209,6 @@ Urutan kandidat setelah persetujuan adalah update Worker admission existing terl
 
 **Synthetic verification:** `test_event` tanpa efek samping, pembayaran dan aktivasi sintetis, penolakan/limit sebelum lookup, replay lintas isolate, dan withdrawal terminal.
 
-**Live observation:** Lynk Test URL mendapat HTTP 302 dari Access. Owner acceptance pada `ac180fa4` sudah lulus.
+**Live observation:** Lynk Test URL mula-mula mendapat HTTP 302 dari Access. Dalam percobaan dengan pengecualian exact path, Lynk dan Pages mencatat HTTP 400. Webhook History kosong sehingga penyebab field yang gagal belum diketahui. Access sudah dipulihkan. Probe `test_event` di OpenAPI terpisah dari contoh `payment.received`. Handler menerima probe JSON tanpa signature sebelum membaca nominal atau mengakses D1 dan Order API. Tipe media yang berbeda, JSON rusak, atau probe bertanda tangan tanpa field pembayaran dapat menghasilkan HTTP 400 pada fixture, tanpa membuktikan penyebab respons live. [Bukti live PR #136](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/136#issuecomment-7674499513) · [Skema OpenAPI](https://api.lynk.id/openapi.yaml)
 
 **Pending live verification:** Ingress webhook, delivery bertanda tangan dan Resend, kecocokan paid checkout terhadap Order API dan email dashboard, refund/revocation operasional, serta akses pembeli tanpa Cloudflare Access. Alur refund tetap memakai withdrawal operator sampai kontrak event refund dikonfirmasi. Checkout berdiskon 100% belum didukung.

@@ -15,9 +15,9 @@ const config = {
 const signature = (amount: number, ref: string, message: string) =>
   createHash('sha256').update(String(amount) + ref + message + config.GT2_LYNK_MERCHANT_KEY).digest('hex');
 
-function payload() {
+function payload(totals: { grandTotal: number; customerPay?: number } = { grandTotal: 54600, customerPay: 59000 }) {
   return { event: 'payment.received', data: { message_id: 'fixture-msg-1', message_action: 'SUCCESS',
-    message_data: { refId: orderId, totals: { grandTotal: 54600, customerPay: 59000 },
+    message_data: { refId: orderId, totals,
       customer: { email: 'untrusted-webhook@example.com' }, items: [{ title: 'Ignored display name' }] } } };
 }
 
@@ -31,8 +31,8 @@ async function fixture(admission?: { binding?: AdmissionBinding }) {
     return Response.json({ status: 'success', code: 'ORDER_STATUS_OK', data: order });
   });
   const f = await customerFixture(undefined, undefined, { env: config, fetch: lookup }, admission);
-  function post(path: string, body: string, sig?: string, isolate = 0, origin = fixtureOrigin) {
-    const headers = new Headers({ 'Content-Type': 'application/json' });
+  function post(path: string, body: string, sig?: string, isolate = 0, origin = fixtureOrigin, contentType = 'application/json') {
+    const headers = new Headers({ 'Content-Type': contentType });
     if (sig !== undefined) headers.set('X-Lynk-Signature', sig);
     if (path === '/auth/start') headers.set('Origin', fixtureOrigin);
     return f.handle(new Request(origin + path, { method: 'POST', headers, body }), isolate);
@@ -68,6 +68,17 @@ it('allows the unsigned Test URL only as a no-op and rejects invalid or oversize
   expect((await f.post('/auth/lynk/webhook', '{}', signed, 0, 'https://other.pages.dev')).status).toBe(403);
   expect(f.lookup).not.toHaveBeenCalled();
   expect(f.evidence()).toEqual([]);
+});
+
+it('evaluates Test URL JSON and media type separately from payment fields', async () => {
+  const f = await fixture({});
+  const path = '/auth/lynk/webhook';
+  expect((await f.post(path, '{"event":"test_event"}')).status).toBe(200);
+  expect((await f.post(path, '{"event":"test_event"}', undefined, 0, fixtureOrigin, 'text/plain')).status).toBe(400);
+  expect((await f.post(path, '{"event":')).status).toBe(400);
+  expect((await f.post(path, '{"event":"test_event"}', '0'.repeat(64))).status).toBe(400);
+  expect(f.metrics).toEqual({ selects: 0, mutations: 0, changedRows: 0 });
+  expect(f.lookup).not.toHaveBeenCalled();
 });
 
 it('admits only signed payment events and rejects a missing or exhausted gate before D1 or merchant lookup', async () => {
@@ -121,6 +132,23 @@ it('requires provider PAID status and verifies block, currency, paid amount and 
   f.order.items[0].quantity = 2;
   expect((await f.webhook()).status).toBe(403);
   expect(f.evidence()).toEqual([]);
+});
+
+it('verifies the Postman payment shape without customerPay using the independent order amounts', async () => {
+  const f = await fixture();
+  const totals = { affiliate: 0, convenienceFee: -4400, discount: 0, grandTotal: 54600,
+    totalAddon: 0, totalItem: 1, totalPrice: 59000, totalShipping: 0 };
+  const base = payload(totals);
+  const event = { ...base, data: { ...base.data, message_code: '200', message_desc: 'Synthetic payment',
+    message_title: 'Synthetic payment', message_data: { ...base.data.message_data,
+      createdAt: '2026-12-13T00:00:00Z', shippingAddress: '', shippingInfo: '' } } };
+  f.order.grand_total = 0;
+  expect((await f.webhook(event)).status).toBe(403);
+  expect(f.evidence()).toEqual([]);
+  f.order.grand_total = 59000;
+  expect(await (await f.webhook(event)).json()).toEqual({ result: 'verified' });
+  expect(f.lookup).toHaveBeenCalledTimes(2);
+  expect(f.evidence()).toHaveLength(1);
 });
 
 it('allows resend after lookup failure and deduplicates concurrent delivery and later message IDs', async () => {

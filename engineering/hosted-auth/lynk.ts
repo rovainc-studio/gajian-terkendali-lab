@@ -55,9 +55,10 @@ async function verifiedEvent(request: Request, merchantKey: string | undefined) 
   if (difference !== 0) throw new AuthError(403);
 
   if (event.event === 'payment.expired') return 'ignored' as const;
+  const customerPay = totals.customerPay;
   if (event.event !== 'payment.received' || event.data.message_action !== 'SUCCESS' ||
-      !integer(totals.customerPay) || totals.customerPay <= 0) throw new AuthError(400);
-  return { refId, customerPay: totals.customerPay as number };
+      (customerPay !== undefined && (!integer(customerPay) || customerPay <= 0))) throw new AuthError(400);
+  return { refId, customerPay };
 }
 
 export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_AUTH_DB: SessionDatabase; GT2_ADMISSION?: AdmissionBinding }, fetcher: typeof fetch) {
@@ -90,11 +91,12 @@ export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_A
 
   if (!order.items.some(item => item?.block_id === blockId)) return 'ignored';
   const item = order.items[0];
-  // One GT2 digital product at the configured floor, excluding unrelated or mixed carts.
+  // Order API values establish what the buyer paid. The webhook can add a consistency check.
   if (order.items.length !== 1 || item.product_type !== 'digital' || item.quantity !== 1 || item.variant !== null ||
       order.currency !== 'IDR' || !integer(item.price) || item.price < minIdr ||
       !integer(order.total) || order.total < minIdr || !integer(order.grand_total) ||
-      order.grand_total < order.total || order.grand_total !== event.customerPay) throw new AuthError(403);
+      order.grand_total < order.total ||
+      (event.customerPay !== undefined && order.grand_total !== event.customerPay)) throw new AuthError(403);
 
   // Persist only a namespaced order hash. Webhook email and product fields are outside the signature.
   const stored = await db.prepare('INSERT INTO gt2_lynk_payments (id) VALUES (?) ON CONFLICT DO NOTHING').bind(id).run();
