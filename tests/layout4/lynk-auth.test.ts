@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import type { AdmissionBinding } from '../../engineering/hosted-auth/admission';
 import { lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
@@ -21,16 +22,20 @@ function payload(totals: { grandTotal: number; customerPay?: number } = { grandT
       customer: { email: 'untrusted-webhook@example.com' }, items: [{ title: 'Ignored display name' }] } } };
 }
 
-async function fixture(admission?: { binding?: AdmissionBinding }) {
-  const order = { order_id: orderId, status: 'PAID', currency: 'IDR', total: 59000, grand_total: 59000,
-    items: [{ block_id: config.GT2_LYNK_BLOCK_ID, product_type: 'digital', quantity: 1, price: 59000, variant: null }] };
+async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
+  reference: orderId, minimumIdr: '59000', unitPrice: 59000, orderTotal: 59000, buyerTotal: 59000,
+}) {
+  const order = { order_id: scenario.reference, status: 'PAID', currency: 'IDR',
+    total: scenario.orderTotal, grand_total: scenario.buyerTotal,
+    items: [{ block_id: config.GT2_LYNK_BLOCK_ID, product_type: 'digital', quantity: 1, price: scenario.unitPrice, variant: null }] };
   const lookup = vi.fn<typeof fetch>(async (input, init) => {
-    expect(input).toBe('https://api.lynk.id/v1/orders/' + orderId);
+    expect(input).toBe('https://api.lynk.id/v1/orders/' + scenario.reference);
     expect(init).toMatchObject({ method: 'GET', redirect: 'error', cache: 'no-store' });
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + config.GT2_LYNK_API_KEY);
     return Response.json({ status: 'success', code: 'ORDER_STATUS_OK', data: order });
   });
-  const f = await customerFixture(undefined, undefined, { env: config, fetch: lookup }, admission);
+  const env = { ...config, GT2_LYNK_MIN_IDR: scenario.minimumIdr };
+  const f = await customerFixture(undefined, undefined, { env, fetch: lookup }, admission);
   function post(path: string, body: string, sig?: string, isolate = 0, origin = fixtureOrigin, contentType = 'application/json') {
     const headers = new Headers({ 'Content-Type': contentType });
     if (sig !== undefined) headers.set('X-Lynk-Signature', sig);
@@ -134,19 +139,27 @@ it('requires provider PAID status and verifies block, currency, paid amount and 
   expect(f.evidence()).toEqual([]);
 });
 
-it('verifies the Postman payment shape without customerPay using the independent order amounts', async () => {
-  const f = await fixture();
-  const totals = { affiliate: 0, convenienceFee: -4400, discount: 0, grandTotal: 54600,
-    totalAddon: 0, totalItem: 1, totalPrice: 59000, totalShipping: 0 };
-  const base = payload(totals);
-  const event = { ...base, data: { ...base.data, message_code: '200', message_desc: 'Synthetic payment',
-    message_title: 'Synthetic payment', message_data: { ...base.data.message_data,
-      createdAt: '2026-12-13T00:00:00Z', shippingAddress: '', shippingInfo: '' } } };
+it('replays the complete official Postman payment body without customerPay', async () => {
+  // Source: https://documenter.getpostman.com/view/3211564/2sB2cVf2Kp — identity and reference values are synthetic.
+  const raw = readFileSync(new URL('./lynk-postman-payment-received.json', import.meta.url), 'utf8');
+  const { data } = JSON.parse(raw);
+  const { refId, totals } = data.message_data;
+  expect(totals).not.toHaveProperty('customerPay');
+  const f = await fixture(undefined, {
+    reference: refId, minimumIdr: '25000', unitPrice: 25000, orderTotal: 75000, buyerTotal: 75000,
+  });
+  const signed = signature(totals.grandTotal, refId, data.message_id);
+  const send = (header: string) => f.post('/auth/lynk/webhook', raw, header);
+  // The example's seller proceeds are Rp72.000, while the synthetic order bills Rp75.000.
+  expect((await send(signature(75000, refId, data.message_id))).status).toBe(403);
+  expect(f.lookup).not.toHaveBeenCalled();
   f.order.grand_total = 0;
-  expect((await f.webhook(event)).status).toBe(403);
+  expect((await send(signed)).status).toBe(403);
   expect(f.evidence()).toEqual([]);
-  f.order.grand_total = 59000;
-  expect(await (await f.webhook(event)).json()).toEqual({ result: 'verified' });
+  f.order.grand_total = 75000;
+  const result = await send(signed);
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ result: 'verified' });
   expect(f.lookup).toHaveBeenCalledTimes(2);
   expect(f.evidence()).toHaveLength(1);
 });
