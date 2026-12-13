@@ -2,9 +2,12 @@ import { AuthError, digest, encoder, fromBase64url, noncePattern } from './secur
 import { emailPattern } from './customer-identity';
 import type { SessionDatabase } from './store';
 
-type Activation = { purpose: 'activate'; order: string; email: string };
+type Activation = { purpose: 'activate'; order: string; email: string; lynk: boolean };
 type Withdrawal = { purpose: 'withdraw'; order: string; status: 'refunded' | 'revoked' };
 type SignedOrder = Activation | Withdrawal;
+
+export const lynkOrderPrefix = 'lynk.';
+export const orderIdentity = (reference: string) => digest('gt2-order:' + reference);
 
 // The upstream adapter attests to payment and product after verifying its order source.
 export async function verifyOrder(receipt: string, secret: string, now: number): Promise<SignedOrder> {
@@ -20,10 +23,10 @@ export async function verifyOrder(receipt: string, secret: string, now: number):
     const seconds = Math.floor(now / 1000);
     if (value?.product !== 'gt2' || typeof value.order !== 'string' || !/^[\w.-]{1,128}$/.test(value.order) ||
         !Number.isSafeInteger(value.exp) || value.exp <= seconds || value.exp > seconds + 86400) throw new AuthError(403);
-    const order = await digest('gt2-order:' + value.order);
+    const order = await orderIdentity(value.order);
     if (value.purpose === 'activate' && typeof value.email === 'string' &&
         value.email.length <= 254 && emailPattern.test(value.email)) {
-      return { purpose: 'activate', order, email: value.email.toLowerCase() };
+      return { purpose: 'activate', order, email: value.email.toLowerCase(), lynk: value.order.startsWith(lynkOrderPrefix) };
     }
     if (value.purpose === 'withdraw' && (value.status === 'refunded' || value.status === 'revoked')) {
       return { purpose: 'withdraw', order, status: value.status };
@@ -46,12 +49,16 @@ export function entitlements(binding: SessionDatabase) {
         AND EXISTS (SELECT 1 FROM gt2_orders WHERE identity = ? AND status = 'paid')`)
         .bind(sessionId, identity, now, identity).first();
     },
-    async bind(order: string, identity: string) {
+    lynkPaid(order: string) {
+      return db.prepare('SELECT 1 FROM gt2_lynk_payments WHERE id = ?').bind(order).first();
+    },
+    async bind(order: string, identity: string, lynk: boolean) {
       // Same order and subject can recover after an interrupted callback. Terminal rows never reopen.
-      return db.prepare(`INSERT INTO gt2_orders (id, identity, status) VALUES (?, ?, 'paid')
+      return db.prepare(`INSERT INTO gt2_orders (id, identity, status)
+        SELECT ?, ?, 'paid' WHERE ? = 0 OR EXISTS (SELECT 1 FROM gt2_lynk_payments WHERE id = ?)
         ON CONFLICT(id) DO UPDATE SET status = 'paid'
         WHERE gt2_orders.identity = excluded.identity AND gt2_orders.status = 'paid'
-        RETURNING id`).bind(order, identity).first();
+        RETURNING id`).bind(order, identity, Number(lynk), order).first();
     },
     async withdraw(order: string, status: Withdrawal['status']) {
       const result = await db.prepare(`INSERT INTO gt2_orders (id, identity, status) VALUES (?, NULL, ?)

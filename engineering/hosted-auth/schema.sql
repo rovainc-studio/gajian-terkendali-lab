@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS gt2_orders (
 );
 CREATE INDEX IF NOT EXISTS gt2_orders_paid ON gt2_orders (identity) WHERE status = 'paid';
 
+CREATE TABLE IF NOT EXISTS gt2_lynk_payments (
+  id TEXT PRIMARY KEY
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS gt2_workbook_attempts (
   identity TEXT NOT NULL,
   purpose TEXT NOT NULL,

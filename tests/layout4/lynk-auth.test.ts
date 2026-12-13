@@ -1,0 +1,139 @@
+import { createHash } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
+import { lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
+import { FLOW, SESSION } from '../../engineering/hosted-auth/security';
+import { customerFixture, fixtureEmail, fixtureOrigin } from './customer-auth-fixture';
+
+const orderId = 'fictional-order-123';
+const config = {
+  GT2_LYNK_MERCHANT_KEY: 'synthetic-merchant-key',
+  GT2_LYNK_API_KEY: 'lynk_sk_synthetic',
+  GT2_LYNK_BLOCK_ID: 'fixture-gt2',
+  GT2_LYNK_MIN_IDR: '59000',
+};
+const signature = (amount: number, ref: string, message: string) =>
+  createHash('sha256').update(String(amount) + ref + message + config.GT2_LYNK_MERCHANT_KEY).digest('hex');
+
+function payload() {
+  return { event: 'payment.received', data: { message_id: 'fixture-msg-1', message_action: 'SUCCESS',
+    message_data: { refId: orderId, totals: { grandTotal: 54600, customerPay: 59000 },
+      customer: { email: 'untrusted-webhook@example.com' }, items: [{ title: 'Ignored display name' }] } } };
+}
+
+async function fixture() {
+  const order = { order_id: orderId, status: 'PAID', currency: 'IDR', total: 59000, grand_total: 59000,
+    items: [{ block_id: config.GT2_LYNK_BLOCK_ID, product_type: 'digital', quantity: 1, price: 59000, variant: null }] };
+  const lookup = vi.fn<typeof fetch>(async (input, init) => {
+    expect(input).toBe('https://api.lynk.id/v1/orders/' + orderId);
+    expect(init).toMatchObject({ method: 'GET', redirect: 'error', cache: 'no-store' });
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + config.GT2_LYNK_API_KEY);
+    return Response.json({ status: 'success', code: 'ORDER_STATUS_OK', data: order });
+  });
+  const f = await customerFixture(undefined, undefined, { env: config, fetch: lookup });
+  function post(path: string, body: string, sig?: string, isolate = 0, origin = fixtureOrigin) {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (sig !== undefined) headers.set('X-Lynk-Signature', sig);
+    if (path === '/auth/start') headers.set('Origin', fixtureOrigin);
+    return f.handle(new Request(origin + path, { method: 'POST', headers, body }), isolate);
+  }
+  const webhook = (event = payload(), signed = signature(54600, orderId, event.data.message_id), isolate = 0) =>
+    post('/auth/lynk/webhook', JSON.stringify(event), signed, isolate);
+  const receipt = (email = fixtureEmail) => lynkReceipt(f.orderKey, orderId, 'activate', email, f.now());
+  const start = (code = receipt()) => post('/auth/start', JSON.stringify({ receipt: code }));
+  async function callback(response: Response) {
+    expect(response.status).toBe(200);
+    const authorization = f.authorize(new URL((await response.json()).next));
+    const flowCookie = response.headers.getSetCookie().find(value => value.startsWith(FLOW + '='))!;
+    return f.handle(new Request(authorization, { headers: { Cookie: flowCookie.split(';')[0] } }), 1);
+  }
+  const withdraw = (status: 'refunded' | 'revoked') => post('/auth/order-withdrawal', JSON.stringify({
+    receipt: lynkReceipt(f.orderKey, orderId, 'withdraw', status, f.now()),
+  }));
+  const evidence = () => f.db.prepare('SELECT * FROM gt2_lynk_payments').all();
+  return { ...f, post, webhook, start, callback, withdraw, receipt, evidence, order, lookup };
+}
+
+it('allows the unsigned Test URL only as a no-op and rejects invalid or oversized notifications before lookup', async () => {
+  const f = await fixture();
+  expect(await (await f.post('/auth/lynk/webhook', '{"event":"test_event"}')).json()).toEqual({ result: 'test' });
+  expect((await f.post('/auth/lynk/webhook', '{"event":"test_event"}', '0'.repeat(64))).status).toBe(400);
+  expect((await f.post('/auth/lynk/webhook', JSON.stringify(payload()))).status).toBe(403);
+  expect((await f.webhook(payload(), '0'.repeat(64))).status).toBe(403);
+  const signed = signature(54600, orderId, 'fixture-msg-1');
+  const event = payload();
+  event.data.message_data.refId = 'other-order';
+  expect((await f.webhook(event, signed)).status).toBe(403);
+  expect((await f.post('/auth/lynk/webhook', ' '.repeat(65537))).status).toBe(400);
+  expect((await f.post('/auth/lynk/webhook', '{}', signed, 0, 'https://other.pages.dev')).status).toBe(403);
+  expect(f.lookup).not.toHaveBeenCalled();
+  expect(f.evidence()).toEqual([]);
+});
+
+it('requires provider PAID status and verifies block, currency, paid amount and minimum through the API', async () => {
+  const f = await fixture();
+  const event = payload();
+  event.event = 'payment.expired';
+  expect(await (await f.webhook(event)).json()).toEqual({ result: 'ignored' });
+  expect(f.lookup).not.toHaveBeenCalled();
+  f.order.status = 'PENDING';
+  expect((await f.webhook()).status).toBe(503);
+  f.order.status = 'PAID';
+  f.order.items[0].block_id = 'wrong-product';
+  expect(await (await f.webhook()).json()).toEqual({ result: 'ignored' });
+  f.order.items[0].block_id = config.GT2_LYNK_BLOCK_ID;
+  f.order.currency = 'USD';
+  expect((await f.webhook()).status).toBe(403);
+  f.order.currency = 'IDR';
+  f.order.total = 58000;
+  expect((await f.webhook()).status).toBe(403);
+  f.order.total = 59000;
+  event.event = 'payment.received';
+  event.data.message_data.totals.customerPay = 58999;
+  expect((await f.webhook(event)).status).toBe(403);
+  f.order.items[0].quantity = 2;
+  expect((await f.webhook()).status).toBe(403);
+  expect(f.evidence()).toEqual([]);
+});
+
+it('allows resend after lookup failure and deduplicates concurrent delivery and later message IDs', async () => {
+  const f = await fixture();
+  f.lookup.mockResolvedValueOnce(new Response('private failure', { status: 429 }));
+  const failed = await f.webhook();
+  expect(failed.status).toBe(503);
+  expect(await failed.text()).not.toContain('private failure');
+  expect(f.evidence()).toEqual([]);
+  const replies = await Promise.all([f.webhook(), f.webhook(payload(), undefined, 1)]);
+  expect(replies.map(reply => reply.status)).toEqual([200, 200]);
+  expect(await Promise.all(replies.map(reply => reply.json()))).toEqual([{ result: 'verified' }, { result: 'verified' }]);
+  expect(f.evidence()).toEqual([{ id: expect.stringMatching(/^[\w-]{43}$/) }]);
+  expect(f.db.prepare('SELECT * FROM gt2_orders').all()).toEqual([]);
+  f.lookup.mockClear();
+  const replay = payload();
+  replay.data.message_id = 'fixture-msg-resend';
+  expect((await f.webhook(replay)).status).toBe(200);
+  expect(f.lookup).not.toHaveBeenCalled();
+});
+
+it('binds a verified order to the owner-attested buyer and keeps withdrawal terminal across delivery replay', async () => {
+  const f = await fixture();
+  expect((await f.start()).status).toBe(403);
+  expect((await f.webhook()).status).toBe(200);
+  expect((await f.callback(await f.start(f.receipt('untrusted-webhook@example.com')))).headers.get('Location')).toBe('/?auth=license');
+  const session = await f.callback(await f.start());
+  expect(session.headers.get('Location')).toBe('/');
+  const cookie = session.headers.getSetCookie().find(value => value.startsWith(SESSION + '='))!.split(';')[0];
+  expect((await f.withdraw('refunded')).status).toBe(200);
+  expect((await f.webhook()).status).toBe(200);
+  const state = await f.handle(new Request(fixtureOrigin + '/auth/state', { headers: { Cookie: cookie } }));
+  expect(await state.json()).toMatchObject({ authenticated: false });
+  expect((await f.callback(await f.start())).headers.get('Location')).toBe('/?auth=license');
+  expect(f.db.prepare('SELECT status FROM gt2_orders').all()).toEqual([{ status: 'refunded' }]);
+});
+
+it('keeps a pre-activation revocation terminal even when the paid event arrives later', async () => {
+  const f = await fixture();
+  expect((await f.withdraw('revoked')).status).toBe(200);
+  expect((await f.webhook()).status).toBe(200);
+  expect((await f.callback(await f.start())).headers.get('Location')).toBe('/?auth=license');
+  expect(f.db.prepare('SELECT status FROM gt2_orders').all()).toEqual([{ status: 'revoked' }]);
+});

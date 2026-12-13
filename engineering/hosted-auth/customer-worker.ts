@@ -2,12 +2,14 @@ import { customerIdentity } from './customer-identity';
 import { GOOGLE_PROXY, googleTarget, readCustomerBody, requestField, workbookPurpose } from './customer-google';
 import { entitlements, verifyOrder } from './entitlement';
 import { driveIdentity, googleOAuth } from './google';
+import { acceptLynkWebhook } from './lynk';
+import type { LynkEnv } from './lynk';
 import { AuthError, FLOW, FLOW_SECONDS, SESSION, SESSION_SECONDS, cookie, digest, encryptionKey, equalNonce,
   hostedOwner, nonce, noncePattern, readCookie, seal, unseal } from './security';
 import { authStore } from './store';
 import type { Flow, Session, SessionDatabase } from './store';
 
-type Env = {
+type Env = LynkEnv & {
   GT2_AUTH_DB: SessionDatabase;
   GT2_AUTH_KEY: string;
   GT2_GOOGLE_CLIENT_SECRET: string;
@@ -44,8 +46,11 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       const route = request.method + ' ' + url.pathname;
       const proxy = url.pathname.startsWith(GOOGLE_PROXY);
       if (!proxy && !['GET /auth/state', 'POST /auth/start', 'GET /auth/callback', 'POST /auth/logout',
-        'POST /auth/order-withdrawal'].includes(route)) return json({ error: 'Rute tidak tersedia.' }, 404);
+        'POST /auth/order-withdrawal', 'POST /auth/lynk/webhook'].includes(route)) return json({ error: 'Rute tidak tersedia.' }, 404);
       if (!proxy && route !== 'GET /auth/callback' && url.search) throw new AuthError(400);
+      if (route === 'POST /auth/lynk/webhook') {
+        return json({ result: await acceptLynkWebhook(request, env, fetcher) });
+      }
       const licenses = entitlements(env.GT2_AUTH_DB);
 
       if (route === 'POST /auth/order-withdrawal') {
@@ -79,7 +84,12 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       if (route === 'POST /auth/start') {
         if (active && await licenses.active(active.identity)) throw new AuthError(409);
         const receipt = await requestField(request, 'receipt');
-        if (receipt && (await verifyOrder(receipt, env.GT2_ORDER_KEY, now())).purpose !== 'activate') throw new AuthError(403);
+        if (receipt) {
+          const activation = await verifyOrder(receipt, env.GT2_ORDER_KEY, now());
+          if (activation.purpose !== 'activate' || activation.lynk && !await licenses.lynkPaid(activation.order)) {
+            throw new AuthError(403);
+          }
+        }
         if (active && !await store.logout(active.id, active.identity)) throw new AuthError(503);
         const flowCookie = nonce(), state = nonce(), verifier = nonce(), loginNonce = nonce();
         const flow: Flow = { id: await digest(flowCookie), identity: FLOW_IDENTITY, state: await digest(state),
@@ -108,7 +118,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
             throw new AuthError(403);
           }
           // Bind before issuing a session. A later retry can recover using the same verified sub.
-          if (!await licenses.bind(activation.order, identity.id)) throw new AuthError(403);
+          if (!await licenses.bind(activation.order, identity.id, activation.lynk)) throw new AuthError(403);
         }
         if (!await licenses.active(identity.id)) throw new AuthError(403);
         const freshCookie = nonce();

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { customerAuth } from '../../engineering/hosted-auth/customer-worker';
+import type { LynkEnv } from '../../engineering/hosted-auth/lynk';
 import { SCOPE, base64url, digest, encoder, nonce } from '../../engineering/hosted-auth/security';
 import { sqliteAuth } from './auth-sqlite';
 
@@ -12,7 +13,8 @@ export const fixtureRefresh = 'fixture-refresh-only-on-server';
 export const fixtureScope = SCOPE + ' openid https://www.googleapis.com/auth/userinfo.email';
 const encode = (value: object) => base64url(encoder.encode(JSON.stringify(value)));
 
-export async function customerFixture(provider?: (input: string, init?: RequestInit) => Promise<Response>, runtime = customerAuth) {
+export async function customerFixture(provider?: (input: string, init?: RequestInit) => Promise<Response>, runtime = customerAuth,
+  lynk?: { env: LynkEnv; fetch: typeof fetch }) {
   const sql = sqliteAuth();
   const access = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
@@ -20,7 +22,7 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
   const order = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256 }, true, ['sign']);
   const env = { GT2_AUTH_DB: sql.binding, GT2_AUTH_KEY: nonce(), GT2_GOOGLE_CLIENT_SECRET: 'synthetic-secret-only',
     GT2_ORDER_KEY: base64url(new Uint8Array(await crypto.subtle.exportKey('raw', order))),
-    ASSETS: { fetch: async () => new Response('asset') } };
+    ASSETS: { fetch: async () => new Response('asset') }, ...lynk?.env };
   let delta = 0;
   const now = () => Date.now() + delta;
   const authorizations = new Map<string, { url: URL; claims: object }>();
@@ -38,6 +40,7 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
   const fetcher: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     assert.equal(init?.redirect, 'error');
+    if (url.origin === 'https://api.lynk.id' && lynk) return lynk.fetch(input, init);
     if (url.href === 'https://www.googleapis.com/oauth2/v3/certs') {
       calls.jwks++;
       return Response.json({ keys: [{ ...jwk, kid: 'fixture-google-key', alg: 'RS256', use: 'sig' }] });
@@ -108,7 +111,8 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
     });
     return payload + '.' + base64url(new Uint8Array(await crypto.subtle.sign('HMAC', order, encoder.encode(payload))));
   }
-  return { ...sql, handle, authorize, sign, calls, advance: (ms: number) => { delta += ms; },
+  return { ...sql, handle, authorize, sign, calls, orderKey: env.GT2_ORDER_KEY, now,
+    advance: (ms: number) => { delta += ms; },
     shortGrant: () => { tokenLife = 30; }, rejectRefresh: () => { rejectRefresh = true; },
     differentDrive: () => { driveEmail = 'different@gmail.com'; }, invalidSignature: () => { rejectSignature = true; },
     rejectApi: () => { rejectApi = true; }, loseCreate: () => { lostCreate = true; }, freezeProvider: () => { revoked = true; },

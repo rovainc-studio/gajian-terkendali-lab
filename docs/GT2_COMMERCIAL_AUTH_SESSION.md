@@ -14,7 +14,13 @@ Audit meliputi dokumentasi release critical path, final acceptance, arsitektur, 
 
 ## Kontrak adapter order source
 
-Adapter produksi harus memverifikasi tanda tangan atau API order provider yang dipilih, status pembayaran, produk GT2 dan alamat pembeli sebelum menerbitkan kode. Imbangkan event refund/revocation dengan sumber provider dan simpan pengiriman sampai Worker mengembalikan 2xx. Integrasi production order source masih terbuka. Tes yang ada menandatangani fixture dengan kunci acak lokal dan tidak memanggil payment provider.
+Lynk.id menjadi sumber pesanan GT2. Worker komersial menerima POST JSON ke `/auth/lynk/webhook`. `test_event` tanpa signature mengembalikan 200 tanpa membaca atau menulis D1, termasuk sebelum Merchant Key tersedia. Untuk event pembayaran, Worker memverifikasi `X-Lynk-Signature` dengan SHA-256 atas gabungan representasi desimal `grandTotal`, `refId`, `message_id`, dan Merchant Key. `payment.expired` yang valid diabaikan. Lynk.id tidak mendokumentasikan timestamp bertanda tangan. Gunakan referensi order stabil sebagai kunci idempotensi lintas delivery dan simpan buktinya selama order dapat dipakai. [Webhook Postman Lynk.id](https://documenter.getpostman.com/view/43601478/2sBXc8o3kn) · [Open API Lynk.id](https://api.lynk.id/docs/)
+
+Sebelum menyimpan bukti baru, Worker membaca `GET /v1/orders/{order_id}` dengan API Key merchant. Order harus `PAID`, berdenominasi IDR, memenuhi harga minimum setelah voucher, dan berisi satu unit produk digital GT2 tanpa varian. Cocokkan `items[].block_id` dari API dengan block ID yang dikonfigurasi. Cocokkan `totals.customerPay` dari webhook dengan `grand_total` dari API. `totals.grandTotal` webhook adalah nominal penerimaan penjual untuk signature. Pesanan produk lain diabaikan. Bila Lynk.id mencatat kegagalan, periksa konfigurasi atau status order lalu gunakan **Webhook History → Resend**. Bukti pembayaran hanya menyimpan hash referensi `lynk.<order_id>` di D1 pelanggan.
+
+Event, email, dan produk dari isi webhook berada di luar cakupan signature. Open API mendokumentasikan produk dan pembayaran melalui respons Order, tanpa email pembeli. Operator membaca email dari detail pesanan yang sama dalam dashboard merchant, menerbitkan kode secara lokal, dan berbagi kode secara privat kepada alamat itu. Worker mensyaratkan bukti pembayaran D1 saat memulai aktivasi dan ketika mengikat order ke akun Google. Cocokkan Gmail atau Workspace pembeli sesuai batas autentikasi di atas. [Open API Lynk.id](https://api.lynk.id/docs/)
+
+Dokumentasi hanya mendukung webhook `payment.received` dan `payment.expired`. Refund atau revokasi yang terkonfirmasi di dashboard diproses oleh operator melalui endpoint withdrawal GT2. Jadwalkan pemeriksaan operasional sesuai kebutuhan bisnis karena webhook tersebut tidak mengotomatiskan pencabutan. Bukti lama dan pengiriman ulang tidak membuka tombstone. [Open API Lynk.id](https://api.lynk.id/docs/)
 
 Format kode `v1.<payload UTF-8 JSON base64url>.<HMAC-SHA256 base64url>`. MAC mencakup persis `v1.<payload>`. Gunakan kunci acak 32 byte khusus GT2 yang tersedia hanya untuk adapter dan Worker. Payload memuat `product: "gt2"`, ID `order` stabil dan unik di sumber yang dipilih, serta `exp` dalam detik Unix, maksimal 24 jam ke depan. Sertakan `purpose: "activate"` dan `email` untuk kode lunas yang disampaikan secara privat. Pembeli memasukkan kode sebelum OAuth. Pakai `purpose: "withdraw"` dan `status: "refunded"` atau `"revoked"` untuk POST JSON `{"receipt":"<kode>"}` ke `/auth/order-withdrawal`. Gunakan namespace order yang stabil jika adapter menggabungkan lebih dari satu sumber. Simpan receipt di luar URL dan log.
 
@@ -22,11 +28,29 @@ Aktivasi mengikat order ke satu Google `sub` secara atomik. Replay subject yang 
 
 ## Konfigurasi provider setelah otorisasi pemilik
 
-1. Konfirmasi sumber order production, mekanisme delivery/private receipt, dan refund/revocation yang bisa diverifikasi. Sambungkan adapter ke kontrak di atas dan uji ulang status lunas serta terminal dengan environment provider yang diotorisasi.
-2. Setujui satu proyek Pages Free terpisah, satu hostname apex bawaan `pages.dev` untuk pelanggan dan D1 Free khusus kandidat. Aktifkan perilaku fail closed untuk Pages Functions jika batas Functions dicapai. Tetapkan hanya `/auth/*` pada Advanced Mode Worker menggunakan `_routes.json` hasil build. Pertahankan semua kebijakan Access privat dan admin. Verifikasi alias preview/immutable tidak melayani auth selain origin pelanggan yang dipatok. [Pages Functions pricing](https://developers.cloudflare.com/pages/functions/pricing/) · [Pages Advanced Mode](https://developers.cloudflare.com/pages/functions/advanced-mode/)
-3. Jalankan skema `engineering/hosted-auth/schema.sql` pada D1 pelanggan. Ikat sebagai `GT2_AUTH_DB`. Simpan `GT2_AUTH_KEY` (AES-GCM acak 32 byte base64url), `GT2_ORDER_KEY` (HMAC acak 32 byte base64url yang berbeda), dan `GT2_GOOGLE_CLIENT_SECRET` sebagai secret. Jangan pakai D1 privat untuk pelanggan.
-4. Jika Google mengizinkan hostname yang disetujui, tambahkan URI HTTPS exact `https://<hostname-pelanggan>/auth/callback` ke Web Client ID Production yang aktif. Periksa consent untuk `openid email` dan `drive.file`. Build dengan `GT2_CUSTOMER_ORIGIN` dan `GT_ALPHA_GOOGLE_CLIENT_ID` pada `npm run build:gt2-hosted-commercial`. Artefak berada di `dist-layout4-hosted-commercial`. Jalur privat memakai perintah build dan artefak sendiri. Jangan mengganti ke OAuth project baru untuk melewati batas konsol.
-5. Dengan izin rilis terpisah, verifikasi OAuth Code di hostname pelanggan, discovery baca-saja pada workbook fiktif yang sudah dikenal proyek aktif, pembaruan sesi, freeze penggunaan lewat refund dan penolakan origin alternatif. Catat metrik kuota dan CPU provider serta bandingkan jumlah seat Access sebelum dan sesudah. Bukti onboarding aktual yang sudah diterima tetap dipakai.
+1. Setelah mendapat otorisasi provider, tentukan satu blok produk digital GT2 tanpa varian serta minimum rupiah yang diterima setelah voucher. Ambil block ID melalui `GET /v1/blocks` dan cocokkan dengan halaman produk. Buat API Key merchant di **Settings → Integrations → API Keys**. Pastikan owner dapat melihat alamat pembeli dan status refund dalam detail pesanan. Konfirmasi biaya payment provider sebelum transaksi. [Open API Lynk.id](https://api.lynk.id/docs/)
+2. Siapkan proyek Pages Free dan D1 Free khusus pelanggan dengan hostname bawaan `pages.dev`, Functions fail closed, dan routing `/auth/*` dari artefak komersial. Jalankan skema `engineering/hosted-auth/schema.sql` pada D1 pelanggan, termasuk tabel baru `gt2_lynk_payments`. Ikat D1 sebagai `GT2_AUTH_DB`. Tetapkan runtime variable `GT2_LYNK_BLOCK_ID` dan `GT2_LYNK_MIN_IDR`. Simpan `GT2_LYNK_API_KEY`, `GT2_AUTH_KEY` (AES-GCM acak 32 byte base64url), `GT2_ORDER_KEY` (HMAC acak 32 byte base64url yang berbeda), dan `GT2_GOOGLE_CLIENT_SECRET` sebagai secret server. Gunakan deployment terpisah dari proyek privat dan admin. [Pages Functions pricing](https://developers.cloudflare.com/pages/functions/pricing/) · [Pages Advanced Mode](https://developers.cloudflare.com/pages/functions/advanced-mode/)
+3. Tambahkan redirect HTTPS persis `https://<hostname-pelanggan>/auth/callback` pada Web Client ID Production yang sama, jika diizinkan Google. Periksa consent `openid email` dan `drive.file`. Build dengan `GT2_CUSTOMER_ORIGIN` dan `GT_ALPHA_GOOGLE_CLIENT_ID` memakai `npm run build:gt2-hosted-commercial`. Dengan izin deployment terpisah, gunakan artefak `dist-layout4-hosted-commercial`. Verifikasi origin pelanggan serta penolakan auth pada alias preview dan immutable.
+4. Pada **Settings → Integrations → Webhook**, isi `https://<hostname-pelanggan>/auth/lynk/webhook`, klik **Test URL**, lalu **Save URL** setelah status 200. Salin **Merchant Key** ke secret runtime `GT2_LYNK_MERCHANT_KEY` dan terapkan binding pada deployment pelanggan yang diotorisasi. Verifikasi delivery di **Webhook History**. Jika provider memakai satu URL untuk toko, koordinasikan penggunaan URL sebelum mengganti callback yang sudah dipakai. [Webhook Postman Lynk.id](https://documenter.getpostman.com/view/43601478/2sBXc8o3kn) · [Open API Lynk.id](https://api.lynk.id/docs/)
+5. Dengan otorisasi smoke test aktual dan transaksi bila diperlukan, verifikasi satu order GT2 lunas, respons webhook 200, Resend tanpa bukti tambahan, penolakan produk yang berbeda dan kecocokan email checkout dengan Gmail atau Workspace. Kirim kode lewat prosedur di bawah. Verifikasi OAuth, discovery baca-saja pada workbook fiktif yang sudah dikenal, serta penolakan sesi setelah withdrawal. Catat kuota dan CPU, biaya payment provider, dan jumlah seat Access sebelum serta sesudah. Bukti onboarding aktual yang sudah diterima tetap dipakai.
+
+### Penerbitan dan pencabutan kode
+
+- Setelah **Webhook History → Detail** menunjukkan respons `{"result":"verified"}`, periksa referensi, status lunas, produk dan email di detail order yang sama pada dashboard Lynk.id. Jalankan `node engineering/hosted-auth/lynk-receipt.ts activate` dengan Node 24 di terminal privat dan `GT2_ORDER_KEY` terpasang melalui mekanisme secret lokal. Masukkan referensi dan alamat dari dashboard. Kode berlaku satu jam. Sampaikan kode hanya ke alamat pembeli yang diperiksa. Untuk menerbitkan ulang, periksa lagi status order dan email.
+- Setelah refund atau revokasi dikonfirmasi, jalankan `node engineering/hosted-auth/lynk-receipt.ts withdraw` untuk referensi yang sama. Kirim kode withdrawal dari mesin operator ke endpoint komersial menggunakan HTTPS, body JSON dengan field `receipt`, dan `Content-Type: application/json`. Pastikan HTTP 200 sebelum menutup catatan refund. Pada kegagalan, periksa konfigurasi dan ulangi delivery. Rahasiakan keluaran CLI dan body request. Bersihkan variabel secret dari sesi terminal setelah selesai.
+
+Contoh pengiriman withdrawal di PowerShell setelah diotorisasi. Masukkan kode dari CLI ketika diminta.
+
+```powershell
+$customerOrigin = 'https://<hostname-pelanggan>'
+$receipt = Read-Host 'Kode withdrawal' -MaskInput
+try {
+  Invoke-RestMethod -Method Post -MaximumRedirection 0 -Uri "$customerOrigin/auth/order-withdrawal" `
+    -ContentType 'application/json' -Body (@{ receipt = $receipt } | ConvertTo-Json -Compress)
+} finally {
+  Remove-Variable receipt
+}
+```
 
 ## Rollback
 
@@ -62,9 +86,25 @@ Asumsi per pengguna aktif adalah satu login kembali, satu refresh atau buka tab 
 | 500 | 30.500 | 150.000 / 15.000 | 17.500 | 7.000 / 2.500 |
 | 1.000 | 61.000 | 300.000 / 30.000 | 35.000 | 14.000 / 5.000 |
 
-Pada skenario ini batas Functions tercapai sekitar 1.639 DAU jika semua kuota akun tersedia. Pada 1.000 DAU tersisa 39.000 Functions per hari sebelum beban akun lainnya. Sheets dapat menjadi pembatas pertama saat traffic menumpuk di menit yang sama. Ukur CPU untuk payload terbesar, burst Sheets, operasi/index D1, serta headroom kuota gabungan sebelum menetapkan batas pembeli. Target Rp0 di tabel bersifat teoretis. Uji kandidat mencatat nol penggunaan provider aktual dan nol transaksi pembelian aktual. Biaya pemrosesan pembayaran belum bisa dihitung sampai sumber pesanan dipilih.
+Pada skenario ini batas Functions tercapai sekitar 1.639 DAU jika semua kuota akun tersedia. Pada 1.000 DAU tersisa 39.000 Functions per hari sebelum beban akun lainnya. Sheets dapat menjadi pembatas pertama saat traffic menumpuk di menit yang sama. Ukur CPU untuk payload terbesar, burst Sheets, operasi/index D1, serta headroom kuota gabungan sebelum menetapkan batas pembeli. Target Rp0 di tabel bersifat teoretis. Uji kandidat mencatat nol penggunaan provider aktual dan nol transaksi pembelian aktual. Konfirmasi tarif pemrosesan transaksi pada akun Lynk.id owner sebelum smoke test berbayar.
+
+## Review keamanan lokal PR #136
+
+Review dimulai dari head Cloud `669d701` terhadap base `d5ddd08`. Pemeriksaan sumber mencakup Google Code + PKCE/OIDC, batas sesi dan CSRF, refresh dan penolakan setelah withdrawal, batas rute proxy Google, serta pemisahan artefak pelanggan dan privat. Pada adapter, wrapper provider tidak meneruskan body error atau secret. URL API tetap dan lookup berhenti sebelum jaringan bila signature gagal. Field pembayaran dan produk yang dipakai berasal dari API merchant. Email berasal dari detail order yang diperiksa operator karena signature webhook hanya mengikat tiga field dan API Order tidak memuat email. Aktivasi Lynk.id memerlukan bukti D1, dan revokasi tetap terminal meski pembayaran dikirim ulang.
+
+Node 24.23.0 menjalankan typecheck dan 21 tes terfokus pada adapter, sesi pelanggan, Hosted Auth dan kompatibilitas OAuth. Build komersial lulus. Smoke sintetis pada Worker hasil build membuktikan bahwa Test URL bekerja tanpa D1 atau cookie, alias ditolak, dan konfigurasi Lynk.id berada di Worker. `npm audit --omit=dev` melaporkan nol advisory paket produksi. Bukti suite dari Cloud tetap tercatat di PR. Review lokal mencakup kode dan fixture, sedangkan batas rilis tetap mencakup verifikasi binding Pages/D1, perilaku akun Lynk.id aktual, control plane Google, biaya dan kuota aktual, serta review independen sebelum merge.
 
 ## Verifikasi lokal
+
+Perintah terfokus untuk perubahan Lynk.id
+
+```sh
+npm run typecheck
+npm test -- --maxWorkers=2 tests/layout4/lynk-auth.test.ts tests/layout4/customer-auth.test.ts tests/layout4/hosted-auth.test.ts tests/layout4/oauth-production-compatibility.test.ts
+npm audit --omit=dev
+```
+
+Perintah kandidat Cloud
 
 ```sh
 npm run typecheck
