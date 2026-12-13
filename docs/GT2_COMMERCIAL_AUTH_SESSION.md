@@ -14,6 +14,12 @@ Audit meliputi dokumentasi release critical path, final acceptance, arsitektur, 
 
 ## Kontrak adapter order source
 
+Lihat [GT2 — Lynk.id Webhook Integration Contract](GT2_LYNK_WEBHOOK_CONTRACT.md) untuk payload yang didokumentasikan, temuan integrasi, dan gate acceptance. Dokumen itu merekam snapshot yang disediakan owner.
+
+Rekonsiliasi F03 sebelumnya mengonfirmasi bahwa OpenAPI Lynk.id mewajibkan `totals.customerPay` dan menyamakannya dengan `grand_total` dari API order. Sampel lama dalam kontrak tidak menampilkan field tersebut. Verifikasi skema mendukung pemeriksaan nominal pada adapter. Bentuk payload dan `items[].block_id` dari order GT2 aktual masih menunggu bukti live. [Skema OpenAPI Lynk.id](https://api.lynk.id/openapi.yaml)
+
+Probe webhook internal dan fixture autentikasi merupakan bukti sintetis. HTTP 302 dari Lynk **Test URL** merupakan observasi live pada perimeter Access. Pembayaran bertanda tangan, pengiriman lisensi otomatis, dan acceptance Google OAuth pelanggan masih menunggu verifikasi live.
+
 Lynk.id menjadi sumber pesanan GT2. Worker komersial menerima POST JSON ke `/auth/lynk/webhook`. `test_event` tanpa signature mengembalikan 200 tanpa membaca atau menulis D1, termasuk sebelum Merchant Key tersedia. Untuk event pembayaran, Worker memverifikasi `X-Lynk-Signature` dengan SHA-256 atas gabungan representasi desimal `grandTotal`, `refId`, `message_id`, dan Merchant Key. `payment.expired` yang valid diabaikan. Lynk.id tidak mendokumentasikan timestamp bertanda tangan. Gunakan referensi order stabil sebagai kunci idempotensi lintas delivery dan simpan buktinya selama order dapat dipakai. [Webhook Postman Lynk.id](https://documenter.getpostman.com/view/43601478/2sBXc8o3kn) · [Open API Lynk.id](https://api.lynk.id/docs/)
 
 Sebelum menyimpan bukti baru, Worker membaca `GET /v1/orders/{order_id}` dengan API Key merchant. Order harus `PAID`, berdenominasi IDR, memenuhi harga minimum setelah voucher, dan berisi satu unit produk digital GT2 tanpa varian. Cocokkan `items[].block_id` dari API dengan block ID yang dikonfigurasi. Cocokkan `totals.customerPay` dari webhook dengan `grand_total` dari API. `totals.grandTotal` webhook adalah nominal penerimaan penjual untuk signature. Pesanan produk lain diabaikan. Bila Lynk.id mencatat kegagalan, periksa konfigurasi atau status order lalu gunakan **Webhook History → Resend**. Bukti pembayaran hanya menyimpan hash referensi `lynk.<order_id>` di D1 pelanggan.
