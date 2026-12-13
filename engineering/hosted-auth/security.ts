@@ -7,7 +7,7 @@ export const SESSION_SECONDS = 1800;
 export const FLOW_SECONDS = 300;
 
 export class AuthError extends Error {
-  constructor(readonly status: 400 | 401 | 403 | 409 | 503) { super('Sesi GT2 tidak tersedia.'); }
+  constructor(readonly status: 400 | 401 | 403 | 409 | 429 | 503) { super('Sesi GT2 tidak tersedia.'); }
 }
 
 export const encoder = new TextEncoder();

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { customerAuth } from '../../engineering/hosted-auth/customer-worker';
+import type { AdmissionBinding } from '../../engineering/hosted-auth/admission';
 import type { LynkEnv } from '../../engineering/hosted-auth/lynk';
 import { SCOPE, base64url, digest, encoder, nonce } from '../../engineering/hosted-auth/security';
 import { sqliteAuth } from './auth-sqlite';
@@ -14,7 +15,7 @@ export const fixtureScope = SCOPE + ' openid https://www.googleapis.com/auth/use
 const encode = (value: object) => base64url(encoder.encode(JSON.stringify(value)));
 
 export async function customerFixture(provider?: (input: string, init?: RequestInit) => Promise<Response>, runtime = customerAuth,
-  lynk?: { env: LynkEnv; fetch: typeof fetch }) {
+  lynk?: { env: LynkEnv; fetch: typeof fetch }, admission?: { binding?: AdmissionBinding }) {
   const sql = sqliteAuth();
   const access = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
@@ -22,6 +23,7 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
   const order = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256 }, true, ['sign']);
   const env = { GT2_AUTH_DB: sql.binding, GT2_AUTH_KEY: nonce(), GT2_GOOGLE_CLIENT_SECRET: 'synthetic-secret-only',
     GT2_ORDER_KEY: base64url(new Uint8Array(await crypto.subtle.exportKey('raw', order))),
+    GT2_ADMISSION: admission ? admission.binding : { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
     ASSETS: { fetch: async () => new Response('asset') }, ...lynk?.env };
   let delta = 0;
   const now = () => Date.now() + delta;
@@ -84,14 +86,18 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
     if (!provider && url.pathname.endsWith('/about')) {
       return Response.json({ user: { permissionId: fixtureOwner, emailAddress: driveEmail } });
     }
-    const result = provider ? await provider(url.href, init) : Response.json({ mock: true });
+    const result = provider ? await provider(url.href, init)
+      : Response.json(url.pathname === '/drive/v3/files' && !create ? { files: [] } : { mock: true });
     if (create && lostCreate) throw new Error('fixture: lost create acknowledgement');
     return result;
   };
 
   const runtimes = [runtime(fixtureOrigin, client, fetcher, now), runtime(fixtureOrigin, client, fetcher, now)];
   async function handle(request: Request, isolate = 0) {
-    if (new URL(request.url).pathname === '/auth/start') calls.start++;
+    if (new URL(request.url).pathname === '/auth/start') {
+      calls.start++;
+      if (!request.headers.has('CF-Connecting-IP')) request.headers.set('CF-Connecting-IP', '192.0.2.1');
+    }
     return runtimes[isolate](request, env);
   }
   function authorize(url: URL, claims = {}) {

@@ -15,6 +15,7 @@ export default defineConfig(({ command, mode }) => {
     publicDir: false,
     envDir: false,
     envPrefix: [],
+    ...(commercial && { resolve: { alias: { 'node:crypto': at('./layout4-review/browser-crypto.ts') } } }),
     define: { __GT2_SESSION_GOOGLE_CLIENT_ID__: JSON.stringify(clientId), __GT2_CUSTOMER_ORIGIN__: JSON.stringify(origin) },
     build: {
       outDir, emptyOutDir: false, sourcemap: false, minify: true,

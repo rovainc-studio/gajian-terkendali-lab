@@ -1,16 +1,22 @@
 import { customerIdentity } from './customer-identity';
-import { GOOGLE_PROXY, googleTarget, readCustomerBody, requestField, workbookPurpose } from './customer-google';
+import { admit, admitStart } from './admission';
+import type { AdmissionBinding } from './admission';
+import { GOOGLE_PROXY, googleTarget, gridFilters, gridTopology, parseBody, readCustomerBody, requestField, sheetBatch, sheetsRead } from './customer-google';
+import { createContract, listContract, workbookAccess } from './customer-workbook';
+import { seedSheet, topology } from '../layout4/sheets-proof/protocol';
+import type { Send } from '../layout4/sheets-proof/protocol';
 import { entitlements, verifyOrder } from './entitlement';
 import { driveIdentity, googleOAuth } from './google';
 import { acceptLynkWebhook } from './lynk';
 import type { LynkEnv } from './lynk';
 import { AuthError, FLOW, FLOW_SECONDS, SESSION, SESSION_SECONDS, cookie, digest, encryptionKey, equalNonce,
-  hostedOwner, nonce, noncePattern, readCookie, seal, unseal } from './security';
+  hostedOwner, jsonResponse, nonce, noncePattern, readCookie, seal, unseal } from './security';
 import { authStore } from './store';
 import type { Flow, Session, SessionDatabase } from './store';
 
 type Env = LynkEnv & {
   GT2_AUTH_DB: SessionDatabase;
+  GT2_ADMISSION?: AdmissionBinding;
   GT2_AUTH_KEY: string;
   GT2_GOOGLE_CLIENT_SECRET: string;
   GT2_ORDER_KEY: string;
@@ -51,6 +57,12 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       if (route === 'POST /auth/lynk/webhook') {
         return json({ result: await acceptLynkWebhook(request, env, fetcher) });
       }
+      let startReceipt: string | undefined;
+      if (route === 'POST /auth/start') {
+        if (request.headers.get('Origin') !== origin) throw new AuthError(403);
+        startReceipt = await requestField(request, 'receipt');
+        await admitStart(env.GT2_ADMISSION, request, env.GT2_AUTH_KEY);
+      }
       const licenses = entitlements(env.GT2_AUTH_DB);
 
       if (route === 'POST /auth/order-withdrawal') {
@@ -83,7 +95,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
 
       if (route === 'POST /auth/start') {
         if (active && await licenses.active(active.identity)) throw new AuthError(409);
-        const receipt = await requestField(request, 'receipt');
+        const receipt = startReceipt!;
         if (receipt) {
           const activation = await verifyOrder(receipt, env.GT2_ORDER_KEY, now());
           if (activation.purpose !== 'activate' || activation.lynk && !await licenses.lynkPaid(activation.order)) {
@@ -133,10 +145,16 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         return response;
       }
 
-      const { target, create } = googleTarget(url, request.method);
       if (!active) throw new AuthError(401);
-      const body = request.method === 'POST' ? await readCustomerBody(request, create ? 4096 : 2_000_000) : undefined;
+      const target = googleTarget(url, request.method);
       if (!await licenses.authorize(active.id, active.identity, now())) throw new AuthError(401);
+      await admit(env.GT2_ADMISSION, 'proxy', active.identity);
+      const body = request.method === 'POST' ? await readCustomerBody(request, target.operation === 'create' ? 4096 : 2_000_000) : undefined;
+      const payload = body === undefined ? undefined : parseBody(body);
+      const creation = target.operation === 'create' ? createContract(payload, active.owner) : undefined;
+      const listing = target.operation === 'list' ? listContract(target.params.get('q'), active.owner) : undefined;
+      const filteredSheetId = target.operation === 'filter' ? gridFilters(payload) : undefined;
+      if (target.operation === 'batch') sheetBatch(payload);
       let ciphertext = active.sealed;
       let credential: Credential = JSON.parse(await unseal(key, ciphertext, sessionContext(active)));
       if (credential.expiresAt <= now()) {
@@ -162,11 +180,54 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
           throw new AuthError(401);
         }
       }
-      if (create && !await licenses.reserveWorkbook(active.identity, await workbookPurpose(body!), active.id, now())) {
-        return json({ error: 'Pembuatan workbook sudah pernah diminta.' }, 409);
+      const proof: Send = call => jsonResponse(fetcher, call.url, {
+        headers: { Authorization: 'Bearer ' + credential.token }, cache: 'no-store',
+      });
+      async function verifyGrid(id: string, expected?: number) {
+        const grid = await proof(topology(id, gridTopology));
+        try {
+          const actual = seedSheet(id, grid);
+          if (expected !== undefined && actual !== expected) throw new AuthError(403);
+        } catch { throw new AuthError(403); }
       }
-      if (active.expires <= now()) throw new AuthError(401);
-      const result = await fetcher(target, { method: request.method, body, redirect: 'error', cache: 'no-store',
+      const workbooks = workbookAccess(proof, active.owner);
+      try {
+        if (creation) {
+          const purpose = await workbooks.allowCreate(creation.role, creation.properties);
+          if (!await licenses.reserveWorkbook(active.identity, purpose, active.id, now())) {
+            return json({ error: 'Pembuatan workbook sudah pernah diminta.' }, 409);
+          }
+        }
+        if (listing && listing.kind !== 'root') await workbooks.root(listing.root);
+        if (target.id) {
+          const verified = await workbooks.authorize(target.id);
+          if (target.operation === 'file' || target.operation === 'permissions') {
+            if (!await licenses.authorize(active.id, active.identity, now())) throw new AuthError(401);
+            return json(target.operation === 'file' ? verified.file : verified.permissions);
+          }
+          if (verified.pending && verified.role.kind === 'control') throw new AuthError(403);
+          if (target.operation === 'batch') {
+            const sheetId = sheetBatch(payload, verified.role.kind, verified.pending);
+            if (verified.role.kind === 'control') {
+              await workbooks.allowHandoff(target.id, verified.role.root, payload.requests[0].createDeveloperMetadata.developerMetadata);
+            } else {
+              const named = payload.requests[0]?.addNamedRange?.namedRange;
+              if (named) await workbooks.allowBootstrap(target.id, named);
+              await verifyGrid(target.id, sheetId);
+            }
+          } else {
+            sheetsRead(verified.role.kind, target);
+            if (filteredSheetId !== undefined || target.params.has('ranges')) await verifyGrid(target.id, filteredSheetId);
+          }
+        }
+      } catch (error) {
+        if (error instanceof AuthError && error.status === 401) await store.discardRejected(active, ciphertext);
+        throw error;
+      }
+      if (!await licenses.authorize(active.id, active.identity, now())) throw new AuthError(401);
+      // Forward the validated representation so JSON parser differences cannot revive duplicate fields.
+      const result = await fetcher(target.target, { method: request.method,
+        body: body === undefined ? undefined : JSON.stringify(payload), redirect: 'error', cache: 'no-store',
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
         headers: { Authorization: 'Bearer ' + credential.token, ...(body !== undefined && { 'Content-Type': 'application/json' }) } });
       if (!result.ok) {
@@ -185,6 +246,11 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         return new Response(null, { status: 303, headers: { ...headers,
           Location: status === 403 ? '/?auth=license' : '/?auth=retry',
         } });
+      }
+      if (status === 429) {
+        const response = json({ error: 'Batas permintaan GT2 tercapai.' }, status);
+        response.headers.set('Retry-After', '60');
+        return response;
       }
       return json({ error: 'Sesi atau lisensi GT2 tidak tersedia.' }, status);
     }

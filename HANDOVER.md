@@ -264,3 +264,5 @@ Jurnal Layout 4 mengadopsi referensi v0.5.0 untuk ringkasan, rel desktop, naviga
 ## GT2 · Kandidat autentikasi pelanggan
 
 Build komersial terisolasi memakai Google OIDC, entitlement D1 dan pemulihan sesi 30 menit. PR #136 dilanjutkan dari Cloud `669d701` dengan adapter Lynk.id, verifikasi ulang pembayaran melalui Open API, dan penerbitan kode serta pencabutan oleh operator. Konfigurasi Lynk.id dan Cloudflare pelanggan serta smoke test aktual menunggu otorisasi. [Kontrak, bukti, konfigurasi dan rollback](docs/GT2_COMMERCIAL_AUTH_SESSION.md)
+
+Dua P1 review `35e9b31` ditangani melalui otorisasi workbook di Worker dan pembatasan admission pada SQLite Durable Object. Typecheck, 36 tes, build dan smoke offline lulus. Review ulang, binding DO, bukti perimeter kuota akun dan preflight aktual masih terbuka. [Rincian dan langkah provider](docs/GT2_COMMERCIAL_AUTH_SESSION.md#preflight-untuk-perbaikan-review-6318737858)

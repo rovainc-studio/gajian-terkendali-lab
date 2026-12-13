@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { FLOW, SESSION, nonce } from '../../engineering/hosted-auth/security';
-import { customerFixture, fixtureAccess, fixtureEmail, fixtureOrigin, fixtureRefresh } from './customer-auth-fixture';
+import { appProperties } from '../../engineering/layout4/sheets-proof/protocol';
+import { hash } from '../../engineering/layout4/wire';
+import { customerFixture, fixtureAccess, fixtureEmail, fixtureOrigin, fixtureOwner, fixtureRefresh } from './customer-auth-fixture';
 
 const about = '/auth/google/drive/v3/about?fields=user(permissionId,emailAddress)';
 const cookies = (response: Response, name: string) => response.headers.getSetCookie()
@@ -199,7 +201,10 @@ it('blocks a second workbook create across sessions after a lost acknowledgment'
   const a = await f.login();
   const b = await f.login('');
   const path = '/auth/google/drive/v3/files?fields=id';
-  const options = { method: 'POST', data: { mimeType: 'application/vnd.google-apps.spreadsheet', appProperties: { gt2Dataset: 'fixture-purpose' } } };
+  const owner = hash('gt2-hosted-alpha:' + fixtureOwner);
+  const run = owner.slice(0, 32).replace(/^(........)(....)(....)(....)/, '$1-$2-$3-$4-');
+  const options = { method: 'POST', data: { name: 'Gajian Terkendali Alpha', mimeType: 'application/vnd.google-apps.spreadsheet',
+    appProperties: appProperties(run, 'hosted-alpha') } };
   f.loseCreate();
   expect((await f.request(path, { ...a, ...options })).status).toBe(503);
   expect((await f.request(path, { ...b, ...options, isolate: 1 })).status).toBe(409);
