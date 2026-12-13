@@ -22,7 +22,7 @@ export default defineConfig(({ command, mode }) => {
       __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_HOSTED_QC__: false,
       __GT2_HOSTED_CONNECTED__: true, __GT2_CONNECTED_PILOT__: true, __GT2_CONNECTED_MVP__: true, __GT2_PRODUCT_COMPLETION__: false,
       __GT2_HOSTED_CONNECTED_ORIGIN__: JSON.stringify(origin), __GT2_HOSTED_CONNECTED_CLIENT_ID__: JSON.stringify(config.clientId),
-      __GT2_PERSISTENT_HOSTED_SESSION__: persistent,
+      __GT2_PERSISTENT_HOSTED_SESSION__: persistent, 'import.meta.env.GT2_HOSTED_FIXTURE': false,
     },
     resolve: { alias: { 'node:crypto': at('./layout4-review/browser-crypto.ts') } },
     build: { outDir: output, emptyOutDir: true, sourcemap: false, modulePreload: false },

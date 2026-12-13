@@ -485,7 +485,7 @@ try {
       }
       await accessible();
       await go('Ringkasan');
-      await report.getByText('Selisih', { exact: true }).locator('..').getByText('Rp0', { exact: true }).waitFor();
+      await report.getByText('Selisih pencatatan', { exact: true }).locator('..').getByText('Rp0', { exact: true }).waitFor();
       await accessible();
       const dashboard = page.locator('.product-overview');
       const distribution = dashboard.locator('.product-expense-detail');

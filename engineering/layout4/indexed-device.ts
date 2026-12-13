@@ -59,8 +59,8 @@ class IndexedDevice implements CheckpointDevice {
   private readonly key: string;
   readonly adoptOwnedHead?: (revision: number, next: LocalState) => Promise<number>;
 
-  constructor(private readonly connection: IDBDatabase, private readonly binding: Binding, hosted: boolean) {
-    this.key = digest(binding);
+  constructor(private readonly connection: IDBDatabase, private readonly binding: Binding, hosted: boolean, volume?: string) {
+    this.key = volume === undefined ? digest(binding) : digest([binding, volume]);
     if (hosted) this.adoptOwnedHead = (revision, next) => {
       check(next.pending === undefined, storageFailure);
       return this.replace(revision, next, (previous, candidate) =>
@@ -152,8 +152,9 @@ class IndexedDevice implements CheckpointDevice {
 }
 
 /** Requires explicit opt-in. An external witness is supplied separately to Layout4.pair(). */
-export async function openIndexedDevice(binding: Binding, enabled: boolean, namespace: keyof typeof CHECKPOINT_DATABASE = 'synthetic') {
+export async function openIndexedDevice(binding: Binding, enabled: boolean, namespace: keyof typeof CHECKPOINT_DATABASE = 'synthetic', volume?: string) {
   check(enabled === true, 'Penyimpanan browser sintetis memerlukan opt-in.');
+  check(volume === undefined || namespace === 'hosted' && /^[A-Za-z0-9_-]{15,150}$/.test(volume), 'Namespace volume tidak sah.');
   const identity = structuredClone(binding);
   bind(identity);
   check(typeof indexedDB !== 'undefined', storageFailure);
@@ -174,7 +175,7 @@ export async function openIndexedDevice(binding: Binding, enabled: boolean, name
       else resolve(request.result);
     };
   });
-  const device = new IndexedDevice(connection, identity, namespace === 'hosted');
+  const device = new IndexedDevice(connection, identity, namespace === 'hosted', volume);
   try {
     await device.refresh();
     return device;

@@ -289,7 +289,14 @@ export function verifyArchive(binding: Binding, raw: string, independentlyTruste
   return replayArchive(binding, readArchive(raw), structuredClone(independentlyTrusted), grid);
 }
 
-function readArchive(raw: string): Archive {
+type ArchiveCheckpoint = Readonly<{ proof: Proof; checkpoint: string }>;
+
+export function verifyArchiveCheckpoints(binding: Binding, raw: string, target: Proof,
+  checkpoints: readonly ArchiveCheckpoint[]) {
+  return replayArchive(binding, readArchive(raw), structuredClone(target), undefined, undefined, structuredClone(checkpoints));
+}
+
+export function readArchive(raw: string): Archive {
   check(bytes(raw) <= LIMIT.archiveBytes, 'Cadangan Layout 4 terlalu besar.');
   const archive = decode<Archive>(raw);
   check(keys(archive, ['layout', 'binding', 'setup', 'proof', 'checkpoint', 'records', 'guards', 'manifests']) && archive.layout === 4,
@@ -297,7 +304,7 @@ function readArchive(raw: string): Archive {
   return archive;
 }
 
-function replayArchive(binding: Binding, archive: Archive, target: Proof, grid?: WorkbookGrid, ancestor?: Proof) {
+function replayArchive(binding: Binding, archive: Archive, target: Proof, grid?: WorkbookGrid, ancestor?: Proof, checkpoints: readonly ArchiveCheckpoint[] = []) {
   verifyTrusted(binding, target);
   if (ancestor) {
     verifyTrusted(binding, ancestor);
@@ -314,7 +321,16 @@ function replayArchive(binding: Binding, archive: Archive, target: Proof, grid?:
       check(encodeEqual(proof, ancestor), 'Riwayat Sheets berbeda dari checkpoint tepercaya.');
     }
   }
+  let nextCheckpoint = 0;
+  function verifyVolumeCheckpoints() {
+    while (checkpoints[nextCheckpoint]?.proof.head.version === proof.head.version) {
+      const boundary = checkpoints[nextCheckpoint++];
+      check(encodeEqual(proof, boundary.proof) && checkpoint === boundary.checkpoint,
+        'Checkpoint peralihan volume berbeda dari replay.');
+    }
+  }
   verifyAncestor();
+  verifyVolumeCheckpoints();
   check(archive.guards[0] === encode(initial.guard), 'Guard pembukaan arsip berubah.');
   const workbook = new MockWorkbook(binding, archive.setup, undefined, grid);
   for (const [index, record] of archive.records.entries()) {
@@ -333,7 +349,9 @@ function replayArchive(binding: Binding, archive: Archive, target: Proof, grid?:
     workbook.atomic(encode(batch), undefined, false);
     ({ proof, checkpoint } = batch);
     verifyAncestor();
+    verifyVolumeCheckpoints();
   }
+  check(nextCheckpoint === checkpoints.length, 'Checkpoint volume tidak berurutan atau belum terbaca.');
   check(encodeEqual(proof, target) && archive.checkpoint === checkpoint, 'Replay arsip berbeda dari head tepercaya.');
   return { workbook, proof, checkpoint, projection: projection(decode<State>(checkpoint)) };
 }
