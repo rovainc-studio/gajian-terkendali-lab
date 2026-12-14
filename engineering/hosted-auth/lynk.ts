@@ -9,7 +9,6 @@ export type LynkEnv = {
   GT2_LYNK_MERCHANT_KEY?: string;
   GT2_LYNK_API_KEY?: string;
   GT2_LYNK_BLOCK_ID?: string;
-  GT2_LYNK_MIN_IDR?: string;
   GT2_LYNK_TEST_UNTIL?: string;
 };
 
@@ -19,7 +18,7 @@ type Order = {
   currency?: string;
   total?: number;
   grand_total?: number;
-  items?: { block_id?: string; quantity?: number; product_type?: string; price?: number; variant?: string | null }[];
+  items?: { block_id?: string | null; quantity?: number; product_type?: string; price?: number; variant?: string | null }[];
 };
 
 const integer = (value: unknown): value is number => Number.isSafeInteger(value);
@@ -75,7 +74,7 @@ async function verifiedEvent(request: Request, merchantKey: string | undefined) 
   if (event.event === 'payment.expired') return 'ignored' as const;
   const customerPay = totals.customerPay;
   if (event.event !== 'payment.received' || event.data.message_action !== 'SUCCESS' ||
-      (customerPay !== undefined && (!integer(customerPay) || customerPay <= 0))) throw new AuthError(400);
+      (customerPay !== undefined && (!integer(customerPay) || customerPay < 0))) throw new AuthError(400);
   return { refId, customerPay };
 }
 
@@ -83,10 +82,8 @@ export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_A
   const event = await verifiedEvent(request, env.GT2_LYNK_MERCHANT_KEY);
   if (typeof event === 'string') return event;
 
-  const { GT2_LYNK_API_KEY: apiKey, GT2_LYNK_BLOCK_ID: blockId, GT2_LYNK_MIN_IDR: minimum } = env;
-  const minIdr = Number(minimum);
-  if (!apiKey || !/^lynk_sk_[A-Za-z0-9_-]+$/.test(apiKey) || !blockId ||
-      !minimum || !/^[1-9][0-9]*$/.test(minimum) || !integer(minIdr)) throw new AuthError(503);
+  const { GT2_LYNK_API_KEY: apiKey, GT2_LYNK_BLOCK_ID: blockId } = env;
+  if (!apiKey || !/^lynk_sk_[A-Za-z0-9_-]+$/.test(apiKey) || !blockId) throw new AuthError(503);
 
   await admit(env.GT2_ADMISSION, 'lynk-ingress');
   const id = await orderIdentity(lynkOrderPrefix + event.refId);
@@ -109,10 +106,10 @@ export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_A
 
   if (!order.items.some(item => item?.block_id === blockId)) return 'ignored';
   const item = order.items[0];
-  // Order API values establish what the buyer paid. The webhook can add a consistency check.
+  // Item price is independent of the order totals after discounts. A PAID order can total zero.
   if (order.items.length !== 1 || item.product_type !== 'digital' || item.quantity !== 1 || item.variant !== null ||
-      order.currency !== 'IDR' || !integer(item.price) || item.price < minIdr ||
-      !integer(order.total) || order.total < minIdr || !integer(order.grand_total) ||
+      order.currency !== 'IDR' || !integer(item.price) || item.price < 0 ||
+      !integer(order.total) || order.total < 0 || !integer(order.grand_total) ||
       order.grand_total < order.total ||
       (event.customerPay !== undefined && order.grand_total !== event.customerPay)) throw new AuthError(403);
 

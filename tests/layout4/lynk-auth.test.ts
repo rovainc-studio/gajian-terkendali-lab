@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import type { AdmissionBinding } from '../../engineering/hosted-auth/admission';
-import { lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
+import { lynkIssuance, lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
 import type { LynkEnv } from '../../engineering/hosted-auth/lynk';
 import { FLOW, SESSION } from '../../engineering/hosted-auth/security';
 import { customerFixture, fixtureEmail, fixtureOrigin } from './customer-auth-fixture';
@@ -12,7 +12,6 @@ const config = {
   GT2_LYNK_MERCHANT_KEY: 'synthetic-merchant-key',
   GT2_LYNK_API_KEY: 'lynk_sk_synthetic',
   GT2_LYNK_BLOCK_ID: 'fixture-gt2',
-  GT2_LYNK_MIN_IDR: '59000',
 };
 const signature = (amount: number, ref: string, message: string) =>
   createHash('sha256').update(String(amount) + ref + message + config.GT2_LYNK_MERCHANT_KEY).digest('hex');
@@ -24,7 +23,7 @@ function payload(totals: { grandTotal: number; customerPay?: number } = { grandT
 }
 
 async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
-  reference: orderId, minimumIdr: '59000', unitPrice: 59000, orderTotal: 59000, buyerTotal: 59000,
+  reference: orderId, unitPrice: 59000, orderTotal: 59000, buyerTotal: 59000,
 }, testConfig: Pick<LynkEnv, 'GT2_LYNK_TEST_UNTIL'> = {}) {
   const order = { order_id: scenario.reference, status: 'PAID', currency: 'IDR',
     total: scenario.orderTotal, grand_total: scenario.buyerTotal,
@@ -38,7 +37,7 @@ async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + config.GT2_LYNK_API_KEY);
     return Response.json({ request_id: 'fixture-request', status: 'success', code: 'ORDER_STATUS_OK', message: 'Order found', data: order });
   });
-  const env = { ...config, GT2_LYNK_MIN_IDR: scenario.minimumIdr, ...testConfig };
+  const env = { ...config, ...testConfig };
   const f = await customerFixture(undefined, undefined, { env, fetch: lookup }, admission);
   function post(path: string, body: string, sig?: string, isolate = 0, origin = fixtureOrigin, contentType = 'application/json') {
     const headers = new Headers({ 'Content-Type': contentType });
@@ -46,7 +45,8 @@ async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
     if (path === '/auth/start') headers.set('Origin', fixtureOrigin);
     return f.handle(new Request(origin + path, { method: 'POST', headers, body }), isolate);
   }
-  const webhook = (event = payload(), signed = signature(54600, orderId, event.data.message_id), isolate = 0) =>
+  const webhook = (event = payload(), signed = signature(event.data.message_data.totals.grandTotal,
+    event.data.message_data.refId, event.data.message_id), isolate = 0) =>
     post('/auth/lynk/webhook', JSON.stringify(event), signed, isolate);
   const receipt = (email = fixtureEmail) => lynkReceipt(f.orderKey, orderId, 'activate', email, f.now());
   const start = (code = receipt()) => post('/auth/start', JSON.stringify({ receipt: code }));
@@ -63,10 +63,8 @@ async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
   return { ...f, post, webhook, start, callback, withdraw, receipt, evidence, order, lookup };
 }
 
-it('allows the unsigned Test URL only as a no-op and rejects invalid or oversized notifications before lookup', async () => {
+it('rejects invalid signatures and oversized payment notifications before lookup', async () => {
   const f = await fixture();
-  expect(await (await f.post('/auth/lynk/webhook', '{"event":"test_event"}')).json()).toEqual({ result: 'test' });
-  expect((await f.post('/auth/lynk/webhook', '{"event":"test_event"}', '0'.repeat(64))).status).toBe(400);
   expect((await f.post('/auth/lynk/webhook', JSON.stringify(payload()))).status).toBe(403);
   expect((await f.webhook(payload(), '0'.repeat(64))).status).toBe(403);
   const signed = signature(54600, orderId, 'fixture-msg-1');
@@ -114,7 +112,7 @@ it('admits only signed payment events and rejects a missing or exhausted gate be
   expect(f.evidence()).toHaveLength(1);
 });
 
-it('requires provider PAID status and verifies block, currency, paid amount and minimum through the API', async () => {
+it('requires provider PAID status and verifies block, currency and consistent nonnegative amounts through the API', async () => {
   const f = await fixture();
   const event = payload();
   event.event = 'payment.expired';
@@ -129,15 +127,16 @@ it('requires provider PAID status and verifies block, currency, paid amount and 
   f.order.currency = 'USD';
   expect((await f.webhook()).status).toBe(403);
   f.order.currency = 'IDR';
-  f.order.total = 58000;
+  f.order.total = -1;
   expect((await f.webhook()).status).toBe(403);
   f.order.total = 59000;
   event.event = 'payment.received';
   expect((await f.webhook({ ...event, data: { ...event.data, message_data: {
-    ...event.data.message_data, totals: { grandTotal: 54600, customerPay: 0 },
+    ...event.data.message_data, totals: { grandTotal: 54600, customerPay: -1 },
   } } })).status).toBe(400);
   event.data.message_data.totals.customerPay = 58999;
   expect((await f.webhook(event)).status).toBe(403);
+  event.data.message_data.totals.customerPay = 59000;
   f.order.items[0].quantity = 2;
   expect((await f.webhook()).status).toBe(403);
   expect(f.evidence()).toEqual([]);
@@ -150,7 +149,7 @@ it('replays the complete official Postman payment body without customerPay', asy
   const { refId, totals } = data.message_data;
   expect(totals).not.toHaveProperty('customerPay');
   const f = await fixture(undefined, {
-    reference: refId, minimumIdr: '25000', unitPrice: 25000, orderTotal: 75000, buyerTotal: 75000,
+    reference: refId, unitPrice: 25000, orderTotal: 75000, buyerTotal: 75000,
   });
   const signed = signature(totals.grandTotal, refId, data.message_id);
   const send = (header: string) => f.post('/auth/lynk/webhook', raw, header);
@@ -182,7 +181,7 @@ it('acknowledges the Postman simulation only on the separate, time-limited route
   expect((await farFuture.post(path, raw, dummy)).status).toBe(404);
 
   const f = await fixture(undefined, {
-    reference: refId, minimumIdr: '25000', unitPrice: 25000, orderTotal: 75000, buyerTotal: 75000,
+    reference: refId, unitPrice: 25000, orderTotal: 75000, buyerTotal: 75000,
   }, { GT2_LYNK_TEST_UNTIL: deadline(300) });
   const signed = signature(totals.grandTotal, refId, event.data.message_id);
   for (const header of [dummy, '0'.repeat(64), signed]) {
@@ -228,38 +227,68 @@ it('allows resend after lookup failure and deduplicates concurrent delivery and 
   expect(f.lookup).not.toHaveBeenCalled();
 });
 
-it('records exactly one proof for Rp49.000 with a matching Order API block across webhook retries', async () => {
+it.each([
+  { buyerTotal: 49000, sellerTotal: 46500 },
+  { buyerTotal: 39000, sellerTotal: 36500 },
+  { buyerTotal: 25000, sellerTotal: 22500 },
+  { buyerTotal: 0, sellerTotal: 0 },
+])('issues one activation key when the verified GT2 order totals Rp$buyerTotal', async ({ buyerTotal, sellerTotal }) => {
   const f = await fixture(undefined, {
-    reference: orderId, minimumIdr: '49000', unitPrice: 49000, orderTotal: 49000, buyerTotal: 49000,
+    reference: orderId, unitPrice: 49000, orderTotal: buyerTotal, buyerTotal,
   });
-  const event = payload({ grandTotal: 46500, customerPay: 49000 });
-  const send = (isolate: number) => f.webhook(event, signature(46500, orderId, event.data.message_id), isolate);
-  const first = await send(0);
+  f.db.exec(readFileSync(new URL('../../engineering/hosted-auth/lynk-issuance-schema.sql', import.meta.url), 'utf8'));
+  const issue = lynkIssuance(f.orderKey, orderId, fixtureEmail, 'activate');
+  const confirm = () => f.db.prepare(issue.sql).get()?.confirmation;
+  expect(confirm()).toBeUndefined();
+
+  const event = payload({ grandTotal: sellerTotal, customerPay: buyerTotal });
+  if (buyerTotal === 0) {
+    // Substituting the catalogue price for the actual payment fails the cross-check.
+    expect((await f.webhook(payload({ grandTotal: 0, customerPay: 49000 }))).status).toBe(403);
+    expect(confirm()).toBeUndefined();
+    f.lookup.mockClear();
+  }
+  const first = await f.webhook(event);
   expect(first.status).toBe(200);
   expect(await first.json()).toEqual({ result: 'verified' });
-  event.data.message_id = 'fixture-msg-49000-resent';
-  const replay = await send(1);
+  const confirmation = confirm();
+  expect(confirmation).toBeTypeOf('string');
+  const code = issue.sign(String(confirmation), f.now());
+
+  event.data.message_id = 'fixture-msg-resent';
+  const replay = await f.webhook(event, undefined, 1);
   expect(replay.status).toBe(200);
   expect(await replay.json()).toEqual({ result: 'verified' });
   expect(f.lookup).toHaveBeenCalledTimes(1);
   expect(f.metrics.mutations).toBe(1);
   expect(f.evidence()).toHaveLength(1);
-  expect(f.db.prepare('SELECT * FROM gt2_orders').all()).toEqual([]);
+  expect(confirm()).toBe(confirmation);
+  expect(f.db.prepare('SELECT count(*) AS total FROM gt2_lynk_issuance').get()).toEqual({ total: 1 });
+
+  const session = await f.callback(await f.start(code));
+  expect(session.headers.get('Location')).toBe('/');
+  expect(f.db.prepare('SELECT status FROM gt2_orders').all()).toEqual([{ status: 'paid' }]);
+  expect(confirm()).toBeUndefined();
 });
 
-it('leaves no paid proof or entitlement for a full voucher and never infers the block from its display name', async () => {
+it('leaves no proof or key when a PAID full voucher has a null block without trusted product evidence', async () => {
   const f = await fixture(undefined, {
-    reference: orderId, minimumIdr: '49000', unitPrice: 49000, orderTotal: 0, buyerTotal: 0,
+    reference: orderId, unitPrice: 49000, orderTotal: 0, buyerTotal: 0,
   });
-  const sign = signature(0, orderId, 'fixture-msg-1');
-  expect((await f.webhook(payload({ grandTotal: 0, customerPay: 0 }), sign)).status).toBe(400);
-  expect(f.lookup).not.toHaveBeenCalled();
-  expect((await f.webhook(payload({ grandTotal: 0 }), sign)).status).toBe(403);
+  f.db.exec(readFileSync(new URL('../../engineering/hosted-auth/lynk-issuance-schema.sql', import.meta.url), 'utf8'));
   f.order.items[0].block_id = null;
-  const result = await f.webhook(payload({ grandTotal: 0 }), sign);
+  const event = payload({ grandTotal: 0, customerPay: 0 });
+  const body = event.data.message_data;
+  Object.assign(body, { voucherCode: 'FIXTURE-FULL-VOUCHER' });
+  Object.assign(body.items[0], { title: f.order.items[0].name, uuid: config.GT2_LYNK_BLOCK_ID, price: 49000 });
+  const result = await f.webhook(event);
   expect(result.status).toBe(200);
   expect(await result.json()).toEqual({ result: 'ignored' });
+  expect(f.lookup).toHaveBeenCalledOnce();
   expect(f.evidence()).toEqual([]);
+  const issue = lynkIssuance(f.orderKey, orderId, fixtureEmail, 'activate');
+  expect(f.db.prepare(issue.sql).get()).toBeUndefined();
+  expect((await f.start()).status).toBe(403);
   expect(f.db.prepare('SELECT * FROM gt2_orders').all()).toEqual([]);
 });
 

@@ -4,7 +4,7 @@
 
 Build pelanggan terisolasi memulihkan sesi Google 30 menit dan memeriksa entitlement D1 sebelum permintaan workbook. Aktivasi, refund, dan revokasi tersedia melalui kontrak order bertanda tangan dan terbukti pada fixture. [Konfigurasi dan bukti](docs/GT2_COMMERCIAL_AUTH_SESSION.md)
 
-Adapter Lynk.id memverifikasi signature dan detail pembayaran Open API sebelum aktivasi GT2. Operator menerbitkan kode dari detail pesanan dan mencabut akses ketika refund atau revokasi terkonfirmasi. [Prosedur operator Lynk.id](docs/GT2_COMMERCIAL_AUTH_SESSION.md#penerbitan-dan-pencabutan-kode)
+Adapter Lynk.id memverifikasi signature dan detail pembayaran Open API sebelum aktivasi GT2. Pesanan GT2 terverifikasi berstatus `PAID` memenuhi syarat aktivasi dengan nominal aktual berapa pun, termasuk Rp0. Pesanan dengan `block_id` kosong masih memerlukan bukti identitas produk dari Lynk. Operator menerbitkan kode dari detail pesanan dan mencabut akses ketika refund atau revokasi terkonfirmasi. [Prosedur operator Lynk.id](docs/GT2_COMMERCIAL_AUTH_SESSION.md#penerbitan-dan-pencabutan-kode)
 
 Worker pelanggan memeriksa kepemilikan privat, penanda GT2, rantai workbook dan kontrak request sebelum operasi data Google. Admission lintas isolate membatasi awal login dan proxy. [Preflight perbaikan keamanan](docs/GT2_COMMERCIAL_AUTH_SESSION.md#preflight-untuk-perbaikan-review-6318737858)
 
