@@ -92,13 +92,11 @@ Contoh resmi yang dirujuk CS memuat `totals.grandTotal` tanpa `totals.customerPa
 
 ### F04 — Complimentary transactions
 
-Dokumentasi menunjukkan dukungan informasi voucher.
+Pada 14 Desember 2026, checkout voucher 100% menghasilkan `payment.received` dengan `customerPay=0`. Order API melaporkan `PAID` dengan `total=0` dan `grand_total=0`, tanpa field voucher atau diskon di respons order. D1 menunjukkan nol payment proof dan nol paid entitlement untuk pesanan itu. Status `PAID` dari Lynk saja tidak memenuhi syarat paid entitlement GT2. Owner Key tetap memakai grant terpisah.
 
-Namun, belum ada bukti bahwa checkout dengan diskon 100% menghasilkan payment.received dan order berstatus PAID.
+### F05 — Rekonsiliasi Block ID Production
 
-Adapter saat ini belum mendukung transaksi Rp0.
-
-Owner Key dipisahkan dari transaksi komersial.
+Product API `GET /v1/blocks/0wqnyr3qyeox` mengonfirmasi produk **Gajian Terkendali 2.0 — Early Access**, harga Rp49.000. ID tersebut sama dengan `GT2_LYNK_BLOCK_ID` pada pengaturan Production dan snapshot aktif `1d0c9215`. Untuk pesanan voucher, Order API mengembalikan nama item dan harga yang sama dengan `items[0].block_id: null`. Nama item dan harga saja tidak memenuhi verifikasi identitas produk. Pertahankan `GT2_LYNK_BLOCK_ID=0wqnyr3qyeox` dan `GT2_LYNK_MIN_IDR=49000`. Bila produksi perlu ditindaklanjuti tanpa pembelian baru, tanyakan kepada Lynk apakah `block_id` yang bernilai `null` juga berlaku pada checkout berbayar dari tautan produk ini. [Dokumentasi Product dan Order API Lynk](https://api.lynk.id/docs/)
 
 ## 06. Target Architecture
 
@@ -240,10 +238,10 @@ Secret values must never appear in documentation, source code, screenshots, or l
 
 **Implemented:** Handler webhook, verifikasi order dan entitlement. Kandidat lokal menambahkan admission webhook tanpa perubahan schema.
 
-**Synthetic verification:** `test_event` tanpa efek samping, pembayaran dan aktivasi sintetis, penolakan/limit sebelum lookup, replay lintas isolate, dan withdrawal terminal.
+**Synthetic verification:** `test_event` tanpa efek samping, pembayaran dan aktivasi sintetis, penolakan/limit sebelum lookup, replay lintas isolate, dan withdrawal terminal. Fixture khusus memakai struktur respons Order API aktual dengan nilai sintetis. Pembayaran Rp49.000 dengan block cocok menulis tepat satu payment proof dan Resend dengan `message_id` berbeda tetap memakai proof yang sama, tanpa Order API lookup kedua. Voucher Rp0 dan Block ID `null` tidak menghasilkan proof atau paid entitlement.
 
 **Live observation:** Lynk Test URL mula-mula mendapat HTTP 302 dari Access. Dalam percobaan dengan pengecualian exact path, Lynk dan Pages mencatat HTTP 400. Webhook History kosong sehingga penyebab field yang gagal belum diketahui. Access sudah dipulihkan. Probe `test_event` di OpenAPI terpisah dari contoh `payment.received`. Handler menerima probe JSON tanpa signature sebelum membaca nominal atau mengakses D1 dan Order API. Tipe media yang berbeda, JSON rusak, atau probe bertanda tangan tanpa field pembayaran dapat menghasilkan HTTP 400 pada fixture, tanpa membuktikan penyebab respons live. [Bukti live PR #136](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/136#issuecomment-7674499513) · [Skema OpenAPI](https://api.lynk.id/openapi.yaml)
 
 Pada siklus diagnostik kandidat `4897933`, log yang bertepatan dengan satu klik **Test URL** mencatat POST `application/json`, signature hadir dan lolos verifikasi, JSON valid, event `payment.received`, lalu HTTP 503 setelah envelope pembayaran lolos. Langkah downstream yang gagal belum dikonfirmasi. Probe sintetis unsigned `test_event` mengembalikan HTTP 200. Bentuk event live yang tercatat berbeda dari probe yang dijelaskan OpenAPI; jangan menjadikan `payment.received` sebagai probe tanpa verifikasi. Fixture lokal menyalin seluruh struktur contoh Postman, menyintetiskan nilai identitas dan referensi, serta memverifikasi bahwa nominal penjual Rp72.000 dipakai untuk signature, terpisah dari Rp75.000 di Order API sintetis.
 
-**Pending live verification:** Ingress webhook, delivery bertanda tangan dan Resend, kecocokan paid checkout terhadap Order API dan email dashboard, refund/revocation operasional, serta akses pembeli tanpa Cloudflare Access. Alur refund tetap memakai withdrawal operator sampai kontrak event refund dikonfirmasi. Checkout berdiskon 100% belum didukung.
+**Pending live verification:** Payment proof untuk pembayaran nonnol dengan Block ID yang cocok, kecocokan email pembeli, refund/revocation operasional, serta akses pembeli tanpa Cloudflare Access. Alur refund tetap memakai withdrawal operator sampai kontrak event refund dikonfirmasi.

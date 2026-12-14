@@ -28,12 +28,15 @@ async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
 }, testConfig: Pick<LynkEnv, 'GT2_LYNK_TEST_UNTIL'> = {}) {
   const order = { order_id: scenario.reference, status: 'PAID', currency: 'IDR',
     total: scenario.orderTotal, grand_total: scenario.buyerTotal,
-    items: [{ block_id: config.GT2_LYNK_BLOCK_ID, product_type: 'digital', quantity: 1, price: scenario.unitPrice, variant: null }] };
+    created_at: '2026-01-01T00:00:00Z', expires_at: '2026-01-02T00:00:00Z',
+    payment: null, purchase_url: 'https://example.test/synthetic-purchase',
+    items: [{ block_id: config.GT2_LYNK_BLOCK_ID as string | null, name: 'Fixture GT2 Early Access',
+      product_type: 'digital', quantity: 1, price: scenario.unitPrice, variant: null }] };
   const lookup = vi.fn<typeof fetch>(async (input, init) => {
     expect(input).toBe('https://api.lynk.id/v1/orders/' + scenario.reference);
     expect(init).toMatchObject({ method: 'GET', redirect: 'error', cache: 'no-store' });
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + config.GT2_LYNK_API_KEY);
-    return Response.json({ status: 'success', code: 'ORDER_STATUS_OK', data: order });
+    return Response.json({ request_id: 'fixture-request', status: 'success', code: 'ORDER_STATUS_OK', message: 'Order found', data: order });
   });
   const env = { ...config, GT2_LYNK_MIN_IDR: scenario.minimumIdr, ...testConfig };
   const f = await customerFixture(undefined, undefined, { env, fetch: lookup }, admission);
@@ -223,6 +226,41 @@ it('allows resend after lookup failure and deduplicates concurrent delivery and 
   replay.data.message_id = 'fixture-msg-resend';
   expect((await f.webhook(replay)).status).toBe(200);
   expect(f.lookup).not.toHaveBeenCalled();
+});
+
+it('records exactly one proof for Rp49.000 with a matching Order API block across webhook retries', async () => {
+  const f = await fixture(undefined, {
+    reference: orderId, minimumIdr: '49000', unitPrice: 49000, orderTotal: 49000, buyerTotal: 49000,
+  });
+  const event = payload({ grandTotal: 46500, customerPay: 49000 });
+  const send = (isolate: number) => f.webhook(event, signature(46500, orderId, event.data.message_id), isolate);
+  const first = await send(0);
+  expect(first.status).toBe(200);
+  expect(await first.json()).toEqual({ result: 'verified' });
+  event.data.message_id = 'fixture-msg-49000-resent';
+  const replay = await send(1);
+  expect(replay.status).toBe(200);
+  expect(await replay.json()).toEqual({ result: 'verified' });
+  expect(f.lookup).toHaveBeenCalledTimes(1);
+  expect(f.metrics.mutations).toBe(1);
+  expect(f.evidence()).toHaveLength(1);
+  expect(f.db.prepare('SELECT * FROM gt2_orders').all()).toEqual([]);
+});
+
+it('leaves no paid proof or entitlement for a full voucher and never infers the block from its display name', async () => {
+  const f = await fixture(undefined, {
+    reference: orderId, minimumIdr: '49000', unitPrice: 49000, orderTotal: 0, buyerTotal: 0,
+  });
+  const sign = signature(0, orderId, 'fixture-msg-1');
+  expect((await f.webhook(payload({ grandTotal: 0, customerPay: 0 }), sign)).status).toBe(400);
+  expect(f.lookup).not.toHaveBeenCalled();
+  expect((await f.webhook(payload({ grandTotal: 0 }), sign)).status).toBe(403);
+  f.order.items[0].block_id = null;
+  const result = await f.webhook(payload({ grandTotal: 0 }), sign);
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ result: 'ignored' });
+  expect(f.evidence()).toEqual([]);
+  expect(f.db.prepare('SELECT * FROM gt2_orders').all()).toEqual([]);
 });
 
 it('binds a verified order to the owner-attested buyer and keeps withdrawal terminal across delivery replay', async () => {
