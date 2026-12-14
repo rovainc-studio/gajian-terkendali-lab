@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS gt2_lynk_issuance (
+  id TEXT PRIMARY KEY,
+  recipient_tag TEXT NOT NULL,
+  expires INTEGER NOT NULL
+) WITHOUT ROWID;
