@@ -406,7 +406,7 @@ it('caps anonymous traffic across subjects and stops ingress denial before any D
 
   for (const denied of [429, 503]) {
     const f = await fixture({ binding: { getByName: () => ({ fetch: async req => new Response(null, {
-      status: /\/(?:start|session-ingress)$/.test(req.url) ? 204 : denied,
+      status: new URL(req.url).pathname === '/proxy-ingress' ? denied : 204,
     }) }) } });
     f.shortGrant();
     const auth = await f.login(await f.sign());
@@ -423,7 +423,7 @@ it('caps anonymous traffic across subjects and stops ingress denial before any D
   expect(unbound.calls).toEqual(calls);
 });
 
-it('admits cookie-backed state, logout and callback through one bounded session lane before D1 across isolates', async () => {
+it('keeps legacy cookie traffic bounded before D1 across isolates', async () => {
   const gate = admissionFixture();
   const routes = (f: Awaited<ReturnType<typeof fixture>>) => {
     const cookie = SESSION + '=' + nonce();
@@ -454,6 +454,74 @@ it('admits cookie-backed state, logout and callback through one bounded session 
     expect(runtime.metrics).toEqual(before);
     expect(runtime.calls).toEqual(calls);
   }
+});
+
+it('reserves state, logout and OAuth capacity after the legacy daily budget is exhausted', async () => {
+  const gate = admissionFixture();
+  const f = await fixture(gate);
+  const auth = await f.login(await f.sign());
+  expect(gate.take('session-ingress')).toBe(true);
+  gate.db.prepare('UPDATE counters SET hits = ? WHERE id = ?').run(admissionLimits['session-ingress'].daily, 'session-ingress:day');
+  const state = (cookie: string) => f.handle(new Request(fixtureOrigin + '/auth/state', { headers: { Cookie: cookie } }), 1);
+  const before = { ...f.metrics };
+  expect((await state(SESSION + '=' + nonce())).status).toBe(429);
+  const tampered = auth.cookie.replace(/\.[^.]+$/, '.' + nonce());
+  expect((await state(tampered)).status).toBe(403);
+  expect(f.metrics).toEqual(before);
+  expect(await (await state(auth.cookie)).json()).toMatchObject({ authenticated: true });
+
+  const flow = await f.start();
+  const callback = f.authorize(new URL((await flow.json()).next));
+  const cookie = authorization(flow, FLOW);
+  const send = (url: URL, value = cookie) => f.handle(new Request(url, { headers: { Cookie: value } }), 1);
+  const wrongState = new URL(callback);
+  wrongState.searchParams.set('state', nonce());
+  const beforeCallback = { ...f.metrics }, calls = { ...f.calls };
+  expect((await send(wrongState)).headers.get('Location')).toBe('/?auth=license');
+  expect((await send(callback, cookie.replace(/\.[^.]+$/, '.' + nonce()))).headers.get('Location')).toBe('/?auth=license');
+  expect(f.metrics).toEqual(beforeCallback);
+  expect(f.calls).toEqual(calls);
+  const result = await send(callback);
+  expect(result.headers.get('Location')).toBe('/');
+  expect(f.calls.exchange).toBe(calls.exchange + 1);
+
+  const afterCallback = { ...f.metrics }, afterCalls = { ...f.calls };
+  gate.advance();
+  expect((await send(callback)).headers.get('Location')).toBe('/?auth=retry');
+  expect(f.metrics).toEqual(afterCallback);
+  expect(f.calls).toEqual(afterCalls);
+  const logout = await f.handle(new Request(fixtureOrigin + '/auth/logout', { method: 'POST',
+    headers: { Origin: fixtureOrigin, Cookie: auth.cookie, 'X-GT2-CSRF': auth.csrf } }), 1);
+  expect(logout.status).toBe(200);
+  expect(await (await state(auth.cookie)).json()).toEqual({ authenticated: false });
+});
+
+it('rejects expired proofs and closes verified lanes before D1 when admission denies or fails', async () => {
+  let deny: number | undefined;
+  const f = await fixture({ binding: { getByName: () => ({ fetch: async req => {
+    const lane = new URL(req.url).pathname;
+    return new Response(null, { status: lane === '/verified-session-ingress' || lane === '/verified-flow' ? deny ?? 204 : 204 });
+  } }) } });
+  const auth = await f.login(await f.sign());
+  const flow = await f.start();
+  const callback = f.authorize(new URL((await flow.json()).next));
+  const state = () => f.handle(new Request(fixtureOrigin + '/auth/state', { headers: { Cookie: auth.cookie } }), 1);
+  const logout = () => f.handle(new Request(fixtureOrigin + '/auth/logout', { method: 'POST',
+    headers: { Origin: fixtureOrigin, Cookie: auth.cookie, 'X-GT2-CSRF': auth.csrf } }), 1);
+  const complete = () => f.handle(new Request(callback, { headers: { Cookie: authorization(flow, FLOW) } }), 1);
+  const before = { ...f.metrics }, calls = { ...f.calls };
+  for (deny of [429, 503]) {
+    expect((await state()).status).toBe(deny);
+    expect((await logout()).status).toBe(deny);
+    expect((await complete()).headers.get('Location')).toBe('/?auth=retry');
+  }
+  deny = undefined;
+  f.advance(1_800_000);
+  expect(await (await state()).json()).toEqual({ authenticated: false });
+  expect((await logout()).status).toBe(200);
+  expect((await complete()).headers.get('Location')).toBe('/?auth=license');
+  expect(f.metrics).toEqual(before);
+  expect(f.calls).toEqual(calls);
 });
 
 it('shares the aggregate proxy budget across forged cookies, methods and isolates before D1', async () => {

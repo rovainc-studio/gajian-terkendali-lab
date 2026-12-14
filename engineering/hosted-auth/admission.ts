@@ -6,7 +6,9 @@ export interface AdmissionBinding {
 export const admissionLimits = {
   start: { daily: 1_500, minute: 24, subject: 6 },
   'proxy-ingress': { daily: 20_000, minute: 420 },
-  'session-ingress': { daily: 9_000, minute: 144 },
+  'session-ingress': { daily: 180, minute: 12 },
+  'verified-session-ingress': { daily: 2_800, minute: 96 },
+  'verified-flow': { daily: 1_680, minute: 144 },
   'lynk-ingress': { daily: 120, minute: 12 },
   proxy: { subject: 360 },
 } as const;

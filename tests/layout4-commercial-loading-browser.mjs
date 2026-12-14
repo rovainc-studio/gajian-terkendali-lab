@@ -100,6 +100,7 @@ try {
   const { SheetsProvider, OWNER } = await vite.ssrLoadModule('/layout4-daily-rest/provider-fixture.ts');
   const { hash } = await vite.ssrLoadModule('/engineering/layout4/wire.ts');
   const { RestProofWorkbook } = await vite.ssrLoadModule('/engineering/layout4/sheets-proof/workbook.ts');
+  const { GOOGLE_PROXY, GOOGLE_TARGET_HEADER } = await vite.ssrLoadModule('/engineering/hosted-auth/google-transport.ts');
   const { opening } = await vite.ssrLoadModule('/tests/layout4/fixtures.ts');
   const owner = hash('gt2-hosted-alpha:' + new SheetsProvider().principal);
   const run = [owner.slice(0, 8), owner.slice(8, 12), owner.slice(12, 16), owner.slice(16, 20), owner.slice(20, 32)].join('-');
@@ -113,12 +114,18 @@ try {
         return route.fulfill({ json: { authenticated: true, csrf: 'a'.repeat(43), owner, expiresAt: Date.now() + 900_000 } });
       }
       const request = route.request();
-      const path = url.pathname.slice('/auth/google'.length);
+      assert.equal(url.pathname, GOOGLE_PROXY);
+      assert.equal(url.search, '');
+      const header = await request.headerValue(GOOGLE_TARGET_HEADER);
+      assert.ok(header);
+      const target = decodeURIComponent(header);
+      assert.match(target, /^\/(?:drive\/v3|v4\/spreadsheets)\//);
+      const path = target.split('?')[0];
       if (path === '/drive/v3/files') await discovery.wait();
       const channel = path.startsWith('/drive/') ? 'drive' : 'reads';
       const host = channel === 'drive' ? 'www.googleapis.com' : 'sheets.googleapis.com';
       assert.equal(request.method(), path.endsWith(':getByDataFilter') ? 'POST' : 'GET');
-      return route.fulfill({ json: await provider.send({ channel, url: 'https://' + host + path + url.search,
+      return route.fulfill({ json: await provider.send({ channel, url: 'https://' + host + target,
         body: request.postData() ?? undefined }) });
     },
   );

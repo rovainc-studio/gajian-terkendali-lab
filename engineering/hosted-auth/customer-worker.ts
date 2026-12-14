@@ -1,6 +1,7 @@
 import { customerIdentity, emailPattern } from './customer-identity';
 import { admit, admitStart } from './admission';
 import type { AdmissionBinding } from './admission';
+import { issueCustomerCookie, readCustomerCookie, verifyCustomerCookie } from './customer-cookie';
 import { googleTarget, gridFilters, gridTopology, parseBody, readCustomerBody, requestField, sheetBatch, sheetsRead } from './customer-google';
 import { GOOGLE_PROXY } from './google-transport';
 import { createContract, listContract, workbookAccess } from './customer-workbook';
@@ -14,7 +15,7 @@ import { driveIdentity, googleOAuth } from './google';
 import { acceptLynkWebhook, acknowledgeLynkTest } from './lynk';
 import type { LynkEnv } from './lynk';
 import { AuthError, FLOW, FLOW_SECONDS, SESSION, SESSION_SECONDS, cookie, digest, encryptionKey, equalNonce,
-  hostedOwner, jsonResponse, nonce, noncePattern, readCookie, seal, unseal } from './security';
+  hostedOwner, jsonResponse, nonce, noncePattern, seal, unseal } from './security';
 import { authStore } from './store';
 import type { Flow, Session, SessionDatabase } from './store';
 
@@ -80,21 +81,40 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         throw new AuthError(403);
       }
       const target = proxy ? googleTarget(request, url) : undefined;
-      const sessionCookie = route === 'POST /auth/order-withdrawal' ? undefined : readCookie(request, SESSION);
+      const sessionCookie = route === 'POST /auth/order-withdrawal' ? undefined : readCustomerCookie(request, SESSION);
       const state = route === 'GET /auth/state';
       const logout = route === 'POST /auth/logout';
-      const callback = route === 'GET /auth/callback';
-      const flowCookie = callback ? readCookie(request, FLOW) : undefined;
       if (!sessionCookie && state) return json({ authenticated: false });
       if (!sessionCookie && logout) return signedOut();
-      if (callback && !flowCookie && !sessionCookie) throw new AuthError(403);
       if (target) {
         if (!sessionCookie) throw new AuthError(401);
         if (!noncePattern.test(request.headers.get('X-GT2-CSRF') ?? '')) throw new AuthError(403);
         // Reserve from one shared bucket before a session cookie can trigger any D1 work.
         await admit(env.GT2_ADMISSION, 'proxy-ingress');
       }
-      if (state || logout || callback) await admit(env.GT2_ADMISSION, 'session-ingress');
+      if ((state || logout) && sessionCookie) {
+        const legacy = noncePattern.test(sessionCookie);
+        if (!legacy && !await verifyCustomerCookie(sessionCookie, env.GT2_AUTH_KEY, origin, SESSION, now())) {
+          return logout ? signedOut() : json({ authenticated: false });
+        }
+        await admit(env.GT2_ADMISSION, legacy ? 'session-ingress' : 'verified-session-ingress');
+      }
+      let callback: { id: string; state: string; code: string } | undefined;
+      if (route === 'GET /auth/callback') {
+        const flowCookie = readCustomerCookie(request, FLOW);
+        const state = url.searchParams.get('state');
+        const code = url.searchParams.get('code');
+        if (!flowCookie || !state || !noncePattern.test(state) || !code || !/^[!-~]{1,2048}$/.test(code) ||
+            url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1) throw new AuthError(403);
+        const legacy = noncePattern.test(flowCookie);
+        if (!legacy && !await verifyCustomerCookie(flowCookie, env.GT2_AUTH_KEY, origin, FLOW, now(), state)) {
+          throw new AuthError(403);
+        }
+        const id = await digest(flowCookie);
+        if (legacy) await admit(env.GT2_ADMISSION, 'session-ingress');
+        else await admit(env.GT2_ADMISSION, 'verified-flow', id);
+        callback = { id, state, code };
+      }
       const configuredOwner = env.GT2_COMPLIMENTARY_OWNER_EMAIL?.toLowerCase();
       const complimentaryEmail = origin === complimentaryOrigin && configuredOwner && configuredOwner.length <= 254 &&
         emailPattern.test(configuredOwner) ? configuredOwner : undefined;
@@ -142,23 +162,21 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
           }
         }
         if (active && !await store.logout(active.id, active.identity)) throw new AuthError(503);
-        const flowCookie = nonce(), state = nonce(), verifier = nonce(), loginNonce = nonce();
+        const state = nonce(), verifier = nonce(), loginNonce = nonce();
+        const expires = now() + FLOW_SECONDS * 1000;
+        const flowCookie = await issueCustomerCookie(env.GT2_AUTH_KEY, origin, FLOW, expires, state);
         const flow: Flow = { id: await digest(flowCookie), identity: FLOW_IDENTITY, state: await digest(state),
-          verifier: '', previous: null, expires: now() + FLOW_SECONDS * 1000 };
+          verifier: '', previous: null, expires };
         flow.verifier = await seal(key, JSON.stringify({ verifier, loginNonce, receipt }), flowContext(flow));
         if (!await store.start(flow, now())) throw new AuthError(503);
         return json({ next: google.authorize(state, await digest(verifier), loginNonce) }, 200, [cookie(FLOW, flowCookie, FLOW_SECONDS), ...(active ? [cookie(SESSION, '', 0)] : [])]);
       }
       if (callback) {
         if (active) throw new AuthError(409);
-        const state = url.searchParams.get('state');
-        const code = url.searchParams.get('code');
-        if (!flowCookie || !state || !noncePattern.test(state) || !code || !/^[!-~]{1,2048}$/.test(code) ||
-            url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1) throw new AuthError(403);
-        const flow = await store.consumeFlow(await digest(flowCookie), FLOW_IDENTITY, await digest(state), null, now());
+        const flow = await store.consumeFlow(callback.id, FLOW_IDENTITY, await digest(callback.state), null, now());
         if (!flow) throw new AuthError(403);
         const { verifier, loginNonce, receipt } = JSON.parse(await unseal(key, flow.verifier, flowContext(flow)));
-        const grant = await google.exchangeCode(code, verifier);
+        const grant = await google.exchangeCode(callback.code, verifier);
         const identity = await verifyGoogle(grant.idToken, loginNonce, grant.token);
         const drive = await driveIdentity(grant.token, fetcher);
         if (drive.email !== identity.email || flow.expires <= now()) throw new AuthError(403);
@@ -175,9 +193,10 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
           if (!bound) throw new AuthError(403);
         }
         if (!await licenses.active(identity.id, now())) throw new AuthError(403);
-        const freshCookie = nonce();
+        const expires = now() + SESSION_SECONDS * 1000;
+        const freshCookie = await issueCustomerCookie(env.GT2_AUTH_KEY, origin, SESSION, expires);
         const next: Session = { id: await digest(freshCookie), identity: identity.id, owner: await hostedOwner(drive.owner),
-          csrf: nonce(), sealed: '', expires: now() + SESSION_SECONDS * 1000 };
+          csrf: nonce(), sealed: '', expires };
         const credential: Credential = { token: grant.token, refresh: grant.refresh!, expiresAt: grant.expiresAt };
         next.sealed = await seal(key, JSON.stringify(credential), sessionContext(next));
         if (!await store.rotate(next, null, now())) throw new AuthError(503);

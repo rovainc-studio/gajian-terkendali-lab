@@ -1,6 +1,6 @@
 import { admissionLimits, isAggregateAdmission } from './admission';
 import type { AdmissionLane } from './admission';
-import { noncePattern } from './security';
+import { FLOW_SECONDS, noncePattern } from './security';
 
 type Row = { expires: number; hits: number };
 type Counter = { id: string; expires: number; limit: number };
@@ -30,6 +30,12 @@ export class CustomerAdmission {
       counters.push({ id: lane + ':' + subject, expires: minute, limit: admissionLimits[lane].subject });
     }
     return storage.transactionSync(() => {
+      // A public start yields one callback reservation, even across minute or UTC-day boundaries.
+      const flow = lane === 'verified-flow' ? lane + ':' + subject : undefined;
+      if (flow) {
+        const [row] = sql.exec<Row>('SELECT expires, hits FROM counters WHERE id = ?', flow);
+        if (row && row.expires > now) return false;
+      }
       let cleanup = false;
       for (const [index, counter] of counters.entries()) {
         const [row] = sql.exec<Row>('SELECT expires, hits FROM counters WHERE id = ?', counter.id);
@@ -43,6 +49,7 @@ export class CustomerAdmission {
           ON CONFLICT(id) DO UPDATE SET hits = CASE WHEN expires = excluded.expires THEN hits + 1 ELSE 1 END,
           expires = excluded.expires`, counter.id, counter.expires);
       }
+      if (flow) sql.exec('INSERT OR REPLACE INTO counters (id, expires, hits) VALUES (?, ?, 1)', flow, now + FLOW_SECONDS * 1000);
       return true;
     });
   }

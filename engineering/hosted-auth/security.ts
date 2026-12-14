@@ -45,12 +45,12 @@ export function cookie(name: string, value: string, seconds: number): string {
   return name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + seconds;
 }
 
-export function readCookie(request: Request, name: string): string | undefined {
+export function readCookie(request: Request, name: string, pattern = noncePattern): string | undefined {
   const values = (request.headers.get('cookie') ?? '').split(';').map(part => part.trim())
     .filter(part => part.startsWith(name + '='));
   if (values.length > 1) throw new AuthError(403);
   const value = values[0]?.slice(name.length + 1);
-  return value && noncePattern.test(value) ? value : undefined;
+  return value && pattern.test(value) ? value : undefined;
 }
 
 export async function encryptionKey(raw: string): Promise<CryptoKey> {
