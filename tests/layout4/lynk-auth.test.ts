@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import type { AdmissionBinding } from '../../engineering/hosted-auth/admission';
-import { lynkIssuance, lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
+import { lynkIssuance, lynkProductAttestationSql, lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
 import type { LynkEnv } from '../../engineering/hosted-auth/lynk';
 import { FLOW, SESSION } from '../../engineering/hosted-auth/security';
 import { customerFixture, fixtureEmail, fixtureOrigin } from './customer-auth-fixture';
@@ -39,6 +39,7 @@ async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
   });
   const env = { ...config, ...testConfig };
   const f = await customerFixture(undefined, undefined, { env, fetch: lookup }, admission);
+  f.db.exec(readFileSync(new URL('../../engineering/hosted-auth/lynk-product-attestation-schema.sql', import.meta.url), 'utf8'));
   function post(path: string, body: string, sig?: string, isolate = 0, origin = fixtureOrigin, contentType = 'application/json') {
     const headers = new Headers({ 'Content-Type': contentType });
     if (sig !== undefined) headers.set('X-Lynk-Signature', sig);
@@ -290,6 +291,73 @@ it('leaves no proof or key when a PAID full voucher has a null block without tru
   expect(f.db.prepare(issue.sql).get()).toBeUndefined();
   expect((await f.start()).status).toBe(403);
   expect(f.db.prepare('SELECT * FROM gt2_orders').all()).toEqual([]);
+});
+
+const attestationHash = 'a'.repeat(64);
+const fullVoucher = { reference: orderId, unitPrice: 49000, orderTotal: 0, buyerTotal: 0 };
+
+it('uses a merchant attestation only with authentic delivery and live PAID evidence, then retains issuer deduplication', async () => {
+  const f = await fixture(undefined, fullVoucher);
+  f.db.exec(readFileSync(new URL('../../engineering/hosted-auth/lynk-issuance-schema.sql', import.meta.url), 'utf8'));
+  f.order.items[0].block_id = null;
+  const sql = lynkProductAttestationSql(orderId, config.GT2_LYNK_BLOCK_ID, attestationHash, 49000, 0, 0);
+  expect(sql).not.toContain(orderId);
+  expect(f.db.prepare(sql).get()).toHaveProperty('id');
+  expect(f.db.prepare(sql).get()).toBeUndefined();
+  const issue = lynkIssuance(f.orderKey, orderId, fixtureEmail, 'activate');
+  expect(f.db.prepare(issue.sql).get()).toBeUndefined();
+
+  const event = payload({ grandTotal: 0, customerPay: 0 });
+  const send = (isolate = 0) => f.webhook(event, signature(0, orderId, event.data.message_id), isolate);
+  expect((await f.webhook(event, '0'.repeat(64))).status).toBe(403);
+  expect(f.lookup).not.toHaveBeenCalled();
+  f.order.status = 'PENDING';
+  expect((await send()).status).toBe(503);
+  f.order.status = 'PAID';
+  f.order.items[0].block_id = 'other-known-block';
+  expect(await (await send()).json()).toEqual({ result: 'ignored' });
+  f.order.items[0].block_id = null;
+  f.order.items[0].quantity = 2;
+  expect((await send()).status).toBe(403);
+  f.order.items[0].quantity = 1;
+  f.order.total = f.order.grand_total = event.data.message_data.totals.customerPay = 1;
+  expect(await (await send()).json()).toEqual({ result: 'ignored' });
+  expect(f.evidence()).toEqual([]);
+
+  f.order.total = f.order.grand_total = event.data.message_data.totals.customerPay = 0;
+  const replies = await Promise.all([send(), send(1)]);
+  expect(await Promise.all(replies.map(reply => reply.json()))).toEqual([{ result: 'verified' }, { result: 'verified' }]);
+  expect(f.evidence()).toHaveLength(1);
+  const confirmation = String(f.db.prepare(issue.sql).get()?.confirmation);
+  expect(f.db.prepare(issue.sql).get()).toEqual({ confirmation });
+  const code = issue.sign(confirmation, f.now());
+  expect((await f.callback(await f.start(code))).headers.get('Location')).toBe('/');
+  expect(f.db.prepare(issue.sql).get()).toBeUndefined();
+});
+
+it('rejects attestation for another order, amount, block, expired evidence, or a withdrawn order', async () => {
+  const f = await fixture(undefined, fullVoucher);
+  f.order.items[0].block_id = null;
+  const event = payload({ grandTotal: 0, customerPay: 0 });
+  const send = () => f.webhook(event, signature(0, orderId, event.data.message_id), 1);
+  const attest = (reference: string, block = config.GT2_LYNK_BLOCK_ID, price = 49000) =>
+    f.db.prepare(lynkProductAttestationSql(reference, block, attestationHash, price, 0, 0)).get();
+  const expire = () => f.db.exec('UPDATE gt2_lynk_product_attestations SET expires = unixepoch()');
+  expect(() => lynkProductAttestationSql("x';", config.GT2_LYNK_BLOCK_ID, attestationHash, 49000, 0, 0)).toThrow();
+  expect(() => lynkProductAttestationSql(orderId, config.GT2_LYNK_BLOCK_ID, attestationHash, 49000, 1, 0)).toThrow();
+  attest('another-order');
+  expect(await (await send()).json()).toEqual({ result: 'ignored' });
+  attest(orderId, 'different-block');
+  expect(await (await send()).json()).toEqual({ result: 'ignored' });
+  expire();
+  attest(orderId, config.GT2_LYNK_BLOCK_ID, 1);
+  expect(await (await send()).json()).toEqual({ result: 'ignored' });
+  expire();
+  expect(await (await send()).json()).toEqual({ result: 'ignored' });
+  attest(orderId);
+  expect((await f.withdraw('revoked')).status).toBe(200);
+  expect(await (await send()).json()).toEqual({ result: 'ignored' });
+  expect(f.evidence()).toEqual([]);
 });
 
 it('binds a verified order to the owner-attested buyer and keeps withdrawal terminal across delivery replay', async () => {
