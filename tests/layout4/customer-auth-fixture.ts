@@ -127,7 +127,7 @@ export async function customerFixture(provider?: (input: string, init?: RequestI
     const payload = 'v1.' + encode(receipt);
     return payload + '.' + base64url(new Uint8Array(await crypto.subtle.sign('HMAC', order, encoder.encode(payload))));
   }
-  return { ...sql, handle, authorize, sign, calls, orderKey: env.GT2_ORDER_KEY, now, origin,
+  return { ...sql, handle, authorize, sign, calls, authKey: env.GT2_AUTH_KEY, orderKey: env.GT2_ORDER_KEY, now, origin,
     configureComplimentaryOwner: (email?: string) => { env.GT2_COMPLIMENTARY_OWNER_EMAIL = email; },
     advance: (ms: number) => { delta += ms; },
     shortGrant: () => { tokenLife = 30; }, rejectRefresh: () => { rejectRefresh = true; },

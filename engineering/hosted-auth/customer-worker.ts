@@ -1,7 +1,7 @@
 import { customerIdentity, emailPattern } from './customer-identity';
 import { admit, admitStart } from './admission';
 import type { AdmissionBinding } from './admission';
-import { issueCustomerCookie, readCustomerCookie, verifyCustomerCookie } from './customer-cookie';
+import { customerCookie, issueCustomerCookie } from './customer-cookie';
 import { googleTarget, gridFilters, gridTopology, parseBody, readCustomerBody, requestField, sheetBatch, sheetsRead } from './customer-google';
 import { GOOGLE_PROXY } from './google-transport';
 import { createContract, listContract, workbookAccess } from './customer-workbook';
@@ -71,21 +71,22 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       if (route === 'POST /auth/lynk/webhook') {
         return json({ result: await acceptLynkWebhook(request, env, fetcher) });
       }
-      let startReceipt: string | undefined;
-      if (route === 'POST /auth/start') {
-        if (request.headers.get('Origin') !== origin) throw new AuthError(403);
-        startReceipt = await requestField(request, 'receipt');
-        await admitStart(env.GT2_ADMISSION, request, env.GT2_AUTH_KEY);
-      }
       if (request.method === 'POST' && route !== 'POST /auth/order-withdrawal' && request.headers.get('Origin') !== origin) {
         throw new AuthError(403);
       }
       const target = proxy ? googleTarget(request, url) : undefined;
-      const sessionCookie = route === 'POST /auth/order-withdrawal' ? undefined : readCustomerCookie(request, SESSION);
+      const sessionCookie = route === 'POST /auth/order-withdrawal' ? undefined :
+        await customerCookie(request, SESSION, env.GT2_AUTH_KEY, origin, now());
       const state = route === 'GET /auth/state';
       const logout = route === 'POST /auth/logout';
       if (!sessionCookie && state) return json({ authenticated: false });
       if (!sessionCookie && logout) return signedOut();
+      const sessionId = sessionCookie && await digest(sessionCookie.value);
+      let startReceipt: string | undefined;
+      if (route === 'POST /auth/start') {
+        startReceipt = await requestField(request, 'receipt');
+        await admitStart(env.GT2_ADMISSION, request, env.GT2_AUTH_KEY);
+      }
       if (target) {
         if (!sessionCookie) throw new AuthError(401);
         if (!noncePattern.test(request.headers.get('X-GT2-CSRF') ?? '')) throw new AuthError(403);
@@ -93,25 +94,19 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         await admit(env.GT2_ADMISSION, 'proxy-ingress');
       }
       if ((state || logout) && sessionCookie) {
-        const legacy = noncePattern.test(sessionCookie);
-        if (!legacy && !await verifyCustomerCookie(sessionCookie, env.GT2_AUTH_KEY, origin, SESSION, now())) {
-          return logout ? signedOut() : json({ authenticated: false });
-        }
-        await admit(env.GT2_ADMISSION, legacy ? 'session-ingress' : 'verified-session-ingress');
+        if (sessionCookie.legacy) await admit(env.GT2_ADMISSION, 'session-ingress');
+        else await admit(env.GT2_ADMISSION, logout ? 'verified-logout' : 'verified-state', sessionId);
       }
       let callback: { id: string; state: string; code: string } | undefined;
       if (route === 'GET /auth/callback') {
-        const flowCookie = readCustomerCookie(request, FLOW);
         const state = url.searchParams.get('state');
         const code = url.searchParams.get('code');
-        if (!flowCookie || !state || !noncePattern.test(state) || !code || !/^[!-~]{1,2048}$/.test(code) ||
+        if (!state || !noncePattern.test(state) || !code || !/^[!-~]{1,2048}$/.test(code) ||
             url.searchParams.getAll('state').length !== 1 || url.searchParams.getAll('code').length !== 1) throw new AuthError(403);
-        const legacy = noncePattern.test(flowCookie);
-        if (!legacy && !await verifyCustomerCookie(flowCookie, env.GT2_AUTH_KEY, origin, FLOW, now(), state)) {
-          throw new AuthError(403);
-        }
-        const id = await digest(flowCookie);
-        if (legacy) await admit(env.GT2_ADMISSION, 'session-ingress');
+        const flowCookie = await customerCookie(request, FLOW, env.GT2_AUTH_KEY, origin, now(), state);
+        if (!flowCookie) throw new AuthError(403);
+        const id = await digest(flowCookie.value);
+        if (flowCookie.legacy) await admit(env.GT2_ADMISSION, 'session-ingress');
         else await admit(env.GT2_ADMISSION, 'verified-flow', id);
         callback = { id, state, code };
       }
@@ -133,7 +128,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         return json({ accepted: true });
       }
       const store = authStore(env.GT2_AUTH_DB);
-      const active = sessionCookie ? await store.customerSession(await digest(sessionCookie), now()) : null;
+      const active = sessionId ? await store.customerSession(sessionId, now()) : null;
       if (state) {
         if (!active) return json({ authenticated: false });
         if (!await licenses.active(active.identity, now())) return json({ authenticated: false, csrf: active.csrf });

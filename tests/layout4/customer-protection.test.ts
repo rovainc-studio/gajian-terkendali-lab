@@ -5,7 +5,7 @@ import { admissionLimits } from '../../engineering/hosted-auth/admission';
 import type { AdmissionBinding, AdmissionLane } from '../../engineering/hosted-auth/admission';
 import { bootstrapFields, controlFields, permissionsFields } from '../../engineering/hosted-auth/customer-google';
 import { GOOGLE_PROXY, GOOGLE_TARGET_HEADER } from '../../engineering/hosted-auth/google-transport';
-import { FLOW, SESSION, nonce } from '../../engineering/hosted-auth/security';
+import { FLOW, SESSION, digest as cookieDigest, encryptionKey, nonce, seal, unseal } from '../../engineering/hosted-auth/security';
 import { hostedVolumeStorage, volumeSeedRange } from '../../engineering/journal-continuity/hosted-volume-storage';
 import { reserve } from '../../engineering/journal-continuity/transition';
 import { appProperties, batchCall, gridFields, readRequest, topology, topologyFields } from '../../engineering/layout4/sheets-proof/protocol';
@@ -123,10 +123,10 @@ async function fixture(admission?: { binding?: AdmissionBinding }, providerOverr
     method: 'POST', headers: { Origin: fixtureOrigin, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
     body: JSON.stringify({ receipt }),
   }), isolate);
-  async function login(receipt: string, isolate = 0) {
+  async function login(receipt: string, isolate = 0, claims = {}) {
     const flow = await start(receipt, '192.0.2.8', isolate);
     expect(flow.status).toBe(200);
-    const next = f.authorize(new URL((await flow.json()).next));
+    const next = f.authorize(new URL((await flow.json()).next), claims);
     const result = await f.handle(new Request(next, { headers: { Cookie: authorization(flow, FLOW) } }), isolate);
     expect(result.headers.get('location')).toBe('/');
     const cookie = authorization(result, SESSION);
@@ -473,7 +473,7 @@ it('reserves state, logout and OAuth capacity after the legacy daily budget is e
   const flow = await f.start();
   const callback = f.authorize(new URL((await flow.json()).next));
   const cookie = authorization(flow, FLOW);
-  const send = (url: URL, value = cookie) => f.handle(new Request(url, { headers: { Cookie: value } }), 1);
+  const send = (url: URL, value = cookie, isolate = 1) => f.handle(new Request(url, { headers: { Cookie: value } }), isolate);
   const wrongState = new URL(callback);
   wrongState.searchParams.set('state', nonce());
   const beforeCallback = { ...f.metrics }, calls = { ...f.calls };
@@ -481,8 +481,8 @@ it('reserves state, logout and OAuth capacity after the legacy daily budget is e
   expect((await send(callback, cookie.replace(/\.[^.]+$/, '.' + nonce()))).headers.get('Location')).toBe('/?auth=license');
   expect(f.metrics).toEqual(beforeCallback);
   expect(f.calls).toEqual(calls);
-  const result = await send(callback);
-  expect(result.headers.get('Location')).toBe('/');
+  const results = await Promise.all([send(callback), send(callback, cookie, 0)]);
+  expect(results.map(result => result.headers.get('Location')).sort()).toEqual(['/', '/?auth=retry']);
   expect(f.calls.exchange).toBe(calls.exchange + 1);
 
   const afterCallback = { ...f.metrics }, afterCalls = { ...f.calls };
@@ -500,7 +500,7 @@ it('rejects expired proofs and closes verified lanes before D1 when admission de
   let deny: number | undefined;
   const f = await fixture({ binding: { getByName: () => ({ fetch: async req => {
     const lane = new URL(req.url).pathname;
-    return new Response(null, { status: lane === '/verified-session-ingress' || lane === '/verified-flow' ? deny ?? 204 : 204 });
+    return new Response(null, { status: lane.startsWith('/verified-') ? deny ?? 204 : 204 });
   } }) } });
   const auth = await f.login(await f.sign());
   const flow = await f.start();
@@ -522,6 +522,98 @@ it('rejects expired proofs and closes verified lanes before D1 when admission de
   expect((await complete()).headers.get('Location')).toBe('/?auth=license');
   expect(f.metrics).toEqual(before);
   expect(f.calls).toEqual(calls);
+});
+
+it('limits verified sessions separately and reserves logout capacity when state is saturated', async () => {
+  const gate = admissionFixture();
+  const f = await fixture(gate);
+  const a = await f.login(await f.sign());
+  const b = await f.login(await f.sign({ order: 'lynk.other-customer' }), 1, { sub: 'other-customer' });
+  const state = (cookie: string, isolate = 0) =>
+    f.handle(new Request(fixtureOrigin + '/auth/state', { headers: { Cookie: cookie } }), isolate);
+  const logout = ({ cookie, csrf }: typeof a, isolate = 1) =>
+    f.handle(new Request(fixtureOrigin + '/auth/logout', { method: 'POST',
+      headers: { Origin: fixtureOrigin, Cookie: cookie, 'X-GT2-CSRF': csrf } }), isolate);
+  const receipt = await f.sign({ purpose: 'withdraw', status: 'revoked' });
+  expect((await f.handle(new Request(fixtureOrigin + '/auth/order-withdrawal', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ receipt }) }))).status).toBe(200);
+  expect(await (await state(a.cookie)).json()).toMatchObject({ authenticated: false });
+  expect((await f.proxy(a, topology(root).url)).status).toBe(401);
+  expect((await logout(a)).status).toBe(200);
+  for (let i = 2; i < admissionLimits['verified-state'].perSession; i++) {
+    expect(await (await state(a.cookie, i % 2)).json()).toEqual({ authenticated: false });
+  }
+  for (let i = 1; i < admissionLimits['verified-logout'].perSession; i++) expect((await logout(a, i % 2)).status).toBe(200);
+  gate.advance();
+  const before = { ...f.metrics }, calls = { ...f.calls };
+  expect((await state(a.cookie, 1)).status).toBe(429);
+  expect((await logout(a, 0)).status).toBe(429);
+  expect(f.metrics).toEqual(before);
+  expect(f.calls).toEqual(calls);
+  expect(await (await state(b.cookie, 1)).json()).toMatchObject({ authenticated: true });
+  gate.db.prepare('UPDATE counters SET hits = ? WHERE id = ?').run(admissionLimits['verified-state'].daily, 'verified-state:day');
+  const saturated = { ...f.metrics };
+  expect((await state(b.cookie)).status).toBe(429);
+  expect(f.metrics).toEqual(saturated);
+  expect((await logout(b)).status).toBe(200);
+  gate.db.prepare('UPDATE counters SET hits = ? WHERE id = ?').run(admissionLimits['verified-logout'].daily, 'verified-logout:day');
+  const afterLogout = { ...f.metrics };
+  expect((await logout(b)).status).toBe(429);
+  expect(f.metrics).toEqual(afterLogout);
+});
+
+it('validates session cookies before lookup on proxy, reconnect and callback without breaking expired-session recovery', async () => {
+  const f = await fixture();
+  const auth = await f.login(await f.sign());
+  f.advance(1_800_001);
+  const flow = await f.start();
+  const callback = f.authorize(new URL((await flow.json()).next));
+  const reconnect = (cookie: string) => f.handle(new Request(fixtureOrigin + '/auth/start', { method: 'POST',
+    headers: { Origin: fixtureOrigin, Cookie: cookie, 'X-GT2-CSRF': auth.csrf, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ receipt: '' }) }), 1);
+  const complete = (cookie: string) => f.handle(new Request(callback, {
+    headers: { Cookie: cookie + '; ' + authorization(flow, FLOW) },
+  }), 1);
+  const before = { ...f.metrics };
+  for (const cookie of [auth.cookie.replace(/\.[^.]+$/, '.' + nonce()), SESSION + '=v1.' + nonce()]) {
+    expect((await f.proxy({ ...auth, cookie }, topology(root).url)).status).toBe(403);
+    expect((await reconnect(cookie)).status).toBe(403);
+    expect((await complete(cookie)).headers.get('Location')).toBe('/?auth=license');
+  }
+  expect((await f.proxy(auth, topology(root).url)).status).toBe(401);
+  expect(f.metrics).toEqual(before);
+  expect((await reconnect(auth.cookie)).status).toBe(200);
+  expect(f.metrics.selects).toBe(before.selects);
+  // The expired row is already cleaned up by start. A lookup would still have been counted.
+  const priorCallback = { ...f.metrics };
+  expect((await complete(auth.cookie)).headers.get('Location')).toBe('/');
+  expect(f.metrics.selects).toBe(priorCallback.selects + 1); // entitlement only
+});
+
+it('continues to restore and log out legacy sessions and consume pending legacy flows', async () => {
+  const f = await fixture(admissionFixture());
+  const auth = await f.login(await f.sign());
+  const legacySession = nonce();
+  const signedId = await cookieDigest(auth.cookie.slice(SESSION.length + 1));
+  f.db.prepare('UPDATE gt2_auth_sessions SET id = ? WHERE id = ?').run(await cookieDigest(legacySession), signedId);
+  const cookie = SESSION + '=' + legacySession;
+  expect(await (await f.handle(new Request(fixtureOrigin + '/auth/state', { headers: { Cookie: cookie } }), 1)).json())
+    .toMatchObject({ authenticated: true, csrf: auth.csrf });
+  expect((await f.handle(new Request(fixtureOrigin + '/auth/logout', { method: 'POST',
+    headers: { Origin: fixtureOrigin, Cookie: cookie, 'X-GT2-CSRF': auth.csrf } }), 1)).status).toBe(200);
+
+  const start = await f.start();
+  const callback = f.authorize(new URL((await start.json()).next));
+  const id = await cookieDigest(authorization(start, FLOW).slice(FLOW.length + 1));
+  const flow = f.db.prepare('SELECT state, verifier, expires FROM gt2_auth_flows WHERE id = ?').get(id) as
+    { state: string; verifier: string; expires: number };
+  const key = await encryptionKey(f.authKey);
+  const plaintext = await unseal(key, flow.verifier, ['gt2-customer-flow-v1', id, flow.state, flow.expires]);
+  const legacyFlow = nonce();
+  const legacyId = await cookieDigest(legacyFlow);
+  const verifier = await seal(key, plaintext, ['gt2-customer-flow-v1', legacyId, flow.state, flow.expires]);
+  f.db.prepare('UPDATE gt2_auth_flows SET id = ?, verifier = ? WHERE id = ?').run(legacyId, verifier, id);
+  expect((await f.handle(new Request(callback, { headers: { Cookie: FLOW + '=' + legacyFlow } }), 1)).headers.get('Location')).toBe('/');
 });
 
 it('shares the aggregate proxy budget across forged cookies, methods and isolates before D1', async () => {

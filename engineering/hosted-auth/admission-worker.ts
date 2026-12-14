@@ -1,9 +1,9 @@
 import { admissionLimits, isAggregateAdmission } from './admission';
 import type { AdmissionLane } from './admission';
-import { FLOW_SECONDS, noncePattern } from './security';
+import { FLOW_SECONDS, noncePattern, SESSION_SECONDS } from './security';
 
 type Row = { expires: number; hits: number };
-type Counter = { id: string; expires: number; limit: number };
+type Counter = { id: string; expires: number; limit: number; rolling?: boolean };
 interface Storage {
   sql: {
     exec<T extends Record<string, number>>(query: string, ...args: (string | number)[]): Iterable<T>;
@@ -29,6 +29,11 @@ export class CustomerAdmission {
     if (lane === 'start' || lane === 'proxy') {
       counters.push({ id: lane + ':' + subject, expires: minute, limit: admissionLimits[lane].subject });
     }
+    const limit = admissionLimits[lane];
+    if ('perSession' in limit) {
+      counters.push({ id: lane + ':' + subject, expires: now + SESSION_SECONDS * 1000,
+        limit: limit.perSession, rolling: true });
+    }
     return storage.transactionSync(() => {
       // A public start yields one callback reservation, even across minute or UTC-day boundaries.
       const flow = lane === 'verified-flow' ? lane + ':' + subject : undefined;
@@ -39,6 +44,8 @@ export class CustomerAdmission {
       let cleanup = false;
       for (const [index, counter] of counters.entries()) {
         const [row] = sql.exec<Row>('SELECT expires, hits FROM counters WHERE id = ?', counter.id);
+        // Keep a session's first window across minute and UTC-day boundaries.
+        if (counter.rolling && row && row.expires > now) counter.expires = row.expires;
         if (row?.expires === counter.expires && row.hits >= counter.limit) return false;
         if (index === 1 && row?.expires !== minute) cleanup = true;
       }
