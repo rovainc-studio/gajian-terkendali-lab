@@ -2,8 +2,8 @@ import { archivePageFields, gridFields, hostedDiagnosticsFields, hostedTopologyF
 import { DENSE_COLUMNS, DENSE_ROWS } from '../layout4/sheets-grid';
 import { keys } from '../layout4/wire';
 import { AuthError } from './security';
+import { GOOGLE_PROXY, GOOGLE_TARGET_HEADER } from './google-transport';
 
-export const GOOGLE_PROXY = '/auth/google/';
 export const drive = 'https://www.googleapis.com/drive/v3/files';
 export const sheets = 'https://sheets.googleapis.com/v4/spreadsheets/';
 export const workbookId = /^[A-Za-z0-9_-]{15,150}$/;
@@ -27,8 +27,23 @@ function require(valid: unknown): asserts valid {
   if (!valid) throw new AuthError(400);
 }
 
-export function googleTarget(url: URL, method: string): Target {
-  const path = url.pathname.slice(GOOGLE_PROXY.length - 1);
+export function googleTarget(request: Request, route: URL): Target {
+  const header = request.headers.get(GOOGLE_TARGET_HEADER);
+  let relative;
+  if (route.pathname === GOOGLE_PROXY) {
+    require(!route.search && header && header.length <= 25_350);
+    try { relative = decodeURIComponent(header); } catch { throw new AuthError(400); }
+    require(encodeURIComponent(relative) === header);
+  } else {
+    // Old clients still use this form behind Access. It shares the same operation validator.
+    require(header === null);
+    relative = route.pathname.slice(GOOGLE_PROXY.length) + route.search;
+  }
+  require(relative.length <= 8450 && /^\/(?:drive\/v3\/|v4\/spreadsheets\/)/.test(relative));
+  const url = new URL(relative, route.origin);
+  const { pathname: path } = url;
+  require(path + url.search === relative);
+  const method = request.method;
   require(url.search.length <= 8192);
   const params = url.searchParams;
   const unique = new Set(params.keys());

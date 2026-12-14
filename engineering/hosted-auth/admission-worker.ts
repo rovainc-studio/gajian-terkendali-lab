@@ -1,4 +1,4 @@
-import { admissionLimits } from './admission';
+import { admissionLimits, isAggregateAdmission } from './admission';
 import type { AdmissionLane } from './admission';
 import { noncePattern } from './security';
 
@@ -48,12 +48,12 @@ export class CustomerAdmission {
   }
 
   async fetch(request: Request) {
-    const lane = new URL(request.url).pathname.slice(1);
-    if (request.method !== 'POST' || (lane !== 'start' && lane !== 'proxy-ingress' && lane !== 'proxy' && lane !== 'lynk-ingress')) {
+    const lane = new URL(request.url).pathname.slice(1) as AdmissionLane;
+    if (request.method !== 'POST' || !Object.hasOwn(admissionLimits, lane)) {
       return new Response(null, { status: 404 });
     }
     const subject = await request.text();
-    const aggregate = lane === 'proxy-ingress' || lane === 'lynk-ingress';
+    const aggregate = isAggregateAdmission(lane);
     if (aggregate ? subject !== '' : !noncePattern.test(subject)) return new Response(null, { status: 400 });
     return new Response(null, { status: this.take(lane, subject, Date.now()) ? 204 : 429 });
   }

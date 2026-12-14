@@ -1,7 +1,8 @@
 import { customerIdentity, emailPattern } from './customer-identity';
 import { admit, admitStart } from './admission';
 import type { AdmissionBinding } from './admission';
-import { GOOGLE_PROXY, googleTarget, gridFilters, gridTopology, parseBody, readCustomerBody, requestField, sheetBatch, sheetsRead } from './customer-google';
+import { googleTarget, gridFilters, gridTopology, parseBody, readCustomerBody, requestField, sheetBatch, sheetsRead } from './customer-google';
+import { GOOGLE_PROXY } from './google-transport';
 import { createContract, listContract, workbookAccess } from './customer-workbook';
 import { seedSheet, topology } from '../layout4/sheets-proof/protocol';
 import type { Send } from '../layout4/sheets-proof/protocol';
@@ -45,6 +46,8 @@ function json(value: unknown, status = 200, cookies: string[] = []) {
   return response;
 }
 
+const signedOut = () => json({ authenticated: false }, 200, [cookie(SESSION, '', 0), cookie(FLOW, '', 0)]);
+
 export function customerAuth(origin: string, clientId: string, fetcher: typeof fetch = fetch, now = Date.now) {
   const verifyGoogle = customerIdentity(clientId, fetcher, now);
 
@@ -54,7 +57,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
     try {
       if (url.origin !== origin) throw new AuthError(403);
       const route = request.method + ' ' + url.pathname;
-      const proxy = url.pathname.startsWith(GOOGLE_PROXY);
+      const proxy = url.pathname === GOOGLE_PROXY || url.pathname.startsWith(GOOGLE_PROXY + '/');
       if (!proxy && !['GET /auth/state', 'POST /auth/start', 'GET /auth/callback', 'POST /auth/logout',
         'POST /auth/order-withdrawal', 'POST /auth/lynk/webhook', 'POST /auth/lynk/test-url'].includes(route)) {
         return json({ error: 'Rute tidak tersedia.' }, 404);
@@ -76,14 +79,22 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       if (request.method === 'POST' && route !== 'POST /auth/order-withdrawal' && request.headers.get('Origin') !== origin) {
         throw new AuthError(403);
       }
-      const target = proxy ? googleTarget(url, request.method) : undefined;
+      const target = proxy ? googleTarget(request, url) : undefined;
       const sessionCookie = route === 'POST /auth/order-withdrawal' ? undefined : readCookie(request, SESSION);
+      const state = route === 'GET /auth/state';
+      const logout = route === 'POST /auth/logout';
+      const callback = route === 'GET /auth/callback';
+      const flowCookie = callback ? readCookie(request, FLOW) : undefined;
+      if (!sessionCookie && state) return json({ authenticated: false });
+      if (!sessionCookie && logout) return signedOut();
+      if (callback && !flowCookie && !sessionCookie) throw new AuthError(403);
       if (target) {
         if (!sessionCookie) throw new AuthError(401);
         if (!noncePattern.test(request.headers.get('X-GT2-CSRF') ?? '')) throw new AuthError(403);
         // Reserve from one shared bucket before a session cookie can trigger any D1 work.
         await admit(env.GT2_ADMISSION, 'proxy-ingress');
       }
+      if (state || logout || callback) await admit(env.GT2_ADMISSION, 'session-ingress');
       const configuredOwner = env.GT2_COMPLIMENTARY_OWNER_EMAIL?.toLowerCase();
       const complimentaryEmail = origin === complimentaryOrigin && configuredOwner && configuredOwner.length <= 254 &&
         emailPattern.test(configuredOwner) ? configuredOwner : undefined;
@@ -103,7 +114,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       }
       const store = authStore(env.GT2_AUTH_DB);
       const active = sessionCookie ? await store.customerSession(await digest(sessionCookie), now()) : null;
-      if (route === 'GET /auth/state') {
+      if (state) {
         if (!active) return json({ authenticated: false });
         if (!await licenses.active(active.identity, now())) return json({ authenticated: false, csrf: active.csrf });
         return json({ authenticated: true, csrf: active.csrf, owner: active.owner, expiresAt: active.expires });
@@ -111,9 +122,9 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       if (active && route !== 'GET /auth/callback' && !equalNonce(active.csrf, request.headers.get('X-GT2-CSRF'))) {
         throw new AuthError(403);
       }
-      if (route === 'POST /auth/logout') {
+      if (logout) {
         if (active && !await store.logout(active.id, active.identity)) throw new AuthError(503);
-        return json({ authenticated: false }, 200, [cookie(SESSION, '', 0), cookie(FLOW, '', 0)]);
+        return signedOut();
       }
 
       const key = await encryptionKey(env.GT2_AUTH_KEY);
@@ -138,9 +149,8 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         if (!await store.start(flow, now())) throw new AuthError(503);
         return json({ next: google.authorize(state, await digest(verifier), loginNonce) }, 200, [cookie(FLOW, flowCookie, FLOW_SECONDS), ...(active ? [cookie(SESSION, '', 0)] : [])]);
       }
-      if (route === 'GET /auth/callback') {
+      if (callback) {
         if (active) throw new AuthError(409);
-        const flowCookie = readCookie(request, FLOW);
         const state = url.searchParams.get('state');
         const code = url.searchParams.get('code');
         if (!flowCookie || !state || !noncePattern.test(state) || !code || !/^[!-~]{1,2048}$/.test(code) ||

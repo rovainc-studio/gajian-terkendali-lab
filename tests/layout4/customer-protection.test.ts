@@ -1,9 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { CustomerAdmission } from '../../engineering/hosted-auth/admission-worker';
 import { admissionLimits } from '../../engineering/hosted-auth/admission';
 import type { AdmissionBinding, AdmissionLane } from '../../engineering/hosted-auth/admission';
 import { bootstrapFields, controlFields, permissionsFields } from '../../engineering/hosted-auth/customer-google';
+import { GOOGLE_PROXY, GOOGLE_TARGET_HEADER } from '../../engineering/hosted-auth/google-transport';
 import { FLOW, SESSION, nonce } from '../../engineering/hosted-auth/security';
 import { hostedVolumeStorage, volumeSeedRange } from '../../engineering/journal-continuity/hosted-volume-storage';
 import { reserve } from '../../engineering/journal-continuity/transition';
@@ -134,9 +135,10 @@ async function fixture(admission?: { binding?: AdmissionBinding }, providerOverr
   }
   function proxy(auth: { cookie: string; csrf: string }, url: string, body?: string, isolate = 0) {
     const target = new URL(url);
-    return f.handle(new Request(fixtureOrigin + '/auth/google' + target.pathname + target.search, {
+    return f.handle(new Request(fixtureOrigin + GOOGLE_PROXY, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { Origin: fixtureOrigin, Cookie: auth.cookie, 'X-GT2-CSRF': auth.csrf, 'Content-Type': 'application/json' },
+      headers: { Origin: fixtureOrigin, Cookie: auth.cookie, 'X-GT2-CSRF': auth.csrf, 'Content-Type': 'application/json',
+        [GOOGLE_TARGET_HEADER]: encodeURIComponent(target.pathname + target.search) },
       body,
     }), isolate);
   }
@@ -212,6 +214,56 @@ it('permits the existing legacy root contract and rejects arbitrary read, write 
   // One topology probe; the requested grid read did not reach Sheets.
   expect(f.calls.reads - calls.reads).toBe(1);
   expect(f.metrics.mutations).toBe(mutations);
+});
+
+it('sends the browser workbook transport to one fixed path while keeping the legacy transport compatible', async () => {
+  const f = await fixture();
+  const auth = await f.login(await f.sign());
+  const send = vi.fn(async (input: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set('Cookie', auth.cookie);
+    return f.handle(new Request(fixtureOrigin + input, { ...init, headers }));
+  });
+  vi.stubGlobal('__GT2_COMMERCIAL_HOSTED_SESSION__', true);
+  vi.stubGlobal('fetch', send);
+  try {
+    const { restorePersistentAuth } = await import('../../layout4-connected/persistent-auth');
+    const session = await restorePersistentAuth(new AbortController().signal);
+    const url = new URL(topology(root).url);
+    const response = await session!.transport!(url);
+    expect(response.status).toBe(200);
+    const [path, init] = send.mock.calls[1];
+    expect(path).toBe(GOOGLE_PROXY);
+    expect(init?.credentials).toBe('same-origin');
+    expect(new Headers(init?.headers).get(GOOGLE_TARGET_HEADER)).toBe(encodeURIComponent(url.pathname + url.search));
+    const legacy = await f.handle(new Request(fixtureOrigin + GOOGLE_PROXY + url.pathname + url.search, {
+      headers: { Cookie: auth.cookie, 'X-GT2-CSRF': auth.csrf },
+    }));
+    expect(legacy.status).toBe(200);
+    expect(await legacy.json()).toEqual(await response.json());
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('rejects an unauthorized fixed transport target or ambiguous header before D1 or Google', async () => {
+  const f = await fixture();
+  const shape = '/drive/v3/about?fields=user(permissionId,emailAddress)';
+  const encode = encodeURIComponent;
+  const valid = encode(shape);
+  const request = (header?: string, search = '') => f.handle(new Request(fixtureOrigin + GOOGLE_PROXY + search, {
+    headers: { ...(header === undefined ? {} : { [GOOGLE_TARGET_HEADER]: header }), 'X-GT2-CSRF': nonce() },
+  }));
+  const before = { ...f.metrics }, calls = { ...f.calls };
+  for (const header of [undefined, '%ZZ', valid + ', ' + valid, encode('https://other.invalid' + shape),
+    encode(shape + '&fields=duplicate'), encode('/drive/v3/files/' + root + '/unused'),
+    encode('/v4/spreadsheets/' + root + '/unused'), encode('/drive/v3/../v3/about?fields=user(permissionId,emailAddress)')]) {
+    expect((await request(header)).status).toBe(400);
+  }
+  expect((await request(valid, '?extra=target')).status).toBe(400);
+  expect((await request(valid)).status).toBe(401);
+  expect(f.metrics).toEqual(before);
+  expect(f.calls).toEqual(calls);
 });
 
 it('allows control and successor reads and writes only with the root anchor and current handoff', async () => {
@@ -354,7 +406,7 @@ it('caps anonymous traffic across subjects and stops ingress denial before any D
 
   for (const denied of [429, 503]) {
     const f = await fixture({ binding: { getByName: () => ({ fetch: async req => new Response(null, {
-      status: req.url.endsWith('/start') ? 204 : denied,
+      status: /\/(?:start|session-ingress)$/.test(req.url) ? 204 : denied,
     }) }) } });
     f.shortGrant();
     const auth = await f.login(await f.sign());
@@ -369,6 +421,39 @@ it('caps anonymous traffic across subjects and stops ingress denial before any D
   expect((await unbound.proxy({ cookie: SESSION + '=' + nonce(), csrf: nonce() }, topology(root).url)).status).toBe(503);
   expect(unbound.metrics).toEqual(before);
   expect(unbound.calls).toEqual(calls);
+});
+
+it('admits cookie-backed state, logout and callback through one bounded session lane before D1 across isolates', async () => {
+  const gate = admissionFixture();
+  const routes = (f: Awaited<ReturnType<typeof fixture>>) => {
+    const cookie = SESSION + '=' + nonce();
+    return [
+      () => f.handle(new Request(fixtureOrigin + '/auth/state', { headers: { Cookie: cookie } })),
+      () => f.handle(new Request(fixtureOrigin + '/auth/logout', { method: 'POST',
+        headers: { Origin: fixtureOrigin, Cookie: cookie, 'X-GT2-CSRF': nonce() } }), 1),
+      () => f.handle(new Request(fixtureOrigin + '/auth/callback?state=' + nonce() + '&code=fixture',
+        { headers: { Cookie: FLOW + '=' + nonce() } }), 1),
+    ];
+  };
+  const f = await fixture(gate);
+  expect((await gate.object.fetch(new Request('https://admission.invalid/session-ingress', { method: 'POST', body: nonce() }))).status).toBe(400);
+  expect(await (await routes(f)[0]()).json()).toEqual({ authenticated: false });
+  expect(f.metrics.selects).toBe(1);
+  for (let i = 1; i < admissionLimits['session-ingress'].minute; i++) expect(gate.take('session-ingress')).toBe(true);
+  expect(gate.take('proxy-ingress')).toBe(true);
+  expect(gate.take('lynk-ingress')).toBe(true);
+
+  const unavailable = await fixture({ binding: undefined });
+  for (const [runtime, denied] of [[f, 429], [unavailable, 503]] as const) {
+    const before = { ...runtime.metrics }, calls = { ...runtime.calls };
+    const [state, logout, callback] = await Promise.all(routes(runtime).map(send => send()));
+    expect([state.status, logout.status, callback.status]).toEqual([denied, denied, 303]);
+    expect(callback.headers.get('Location')).toBe('/?auth=retry');
+    expect(await (await runtime.handle(new Request(fixtureOrigin + '/auth/state'))).json()).toEqual({ authenticated: false });
+    expect((await runtime.handle(new Request(fixtureOrigin + '/auth/logout', { method: 'POST', headers: { Origin: fixtureOrigin } }))).status).toBe(200);
+    expect(runtime.metrics).toEqual(before);
+    expect(runtime.calls).toEqual(calls);
+  }
 });
 
 it('shares the aggregate proxy budget across forged cookies, methods and isolates before D1', async () => {

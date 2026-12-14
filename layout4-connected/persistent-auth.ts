@@ -1,4 +1,5 @@
 import type { GoogleSession } from '../src/google/oauth';
+import { GOOGLE_PROXY, GOOGLE_TARGET_HEADER } from '../engineering/hosted-auth/google-transport';
 
 declare const __GT2_COMMERCIAL_HOSTED_SESSION__: boolean;
 export const commercial = typeof __GT2_COMMERCIAL_HOSTED_SESSION__ === 'boolean' && __GT2_COMMERCIAL_HOSTED_SESSION__;
@@ -32,9 +33,10 @@ export async function restorePersistentAuth(signal: AbortSignal): Promise<Persis
         typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return undefined;
     const transport: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
-      const send = () => fetch('/auth/google' + url.pathname + url.search, {
+      const send = () => fetch(GOOGLE_PROXY, {
         ...init, credentials: 'same-origin',
-        headers: { 'X-GT2-CSRF': csrf, ...(init?.body && { 'Content-Type': 'application/json' }) },
+        headers: { 'X-GT2-CSRF': csrf, [GOOGLE_TARGET_HEADER]: encodeURIComponent(url.pathname + url.search),
+          ...(init?.body && { 'Content-Type': 'application/json' }) },
       });
       for (let attempt = 0; ; attempt++) {
         const response = await send();
