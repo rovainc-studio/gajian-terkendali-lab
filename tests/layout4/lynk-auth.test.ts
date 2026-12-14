@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import type { AdmissionBinding } from '../../engineering/hosted-auth/admission';
 import { lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
+import type { LynkEnv } from '../../engineering/hosted-auth/lynk';
 import { FLOW, SESSION } from '../../engineering/hosted-auth/security';
 import { customerFixture, fixtureEmail, fixtureOrigin } from './customer-auth-fixture';
 
@@ -24,7 +25,7 @@ function payload(totals: { grandTotal: number; customerPay?: number } = { grandT
 
 async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
   reference: orderId, minimumIdr: '59000', unitPrice: 59000, orderTotal: 59000, buyerTotal: 59000,
-}) {
+}, testConfig: Pick<LynkEnv, 'GT2_LYNK_TEST_UNTIL'> = {}) {
   const order = { order_id: scenario.reference, status: 'PAID', currency: 'IDR',
     total: scenario.orderTotal, grand_total: scenario.buyerTotal,
     items: [{ block_id: config.GT2_LYNK_BLOCK_ID, product_type: 'digital', quantity: 1, price: scenario.unitPrice, variant: null }] };
@@ -34,7 +35,7 @@ async function fixture(admission?: { binding?: AdmissionBinding }, scenario = {
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + config.GT2_LYNK_API_KEY);
     return Response.json({ status: 'success', code: 'ORDER_STATUS_OK', data: order });
   });
-  const env = { ...config, GT2_LYNK_MIN_IDR: scenario.minimumIdr };
+  const env = { ...config, GT2_LYNK_MIN_IDR: scenario.minimumIdr, ...testConfig };
   const f = await customerFixture(undefined, undefined, { env, fetch: lookup }, admission);
   function post(path: string, body: string, sig?: string, isolate = 0, origin = fixtureOrigin, contentType = 'application/json') {
     const headers = new Headers({ 'Content-Type': contentType });
@@ -162,6 +163,47 @@ it('replays the complete official Postman payment body without customerPay', asy
   expect(await result.json()).toEqual({ result: 'verified' });
   expect(f.lookup).toHaveBeenCalledTimes(2);
   expect(f.evidence()).toHaveLength(1);
+});
+
+it('acknowledges the Postman simulation only on the separate, time-limited route', async () => {
+  const raw = readFileSync(new URL('./lynk-postman-payment-received.json', import.meta.url), 'utf8');
+  const event = JSON.parse(raw);
+  const { refId, totals } = event.data.message_data;
+  const dummy = 'synthetic-test-header';
+  const path = '/auth/lynk/test-url';
+  const deadline = (seconds: number) => String(Math.floor(Date.now() / 1000) + seconds);
+  const off = await fixture();
+  expect((await off.post(path, raw, dummy)).status).toBe(404);
+
+  const farFuture = await fixture(undefined, undefined, { GT2_LYNK_TEST_UNTIL: deadline(7200) });
+  expect((await farFuture.post(path, raw, dummy)).status).toBe(404);
+
+  const f = await fixture(undefined, {
+    reference: refId, minimumIdr: '25000', unitPrice: 25000, orderTotal: 75000, buyerTotal: 75000,
+  }, { GT2_LYNK_TEST_UNTIL: deadline(300) });
+  const signed = signature(totals.grandTotal, refId, event.data.message_id);
+  for (const header of [dummy, '0'.repeat(64), signed]) {
+    const result = await f.post(path, raw, header);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ result: 'test' });
+  }
+  expect((await f.post(path, raw)).status).toBe(400);
+  expect((await f.post(path, '{', dummy)).status).toBe(400);
+  expect((await f.post(path, '{"event":"payment.received"}', dummy)).status).toBe(400);
+  expect((await f.post(path + '/', raw, dummy)).status).toBe(404);
+  expect((await f.post(path, raw, dummy, 0, 'https://other.pages.dev')).status).toBe(403);
+  expect((await f.post('/auth/lynk/webhook', raw, dummy)).status).toBe(403);
+  expect((await f.post('/auth/lynk/webhook', raw, '0'.repeat(64))).status).toBe(403);
+  expect(f.lookup).not.toHaveBeenCalled();
+  expect(f.metrics).toEqual({ selects: 0, mutations: 0, changedRows: 0 });
+
+  const payment = await f.post('/auth/lynk/webhook', raw, signed);
+  expect(payment.status).toBe(200);
+  expect(await payment.json()).toEqual({ result: 'verified' });
+  expect(f.lookup).toHaveBeenCalledTimes(1);
+  expect(f.evidence()).toHaveLength(1);
+  f.advance(301_000);
+  expect((await f.post(path, raw, dummy)).status).toBe(404);
 });
 
 it('allows resend after lookup failure and deduplicates concurrent delivery and later message IDs', async () => {

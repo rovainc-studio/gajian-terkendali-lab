@@ -10,7 +10,7 @@ import { LIMIT } from '../layout4/wire';
 import { complimentaryOrigin } from './complimentary-contract';
 import { entitlements, verifyOrder } from './entitlement';
 import { driveIdentity, googleOAuth } from './google';
-import { acceptLynkWebhook } from './lynk';
+import { acceptLynkWebhook, acknowledgeLynkTest } from './lynk';
 import type { LynkEnv } from './lynk';
 import { AuthError, FLOW, FLOW_SECONDS, SESSION, SESSION_SECONDS, cookie, digest, encryptionKey, equalNonce,
   hostedOwner, jsonResponse, nonce, noncePattern, readCookie, seal, unseal } from './security';
@@ -56,8 +56,13 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       const route = request.method + ' ' + url.pathname;
       const proxy = url.pathname.startsWith(GOOGLE_PROXY);
       if (!proxy && !['GET /auth/state', 'POST /auth/start', 'GET /auth/callback', 'POST /auth/logout',
-        'POST /auth/order-withdrawal', 'POST /auth/lynk/webhook'].includes(route)) return json({ error: 'Rute tidak tersedia.' }, 404);
+        'POST /auth/order-withdrawal', 'POST /auth/lynk/webhook', 'POST /auth/lynk/test-url'].includes(route)) {
+        return json({ error: 'Rute tidak tersedia.' }, 404);
+      }
       if (!proxy && route !== 'GET /auth/callback' && url.search) throw new AuthError(400);
+      if (route === 'POST /auth/lynk/test-url') {
+        return json({ result: await acknowledgeLynkTest(request, env.GT2_LYNK_TEST_UNTIL, now()) });
+      }
       if (route === 'POST /auth/lynk/webhook') {
         return json({ result: await acceptLynkWebhook(request, env, fetcher) });
       }

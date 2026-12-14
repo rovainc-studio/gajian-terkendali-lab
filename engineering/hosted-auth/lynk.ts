@@ -1,6 +1,6 @@
 import { admit } from './admission';
 import type { AdmissionBinding } from './admission';
-import { readCustomerBody } from './customer-google';
+import { parseBody, readCustomerBody } from './customer-google';
 import { entitlements, lynkOrderPrefix, orderIdentity } from './entitlement';
 import { AuthError, encoder, jsonResponse } from './security';
 import type { SessionDatabase } from './store';
@@ -10,6 +10,7 @@ export type LynkEnv = {
   GT2_LYNK_API_KEY?: string;
   GT2_LYNK_BLOCK_ID?: string;
   GT2_LYNK_MIN_IDR?: string;
+  GT2_LYNK_TEST_UNTIL?: string;
 };
 
 type Order = {
@@ -24,6 +25,23 @@ type Order = {
 const integer = (value: unknown): value is number => Number.isSafeInteger(value);
 const orderIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
 const signaturePattern = /^[a-f0-9]{64}$/;
+
+export async function acknowledgeLynkTest(request: Request, until: string | undefined, now: number) {
+  const remaining = Number(until) * 1000 - now;
+  if (!until || !/^[0-9]{10}$/.test(until) || remaining <= 0 || remaining > 10 * 60_000) throw new AuthError(404);
+  if (!request.headers.get('X-Lynk-Signature')) throw new AuthError(400);
+
+  const event = parseBody(await readCustomerBody(request, 65_536));
+  const data = event?.data;
+  const body = data?.message_data;
+  // The dedicated test route recognizes the Postman envelope. The header value is never used as payment evidence.
+  if (event?.event !== 'payment.received' || data?.message_action !== 'SUCCESS' || data?.message_code !== '0' ||
+      typeof data.message_id !== 'string' || !data.message_id || typeof body?.refId !== 'string' || !body.refId ||
+      !body.customer || typeof body.customer !== 'object' || Array.isArray(body.customer) ||
+      !Array.isArray(body.items) || body.items.length === 0 ||
+      !integer(body.totals?.grandTotal)) throw new AuthError(400);
+  return 'test' as const;
+}
 
 async function verifiedEvent(request: Request, merchantKey: string | undefined) {
   const signature = request.headers.get('X-Lynk-Signature');
