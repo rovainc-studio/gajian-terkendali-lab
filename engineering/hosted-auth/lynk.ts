@@ -28,7 +28,7 @@ const signaturePattern = /^[a-f0-9]{64}$/;
 
 export async function acknowledgeLynkTest(request: Request, until: string | undefined, now: number) {
   const remaining = Number(until) * 1000 - now;
-  if (!until || !/^[0-9]{10}$/.test(until) || remaining <= 0 || remaining > 10 * 60_000) throw new AuthError(404);
+  if (!until || !/^[0-9]{10}$/.test(until) || remaining <= 0 || remaining > 10 * 60_000) return;
   if (!request.headers.get('X-Lynk-Signature')) throw new AuthError(400);
 
   const event = parseBody(await readCustomerBody(request, 65_536));

@@ -61,7 +61,8 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       }
       if (!proxy && route !== 'GET /auth/callback' && url.search) throw new AuthError(400);
       if (route === 'POST /auth/lynk/test-url') {
-        return json({ result: await acknowledgeLynkTest(request, env.GT2_LYNK_TEST_UNTIL, now()) });
+        const result = await acknowledgeLynkTest(request, env.GT2_LYNK_TEST_UNTIL, now());
+        return result ? json({ result }) : json({ error: 'Rute tidak tersedia.' }, 404);
       }
       if (route === 'POST /auth/lynk/webhook') {
         return json({ result: await acceptLynkWebhook(request, env, fetcher) });
