@@ -1,5 +1,9 @@
 # Handover — 2 Desember 2026
 
+## GT2 Early Access · Release closure 15 Desember 2026
+
+Customer Alpha menjalankan `a20884a` pada deployment `be109284-97f5-4c34-8e64-62b49c4dc67b`. Fulfillment otomatis Lynk aktif dengan satu trigger Apps Script tiap 10 menit dan hanya memproses order setelah cutoff rollout. Acceptance aktual otomatis membuktikan satu payment proof, satu penerbitan, satu email, dan entitlement `paid` setelah aktivasi. Baseline komersial manual `dd4159b8` tetap menjadi rollback Pages. Feature freeze dan biaya tambahan Rp0 berlaku. [Bukti release, backlog, dan fallback](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional)
+
 ## Keputusan pemilik
 
 - GT 1.x tetap live. Baseline yang dikonfirmasi pemilik adalah v1.3.2 Patch Hapus Utang dan template asli. Gunakan data dummy baru untuk M1. Master dan duplikat 1.x berada di luar lingkup.
@@ -260,3 +264,13 @@ Panduan pengguna mengikuti alur setup, jurnal, pairing, dan pemulihan yang terse
 ## GT2 · Design Integration
 
 Jurnal Layout 4 mengadopsi referensi v0.5.0 untuk ringkasan, rel desktop, navigasi bawah, filter riwayat, dan pengaturan. Bukti visual dan pemeriksaan input mendampingi kandidat yang sama untuk Hosted Product QC dan Connected. Alias Product QC yang aktif memakai PR #80, yang dipatok sebagai artefak pemulihan untuk rilis penerus. Publikasi privat dan sesi Google aktual masing-masing memerlukan otorisasi baru. [Bukti dan persiapan](docs/GT2_DESIGN_INTEGRATION.md)
+
+## GT2 · Kandidat autentikasi pelanggan
+
+Build komersial terisolasi memakai Google OIDC, entitlement D1 dan pemulihan sesi 30 menit. PR #136 dilanjutkan dari Cloud `669d701` dengan adapter Lynk.id, verifikasi ulang pembayaran melalui Open API, dan penerbitan kode serta pencabutan oleh operator. Konfigurasi Lynk.id dan Cloudflare pelanggan serta smoke test aktual menunggu otorisasi. [Kontrak, bukti, konfigurasi dan rollback](docs/GT2_COMMERCIAL_AUTH_SESSION.md)
+
+Dua P1 review ulang `761389d` ditangani melalui gate proxy agregat sebelum D1 dan baca balik seed committed sebelum pointer aktif. Typecheck, 40 tes, build dan smoke offline lulus. Review ulang independen dan binding DO belum selesai. Untuk pilot tertutup, buktikan Access pada apex dan setiap alias. Untuk rilis publik yang mengisolasi kuota privat, alternatif Rp0 adalah akun Cloudflare Free pelanggan yang terpisah. [Rincian preflight akun dan provider](docs/GT2_COMMERCIAL_AUTH_SESSION.md#kelayakan-ingress-dan-isolasi-kuota)
+
+## GT2 · Commercial Acceptance PASS
+
+PR #136 mencatat baseline komersial aktual pada commit aplikasi `dd4159b8`, deployment Customer Alpha `497f5276`. Checkout voucher Lynk Rp0 dengan `block_id: null` berhasil. Readback D1 mengonfirmasi satu payment proof, satu penerbitan key, dan satu entitlement `paid`. Aktivasi akun yang sesuai, workbook baru, onboarding, dashboard, dan tautan akses dari receipt Lynk lulus berdasarkan bukti owner. Baseline manual ini mendahului rollout fulfillment otomatis. Biaya tambahan Rp0. [Bukti dan batas baseline](docs/GT2_COMMERCIAL_AUTH_SESSION.md#gt2-commercial-acceptance-pass)

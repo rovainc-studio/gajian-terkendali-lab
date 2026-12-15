@@ -1,5 +1,23 @@
 # Changelog
 
+## GT2 · Early Access Automatic Fulfillment
+
+Notifikasi merchant Lynk yang terautentikasi dan payment proof D1 memicu satu penerbitan dan pengiriman key melalui Gmail merchant. Key pembelian baru berlaku 24 jam dan terikat ke akun Google pembeli. Template HTML dan teks memakai nama pengirim Gajian Terkendali. Onboarding menggunakan kembali verifikasi Drive callback pada sesi dan token yang sama selama 60 detik. Customer Alpha menjalankan `a20884a` dan trigger merchant aktif setiap 10 menit. Biaya tambahan Rp0. [Bukti release dan batas operasional](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional)
+
+## GT2 · Commercial Acceptance PASS
+
+Baseline Early Access `dd4159b8` lulus untuk checkout aktual voucher Lynk 100%, verifikasi item dengan `block_id: null`, penerbitan key manual, aktivasi akun, workbook baru, onboarding, dan dashboard. Receipt Lynk memuat tautan akses GT2. Baseline ini tersedia sebagai rollback jalur manual. Biaya tambahan Rp0. [Bukti baseline](docs/GT2_COMMERCIAL_AUTH_SESSION.md#gt2-commercial-acceptance-pass)
+
+## GT2 · Kandidat autentikasi komersial
+
+Build pelanggan terisolasi memulihkan sesi Google 30 menit dan memeriksa entitlement D1 sebelum permintaan workbook. Aktivasi, refund, dan revokasi tersedia melalui kontrak order bertanda tangan dan terbukti pada fixture. [Konfigurasi dan bukti](docs/GT2_COMMERCIAL_AUTH_SESSION.md)
+
+Adapter Lynk.id memverifikasi signature dan detail pembayaran Open API sebelum aktivasi GT2. Pesanan GT2 terverifikasi berstatus `PAID` memenuhi syarat aktivasi dengan nominal aktual berapa pun, termasuk Rp0. Aturan Early Access untuk `block_id` kosong memakai nama item persis dari Order API merchant. Operator menerbitkan kode dari detail pesanan dan mencabut akses ketika refund atau revokasi terkonfirmasi. [Prosedur operator Lynk.id](docs/GT2_COMMERCIAL_AUTH_SESSION.md#penerbitan-dan-pencabutan-kode)
+
+Worker pelanggan memeriksa kepemilikan privat, penanda GT2, rantai workbook dan kontrak request sebelum operasi data Google. Admission lintas isolate membatasi awal login dan proxy. [Preflight perbaikan keamanan](docs/GT2_COMMERCIAL_AUTH_SESSION.md#preflight-untuk-perbaikan-review-6318737858)
+
+Gate proxy agregat berjalan sebelum lookup D1. Pointer volume baru mensyaratkan baca balik seed yang cocok dengan seal predecessor dan guard PROJECT. [Bukti review ulang](docs/GT2_COMMERCIAL_AUTH_SESSION.md#verifikasi-lokal)
+
 ## GT2 · Proof Google Sheets dummy Layout 4
 
 Paket localhost menguji transport Sheets dengan fixture provider untuk balapan dua penulis, pending, ownership, batas panggilan dan replay arsip. Runbook menyiapkan uji aktual dalam satu workbook fiktif setelah persetujuan eksplisit. [Runbook dan batas](docs/GT2_LAYOUT4_SHEETS_DUMMY_RUNBOOK.md)

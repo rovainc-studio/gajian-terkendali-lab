@@ -20,6 +20,35 @@ body:has(.gt-auth) { background: light-dark(#f6f5ee, #181c19); color-scheme: lig
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.5;
 }
+.gt-hosted-loading {
+  padding: max(var(--gt-page-gutter, 1rem), env(safe-area-inset-top)) max(var(--gt-page-gutter, 1rem), env(safe-area-inset-right))
+    max(var(--gt-page-gutter, 1rem), env(safe-area-inset-bottom)) max(var(--gt-page-gutter, 1rem), env(safe-area-inset-left));
+}
+.gt-hosted-loading-content {
+  display: grid;
+  justify-items: center;
+  gap: var(--gt-card-gap, 1rem);
+  margin: auto;
+  text-align: center;
+}
+.gt-hosted-loading-content p { margin: 0; color: var(--muted); }
+.gt-hosted-loading .gt-auth-brand span { border-radius: var(--gt-space-3, .75rem); }
+.gt-hosted-spinner {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--line);
+  border-inline-start-color: var(--action);
+  border-radius: 50%;
+  animation: gt-hosted-spin .9s linear infinite;
+}
+@keyframes gt-hosted-spin { to { transform: rotate(1turn); } }
+@keyframes gt-hosted-enter { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .gt-hosted-dashboard { animation: gt-hosted-enter 160ms ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gt-hosted-spinner { animation: none; }
+}
 .gt-auth-copy {
   display: grid;
   justify-items: center;

@@ -1,5 +1,7 @@
 # GT2 · Kesiapan komersial Hosted Connected
 
+Untuk pembeli Lynk, ikuti [baseline operasional Early Access Customer Alpha](GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional). Catatan di bawah merekam penyiapan Hosted Connected privat sebelum penerbitan otomatis.
+
 ## Keputusan operasional untuk pembeli pertama · 12 Desember 2026
 
 **GT2 siap untuk orientasi privat dengan pendampingan.** Pendaftaran berbayar masih menunggu persetujuan penawaran berbatas dan penyelesaian syarat publikasi Google. Status terakhir yang terdokumentasi untuk proyek OAuth adalah **External / Testing**, dengan tiga akun uji. Status konsol hari ini belum diverifikasi. Rilis aktif ialah PR #132 dan origin tetap perlu undangan Cloudflare Access. Paket siap kirim ke pengguna ada di [Panduan singkat Early Access](GT2_EARLY_ACCESS_BUYER.md). [Konfigurasi Google terakhir](INFRASTRUCTURE.md) · [Bukti rilis privat #132](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7651626962)

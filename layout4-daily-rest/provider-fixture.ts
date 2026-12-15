@@ -89,7 +89,8 @@ export class SheetsProvider {
         return { spreadsheetId: FILE, sheets: [{ properties }],
           ...(fields === hostedDiagnosticsFields && this.guards.size ? { developerMetadata: [...this.guards.values()] } : {}) };
       }
-      assert(searchParams.get('fields') === topologyFields);
+      assert(searchParams.get('fields') === topologyFields || this.profile === 'hosted-alpha' &&
+        searchParams.get('fields') === 'spreadsheetId,sheets(properties(sheetId,sheetType))');
       return { spreadsheetId: FILE, sheets: [{ properties: { sheetId: 0, sheetType: 'GRID' } }] };
     }
     if (pathname === prefix + ':getByDataFilter') {

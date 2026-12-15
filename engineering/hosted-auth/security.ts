@@ -7,7 +7,7 @@ export const SESSION_SECONDS = 1800;
 export const FLOW_SECONDS = 300;
 
 export class AuthError extends Error {
-  constructor(readonly status: 400 | 401 | 403 | 409 | 503) { super('Sesi GT2 tidak tersedia.'); }
+  constructor(readonly status: 400 | 401 | 403 | 409 | 429 | 503) { super('Sesi GT2 tidak tersedia.'); }
 }
 
 export const encoder = new TextEncoder();
@@ -45,12 +45,12 @@ export function cookie(name: string, value: string, seconds: number): string {
   return name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + seconds;
 }
 
-export function readCookie(request: Request, name: string): string | undefined {
+export function readCookie(request: Request, name: string, pattern = noncePattern): string | undefined {
   const values = (request.headers.get('cookie') ?? '').split(';').map(part => part.trim())
     .filter(part => part.startsWith(name + '='));
   if (values.length > 1) throw new AuthError(403);
   const value = values[0]?.slice(name.length + 1);
-  return value && noncePattern.test(value) ? value : undefined;
+  return value && pattern.test(value) ? value : undefined;
 }
 
 export async function encryptionKey(raw: string): Promise<CryptoKey> {
@@ -67,7 +67,7 @@ export async function seal(key: CryptoKey, value: string, context: readonly (num
 
 export async function unseal(key: CryptoKey, raw: string, context: readonly (number | string)[]): Promise<string> {
   const [version, iv, encrypted, extra] = raw.split('.');
-  if (version !== '1' || !iv || !encrypted || extra !== undefined || raw.length > 8192) throw new AuthError(401);
+  if (version !== '1' || !iv || !encrypted || extra !== undefined || raw.length > 16384) throw new AuthError(401);
   try {
     return decoder.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64url(iv),
       additionalData: encoder.encode(JSON.stringify(context)) }, key, fromBase64url(encrypted)));
@@ -77,7 +77,7 @@ export async function unseal(key: CryptoKey, raw: string, context: readonly (num
 }
 
 /** Fixed endpoint callers opt in to bounded network requests without redirects. */
-export async function jsonResponse(fetcher: typeof fetch, url: string, init?: RequestInit): Promise<unknown> {
+export async function jsonResponse(fetcher: typeof fetch, url: string, init?: RequestInit, maxBytes = 65_536): Promise<unknown> {
   const response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(8000) });
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => undefined);
@@ -92,7 +92,7 @@ export async function jsonResponse(fetcher: typeof fetch, url: string, init?: Re
       const chunk = await reader.read();
       if (chunk.done) break;
       length += chunk.value.byteLength;
-      if (length > 65_536) throw new AuthError(503);
+      if (length > maxBytes) throw new AuthError(503);
       parts.push(utf8.decode(chunk.value, { stream: true }));
     }
     return JSON.parse(parts.join('') + utf8.decode()) as unknown;

@@ -9,7 +9,7 @@ import type { Child, VolumeSeal } from './transition';
 
 const maxEntries = 1_024;
 const key = 'gt2VolumeGuard';
-const headerRange = 'A1:F1';
+export const volumeSeedRange = 'A1:F1';
 const columns = 6;
 const maximumRowBytes = 45_000;
 const pageBudget = 800_000;
@@ -46,11 +46,7 @@ function checkpointParts(value: string) {
   return parts;
 }
 
-/** Only operates on a successor independently verified by the caller.
- * The original logical binding is retained for finance proofs across volumes.
- */
-export function hostedVolumeStorage(send: Send, binding: Binding, child: Child, parent: VolumeSeal,
-  sheetId: number, verifyFile: () => Promise<void>) {
+function hostedVolumeReader(send: Send, binding: Binding, child: Child, parent: VolumeSeal, sheetId: number) {
   check(child.privateToOwner && child.ownerId === parent.ownerId && child.ordinal === parent.ordinal + 1 &&
     child.marker === reserve(parent).marker && child.fileId !== parent.fileId &&
     /^[A-Za-z0-9_-]{15,150}$/.test(child.fileId) && binding.ownerId === parent.ownerId && binding.datasetId === parent.journalId && Number.isInteger(sheetId) && sheetId >= 0,
@@ -88,7 +84,7 @@ export function hostedVolumeStorage(send: Send, binding: Binding, child: Child, 
   }
 
   async function readHeader() {
-    const { rows, metadata } = await readRows(headerRange, 0, true);
+    const { rows, metadata } = await readRows(volumeSeedRange, 0, true);
     const cells = rows[0];
     if (!cells?.some(Boolean)) {
       check(Array.isArray(metadata) && metadata.length === 0, 'Volume kosong memiliki metadata guard.');
@@ -113,6 +109,23 @@ export function hostedVolumeStorage(send: Send, binding: Binding, child: Child, 
     return { head, sizes: Array.from({ length: expected - 1 }, (_, offset) => sizes.get(offset + 2) ?? null) };
   }
 
+  return { identity, proveHead, readRows, readHeader };
+}
+
+/** Independently read the committed header and PROJECT guard before the first active pointer. */
+export async function verifyCommittedHostedSeed(send: Send, binding: Binding, child: Child, parent: VolumeSeal) {
+  const sheetId = await hostedVolumeSheetId(send, child.fileId);
+  const { readHeader } = hostedVolumeReader(send, binding, child, parent, sheetId);
+  const seed = await readHeader();
+  check(seed && seed.head.proof.head.version === parent.version, 'Seed terminal pendahulu belum terkonfirmasi.');
+}
+
+/** Only operates on a successor independently verified by the caller.
+ * The original logical binding is retained for finance proofs across volumes.
+ */
+export function hostedVolumeStorage(send: Send, binding: Binding, child: Child, parent: VolumeSeal,
+  sheetId: number, verifyFile: () => Promise<void>) {
+  const { identity, proveHead, readRows, readHeader } = hostedVolumeReader(send, binding, child, parent, sheetId);
   const update = (rowIndex: number, values: readonly string[]) => ({
     updateCells: { start: { sheetId, rowIndex, columnIndex: 0 }, rows: [stringRow(values)], fields: 'userEnteredValue' },
   });

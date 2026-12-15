@@ -1,4 +1,4 @@
-type Value = string | number | null;
+export type Value = string | number | null;
 type Result = { success: boolean; meta: { changes: number } };
 export interface SessionStatement {
   bind(...values: Value[]): SessionStatement;
@@ -50,6 +50,10 @@ export function authStore(binding: SessionDatabase) {
       return sql('SELECT * FROM gt2_auth_sessions WHERE id = ? AND identity = ? AND expires > ?', id, identity, now).first<Session>();
     },
 
+    customerSession(id: string, now: number) {
+      return sql('SELECT * FROM gt2_auth_sessions WHERE id = ? AND expires > ?', id, now).first<Session>();
+    },
+
     async rotate(next: Session, previous: string | null, now: number) {
       const inserted = sql(`INSERT INTO gt2_auth_sessions (id, identity, owner, csrf, sealed, expires)
         SELECT ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR EXISTS (
@@ -73,6 +77,11 @@ export function authStore(binding: SessionDatabase) {
         WHERE id = ? AND identity = ? AND lock = ? AND expires > ? AND lock_until > ?`,
       sealed, session.id, session.identity, lock, now, now).run();
       return result.success && result.meta.changes === 1;
+    },
+
+    async discardRejected(session: Session, sealed: string) {
+      await sql('DELETE FROM gt2_auth_sessions WHERE id = ? AND identity = ? AND sealed = ? AND lock IS NULL',
+        session.id, session.identity, sealed).run();
     },
 
     async discardLocked(id: string, identity: string, lock: string) {

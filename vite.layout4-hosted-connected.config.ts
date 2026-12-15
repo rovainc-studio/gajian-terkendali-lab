@@ -1,17 +1,14 @@
-import { copyFile, readFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { alphaBuildConfig } from './alpha/config.ts';
+import { hostedBuild } from './engineering/hosted-auth/build.ts';
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-const origin = 'https://gt2-connected-alpha.pages.dev';
 
 export default defineConfig(({ command, mode }) => {
   if (command !== 'build') throw new Error('Hosted Connected memerlukan build HTTPS tersendiri.');
-  if (process.env.GT_ALPHA_ORIGIN !== origin) throw new Error('Gunakan origin Connected privat yang dipatok.');
-  const config = alphaBuildConfig(origin, process.env.GT_ALPHA_GOOGLE_CLIENT_ID);
-  const persistent = mode === 'hosted-session';
-  const output = at(persistent ? './dist-layout4-hosted-session' : './dist-layout4-hosted-connected');
+  const { origin, clientId, commercial, persistent, output: directory } = hostedBuild(mode);
+  const output = at('./' + directory);
   return {
     root: at('./layout4-connected'),
     base: '/',
@@ -21,8 +18,8 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_HOSTED_QC__: false,
       __GT2_HOSTED_CONNECTED__: true, __GT2_CONNECTED_PILOT__: true, __GT2_CONNECTED_MVP__: true, __GT2_PRODUCT_COMPLETION__: false,
-      __GT2_HOSTED_CONNECTED_ORIGIN__: JSON.stringify(origin), __GT2_HOSTED_CONNECTED_CLIENT_ID__: JSON.stringify(config.clientId),
-      __GT2_PERSISTENT_HOSTED_SESSION__: persistent, 'import.meta.env.GT2_HOSTED_FIXTURE': false,
+      __GT2_HOSTED_CONNECTED_ORIGIN__: JSON.stringify(origin), __GT2_HOSTED_CONNECTED_CLIENT_ID__: JSON.stringify(clientId),
+      __GT2_PERSISTENT_HOSTED_SESSION__: persistent, __GT2_COMMERCIAL_HOSTED_SESSION__: commercial, 'import.meta.env.GT2_HOSTED_FIXTURE': false,
     },
     resolve: { alias: { 'node:crypto': at('./layout4-review/browser-crypto.ts') } },
     build: { outDir: output, emptyOutDir: true, sourcemap: false, modulePreload: false },
@@ -45,7 +42,10 @@ export default defineConfig(({ command, mode }) => {
       async closeBundle() {
         await Promise.all([
           copyFile(at('./alpha/404.html'), output + '/404.html'),
-          copyFile(at(persistent ? './engineering/hosted-auth/_headers' : './alpha/_headers'), output + '/_headers'),
+          commercial
+            ? readFile(at('./engineering/hosted-auth/_headers'), 'utf8').then(headers =>
+              writeFile(output + '/_headers', headers.replace(' https://www.googleapis.com https://sheets.googleapis.com', '')))
+            : copyFile(at(persistent ? './engineering/hosted-auth/_headers' : './alpha/_headers'), output + '/_headers'),
         ]);
       },
     }],

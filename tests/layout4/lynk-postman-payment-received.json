@@ -1,0 +1,50 @@
+{
+  "event": "payment.received",
+  "data": {
+    "message_action": "SUCCESS",
+    "message_code": "0",
+    "message_data": {
+      "createdAt": "2026-12-13T00:00:00Z",
+      "customer": {
+        "email": "buyer@example.com",
+        "name": "Fixture Buyer",
+        "phone": "620000000000"
+      },
+      "items": [
+        {
+          "addons": [
+            {
+              "id": "fixture-addon-0-0",
+              "name": "Fixture add-on 0",
+              "price": "50,000"
+            }
+          ],
+          "appointment_data": {},
+          "pafId": "",
+          "price": 25000,
+          "public_affiliate_content": {},
+          "qty": 1,
+          "stock": 1,
+          "title": "Fixture item 0",
+          "uuid": "fixture-item-0"
+        }
+      ],
+      "refId": "fixture-lynk-postman-01",
+      "shippingAddress": "",
+      "shippingInfo": "",
+      "totals": {
+        "affiliate": 0,
+        "convenienceFee": -3000,
+        "discount": 0,
+        "grandTotal": 72000,
+        "totalAddon": 50000,
+        "totalItem": 1,
+        "totalPrice": 25000,
+        "totalShipping": 0
+      }
+    },
+    "message_desc": "",
+    "message_id": "fixture-lynk-postman-message",
+    "message_title": ""
+  }
+}

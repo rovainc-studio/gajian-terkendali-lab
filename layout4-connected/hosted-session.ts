@@ -37,9 +37,9 @@ export class HostedAccountMismatch extends Error {
 type HostedAcceptanceFixture = Readonly<{ run: string; accountHash: string; bootstrapOnly?: boolean }>;
 
 export async function hostedConnection(token: GoogleSession, signal: AbortSignal, expectedIdentity?: string, serverIdentity?: string,
-  fixture?: HostedAcceptanceFixture, readOnly = false) {
+  fixture?: HostedAcceptanceFixture, readOnly = false, fetcher: typeof fetch = (input, init) => fetch(input, init)) {
   const budget = { drive: 360, reads: 600, writes: 180 };
-  const http = new ProofHttp(token, token.expiresAt, signal, (input, init) => fetch(input, init), Date.now, undefined,
+  const http = new ProofHttp(token, token.expiresAt, signal, fetcher, Date.now, undefined,
     budget, { drive: 250, reads: 1100, writes: 1100 }, true);
   const request: Send = async call => {
     check(!readOnly || call.channel !== 'writes' && !(call.channel === 'drive' && call.body),

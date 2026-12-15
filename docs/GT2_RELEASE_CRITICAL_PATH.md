@@ -1,5 +1,19 @@
 # GT2 · Checkpoint kesiapan rilis
 
+## GT2 Early Access · Baseline operasional
+
+Pada 15 Desember 2026 WIB, Customer Alpha menjalankan `a20884a984e6244ecf677efe478e451fb9308c45` pada Pages deployment `be109284-97f5-4c34-8e64-62b49c4dc67b`. Head awal review release PR #136 adalah `001fd68a4c7866a5fd13f21481146cb8d7c2e558` dengan base `d5ddd0845563d6800c0afe102fa14262cee9298c`. Cloudflare readback mengonfirmasi proyek Direct Upload dan deployment aktif tersebut. Workflow upload GitHub memerlukan dispatch manual. Gunakan prefix `[CF-Pages-Skip]` pada commit merge dan pertahankan target produksi. [PR #136](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/136) · [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) · [Skip build Pages](https://developers.cloudflare.com/pages/get-started/git-integration/#skipping-a-build)
+
+**Bukti aktual.** Baseline `dd4159b8` lulus dari checkout voucher Rp0 hingga dashboard dengan penerbitan manual. Order acceptance otomatis terpisah menghasilkan masing-masing satu payment proof, penerbitan dan email, serta entitlement `paid`. Owner mengonfirmasi aktivasi sampai onboarding di iPhone. Customer access tanpa OTP Cloudflare telah lulus. Trigger operasional merchant berjalan setiap 10 menit sejak cutoff 21.32.13 WIB dan eksekusi terjadwal pertama selesai dalam 1,568 detik. Preview template dikirim ke merchant dengan SPF, DKIM, dan DMARC lulus. [Acceptance manual](GT2_COMMERCIAL_AUTH_SESSION.md#gt2-commercial-acceptance-pass) · [Acceptance fulfillment](GT2_LYNK_APPS_SCRIPT_FULFILLMENT.md)
+
+**Pemeriksaan release.** Final delta review memeriksa autentikasi issuer, DKIM dan pengikatan TRX dengan email pembeli, query proof dan penerbitan idempoten, cutoff, reservasi delivery, Gmail readonly, expiry 24 jam, dan pemakaian ulang identitas Drive. Typecheck dan 43 tes terfokus dijalankan kembali. Bukti build komersial dan smoke Worker berasal dari artefak deployment `a20884a`. Tidak ada checkout tambahan pada closure ini.
+
+**Operasional berbatas.** Early Access mempertahankan feature freeze, tanpa seat Access pembeli dan dengan biaya tambahan Rp0. Owner menerima sementara batas logout 240 permintaan per hari dan potensi habisnya kuota Free bersama. Catat sebagai backlog waktu verifikasi Google aktual di iPhone, penempatan email pembeli setelah perubahan template, serta pemantauan antrean yang tertahan atau melebihi jendela otomatis. Placement inbox bergantung pada filter penerima. Penjualan umum berskala luas berada di luar baseline ini. [Panduan pembeli](GT2_EARLY_ACCESS_BUYER.md)
+
+**Fallback.** Setel `GT2_FULFILLMENT_ENABLED=false`, pertahankan mode acceptance nonaktif, lalu hentikan trigger sebelum pemulihan. Untuk status delivery `reserved`, cek riwayat kirim, payment proof dan entitlement sebelum memakai issuer operator dan resend ke email yang direkonsiliasi di Lynk. Rollback Pages yang disimpan adalah `497f5276-50ed-42f9-bd92-462102ae7666` pada `dd4159b8`. Pertahankan D1, workbook, dan proteksi Access saat pemulihan. Lakukan rollback hanya dengan otorisasi operasional yang berlaku. [Runbook penghentian dan fallback](GT2_LYNK_APPS_SCRIPT_FULFILLMENT.md#penghentian-dan-fallback-manual)
+
+## Riwayat checkpoint Hosted Connected privat
+
 Mengikuti [arahan terbaru Issue #41](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/41#issuecomment-7655948309). Basis d41d3f8034c0ac036f5c60a4433c1aa0108e0b04. Deployment privat terakhir yang terverifikasi berasal dari [PR #132](https://github.com/rovainc-studio/gajian-terkendali-lab/actions/runs/48974359762). PR #134 tetap draft terpisah.
 
 ## P0 · OAuth dan aktivasi pembeli
