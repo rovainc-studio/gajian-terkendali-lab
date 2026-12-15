@@ -76,6 +76,20 @@ function gt2RequestIssuer_(config, payload) {
   });
 }
 
+function gt2ReadGmailRaw_(id) {
+  const response = UrlFetchApp.fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + id +
+    '?format=raw&fields=id,internalDate,raw', {
+    method: 'get',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    followRedirects: false,
+    muteHttpExceptions: true,
+  });
+  if (response.getResponseCode() !== 200) throw new Error('Gmail raw gagal. HTTP ' + response.getResponseCode());
+  const message = JSON.parse(response.getContentText());
+  if (message.id !== id) throw new Error('Gmail mengembalikan ID yang berbeda.');
+  return message;
+}
+
 function gt2FulfillBatch_(acceptanceReference) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(500)) return;
@@ -104,16 +118,27 @@ function gt2FulfillBatch_(acceptanceReference) {
         maxResults: GT2_LIMIT,
         ...(pageToken && { pageToken }),
       });
+      if (acceptanceReference) console.log('Acceptance: kandidat Gmail ' + (list.messages || []).length + '.');
       for (const { id } of list.messages || []) {
         if (remaining < 1) return;
         if (!/^[a-f0-9]{8,64}$/.test(id)) continue;
         const messageKey = 'gt2.msg.' + id;
-        if (properties.getProperty(messageKey)) continue;
-        const message = Gmail.Users.Messages.get('me', id, { format: 'raw' });
+        if (properties.getProperty(messageKey)) {
+          if (acceptanceReference) console.log('Acceptance: notifikasi sudah dicatat.');
+          continue;
+        }
+        const message = gt2ReadGmailRaw_(id);
         const receivedAt = Number(message.internalDate);
         if (!Number.isSafeInteger(receivedAt) || receivedAt < after || receivedAt > now + 60000 ||
-            typeof message.raw !== 'string' || message.raw.length > 86000) continue;
+            typeof message.raw !== 'string' || message.raw.length > 86000) {
+          if (acceptanceReference) console.log('Acceptance: metadata Gmail di luar kontrak. ' +
+            JSON.stringify({ validTime: Number.isSafeInteger(receivedAt), afterCutoff: receivedAt >= after,
+              beforeLimit: receivedAt <= now + 60000, rawAvailable: typeof message.raw === 'string',
+              rawWithinLimit: typeof message.raw === 'string' && message.raw.length <= 86000 }));
+          continue;
+        }
         const response = gt2RequestIssuer_(config, { raw: message.raw, receivedAt, ...(acceptanceReference && { acceptanceReference }) });
+        if (acceptanceReference) console.log('Acceptance: issuer HTTP ' + response.getResponseCode() + '.');
         if (response.getResponseCode() === 400) {
           if (!acceptanceReference) properties.setProperty(messageKey, now + ':rejected');
           continue;
@@ -123,6 +148,9 @@ function gt2FulfillBatch_(acceptanceReference) {
           return;
         }
         const approval = JSON.parse(response.getContentText());
+        if (acceptanceReference && ['awaiting-proof', 'held', 'ready'].includes(approval.result)) {
+          console.log('Acceptance: status issuer ' + approval.result + '.');
+        }
         if (approval.result === 'awaiting-proof') continue;
         if (approval.result === 'held') {
           properties.setProperty(messageKey, now + ':held');

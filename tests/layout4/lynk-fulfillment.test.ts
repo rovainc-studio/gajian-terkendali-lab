@@ -106,9 +106,17 @@ it('counts quota without sending, skips historic mail, and holds ambiguous sends
     }) },
     Gmail: { Users: { Messages: {
       list: () => ({ messages: [{ id: 'dead1234' }, { id: 'beef1234' }, { id: 'cafe1234' }] }),
-      get: (_who: string, id: string) => ({ internalDate: id === 'dead1234' ? now - 2000 : now, raw: 'fixture' }),
     } } },
-    UrlFetchApp: { fetch: () => {
+    ScriptApp: { getOAuthToken: () => 'synthetic-google-token' },
+    UrlFetchApp: { fetch: (url: string, options: { headers: Record<string, string> }) => {
+      if (url.startsWith('https://gmail.googleapis.com/')) {
+        expect(options.headers.Authorization).toBe('Bearer synthetic-google-token');
+        const id = new URL(url).pathname.split('/').at(-1);
+        return { getResponseCode: () => 200, getContentText: () => JSON.stringify({
+          id, internalDate: id === 'dead1234' ? now - 2000 : now, raw: 'fixture',
+        }) };
+      }
+      expect(options.headers.Authorization).not.toContain('synthetic-google-token');
       requests += 1;
       return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ result: 'ready', order, buyer: recipient, receipt }) };
     } },
