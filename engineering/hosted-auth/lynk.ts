@@ -18,9 +18,10 @@ type Order = {
   currency?: string;
   total?: number;
   grand_total?: number;
-  items?: { block_id?: string | null; quantity?: number; product_type?: string; price?: number; variant?: string | null }[];
+  items?: { block_id?: string | null; name?: string | null; quantity?: number; product_type?: string; price?: number; variant?: string | null }[];
 };
 
+const gt2ProductName = 'Gajian Terkendali 2.0 — Early Access';
 const integer = (value: unknown): value is number => Number.isSafeInteger(value);
 const orderIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
 const signaturePattern = /^[a-f0-9]{64}$/;
@@ -106,8 +107,8 @@ export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_A
       order.status !== 'PAID' || !Array.isArray(order.items)) throw new AuthError(503);
 
   const item = order.items[0];
-  const manual = order.items.length === 1 && item?.block_id === null;
-  if (!manual && !order.items.some(candidate => candidate?.block_id === blockId)) return 'ignored';
+  const byName = order.items.length === 1 && item?.block_id === null && item.name === gt2ProductName;
+  if (!byName && !order.items.some(candidate => candidate?.block_id === blockId)) return 'ignored';
   // Item price is independent of the order totals after discounts. A PAID order can total zero.
   if (order.items.length !== 1 || item.product_type !== 'digital' || item.quantity !== 1 || item.variant !== null ||
       order.currency !== 'IDR' || !integer(item.price) || item.price < 0 ||
@@ -115,21 +116,14 @@ export async function acceptLynkWebhook(request: Request, env: LynkEnv & { GT2_A
       order.grand_total < order.total ||
       (event.customerPay !== undefined && order.grand_total !== event.customerPay)) throw new AuthError(403);
 
-  if (manual) {
-    // The operator can attest product identity only. The signed delivery and live merchant lookup above
-    // still establish payment. A conflicting non-null block is never eligible for this branch.
-    const stored = await db.prepare(`INSERT INTO gt2_lynk_payments (id)
-      SELECT id FROM gt2_lynk_product_attestations
-      WHERE id = ? AND block_id = ? AND unit_price = ? AND seller_total = ? AND buyer_total = ?
-        AND expires > unixepoch()
-        AND NOT EXISTS (SELECT 1 FROM gt2_orders WHERE id = ?)
-      ON CONFLICT DO NOTHING`).bind(id, blockId, item.price, order.total, order.grand_total, id).run();
-    if (!stored.success) throw new AuthError(503);
-    if (stored.meta.changes === 1 || await licenses.lynkPaid(id)) return 'verified';
-    return 'ignored';
-  }
-
   // Persist only a namespaced order hash. Webhook email and product fields are outside the signature.
+  if (byName) {
+    const stored = await db.prepare(`INSERT INTO gt2_lynk_payments (id)
+      SELECT ? WHERE NOT EXISTS (SELECT 1 FROM gt2_orders WHERE id = ?)
+      ON CONFLICT DO NOTHING`).bind(id, id).run();
+    if (!stored.success) throw new AuthError(503);
+    return stored.meta.changes === 1 || await licenses.lynkPaid(id) ? 'verified' : 'ignored';
+  }
   const stored = await db.prepare('INSERT INTO gt2_lynk_payments (id) VALUES (?) ON CONFLICT DO NOTHING').bind(id).run();
   if (!stored.success) throw new AuthError(503);
   return 'verified';

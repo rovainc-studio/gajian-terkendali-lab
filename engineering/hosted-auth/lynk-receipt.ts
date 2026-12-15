@@ -15,25 +15,6 @@ const validEmail = (value: string) => value.length <= 254 && /^[^\s@]+@[^\s@]+$/
 
 const orderHash = (reference: string) => createHash('sha256').update('gt2-order:lynk.' + reference).digest('base64url');
 
-export function lynkProductAttestationSql(reference: string, block: string, evidenceHash: string,
-  unitPrice: number, sellerTotal: number, buyerTotal: number) {
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(reference) || !/^[A-Za-z0-9_-]{1,64}$/.test(block) ||
-      !/^[0-9a-f]{64}$/.test(evidenceHash) ||
-      ![unitPrice, sellerTotal, buyerTotal].every(amount => Number.isSafeInteger(amount) && amount >= 0) ||
-      buyerTotal < sellerTotal) throw new Error('Referensi, block ID, hash bukti, atau nominal tidak valid.');
-  const id = orderHash(reference);
-  return `INSERT INTO gt2_lynk_product_attestations
-    (id, block_id, evidence_hash, unit_price, seller_total, buyer_total, expires)
-    SELECT '${id}', '${block}', '${evidenceHash}', ${unitPrice}, ${sellerTotal}, ${buyerTotal}, unixepoch() + 86400
-    WHERE NOT EXISTS (SELECT 1 FROM gt2_lynk_payments WHERE id = '${id}')
-      AND NOT EXISTS (SELECT 1 FROM gt2_orders WHERE id = '${id}')
-    ON CONFLICT(id) DO UPDATE SET block_id = excluded.block_id, evidence_hash = excluded.evidence_hash,
-      unit_price = excluded.unit_price, seller_total = excluded.seller_total,
-      buyer_total = excluded.buyer_total, expires = excluded.expires
-    WHERE gt2_lynk_product_attestations.expires <= unixepoch()
-    RETURNING id;`;
-}
-
 export function lynkReceipt(key: string | undefined, reference: string, purpose: string, value: string, now = Date.now()) {
   const signer = orderKey(key, reference);
   const receipt = { product: 'gt2', order: 'lynk.' + reference, exp: Math.floor(now / 1000) + receiptSeconds };
@@ -84,23 +65,13 @@ export function lynkIssuance(key: string | undefined, reference: string, email: 
 async function main() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('Gunakan terminal privat interaktif.');
   const action = process.argv[2];
-  if ((action !== 'activate' && action !== 'resend' && action !== 'withdraw' && action !== 'attest-product') ||
+  if ((action !== 'activate' && action !== 'resend' && action !== 'withdraw') ||
       process.argv.length !== 3) {
-    throw new Error('Gunakan activate, resend, withdraw, atau attest-product.');
+    throw new Error('Gunakan activate, resend, atau withdraw.');
   }
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const reference = (await terminal.question('ID pesanan dari detail dashboard Lynk.id: ')).trim();
-    if (action === 'attest-product') {
-      const block = (await terminal.question('Block ID dari bukti merchant untuk item order yang sama: ')).trim();
-      const hash = (await terminal.question('SHA-256 bukti merchant yang mempertautkan item dengan block ID: ')).trim().toLowerCase();
-      const amounts = (await terminal.question('Harga item, total, grand_total dari Order API (tiga integer rupiah dipisah spasi): ')).trim();
-      if (!/^\d+ +\d+ +\d+$/.test(amounts)) throw new Error('Masukkan tiga nominal asli, misalnya 49000 0 0.');
-      const [unitPrice, sellerTotal, buyerTotal] = amounts.split(/ +/).map(Number);
-      const confirmed = await terminal.question('Bukti resmi Lynk menghubungkan item order yang sama ke block GT2. Ketik YA: ');
-      if (confirmed === 'YA') console.log(lynkProductAttestationSql(reference, block, hash, unitPrice, sellerTotal, buyerTotal));
-      return;
-    }
     const value = (await terminal.question(action === 'withdraw' ? 'Status terkonfirmasi (refunded/revoked): '
       : 'Email pembeli dari detail pesanan yang sama: ')).trim();
     const confirmed = await terminal.question('Sudah diperiksa di dashboard dan siap memproses pesanan ini? Ketik YA: ');
