@@ -19,7 +19,7 @@ Baseline komersial Early Access dicatat pada 15 Desember 2026 untuk satu order a
 
 Kueri D1 baca-saja mencocokkan hash `qsalQKunBLChBucDtjhMOnBZhkM7sH9MTEwQM2nkUhg` pada `gt2_lynk_payments`, `gt2_lynk_issuance`, dan `gt2_orders`. Hasilnya `proof_count=1`, `issuance_count=1`, `order_count=1`, dan `paid_count=1`. Catatan ini menggunakan bukti acceptance yang sudah ada tanpa menjalankan ulang checkout, aktivasi, atau QC.
 
-**Feature freeze.** Bekukan checkout, verifikasi order dan produk, payment proof, penerbitan manual, tautan akses di receipt Lynk, aktivasi akun, pembuatan workbook, onboarding, dan dashboard yang sudah lulus pada baseline ini. Penerbitan dan delivery activation key otomatis masih tertunda. Biaya tambahan milestone ini Rp0. [Eksplorasi fulfillment Apps Script](GT2_LYNK_APPS_SCRIPT_FULFILLMENT.md)
+**Feature freeze.** Bekukan checkout, verifikasi order dan produk, payment proof, penerbitan manual, tautan akses di receipt Lynk, aktivasi akun, pembuatan workbook, onboarding, dan dashboard yang sudah lulus pada baseline ini. Fulfillment otomatis kini aktif pada deployment penerus dan jalur manual tetap tersedia untuk pemulihan. Biaya tambahan Rp0. [Baseline operasional Early Access](GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional)
 
 ## Batas autentikasi dan data
 
@@ -35,7 +35,7 @@ Lihat [GT2 — Lynk.id Webhook Integration Contract](GT2_LYNK_WEBHOOK_CONTRACT.m
 
 Rekonsiliasi F03 sebelumnya mengonfirmasi bahwa OpenAPI Lynk.id mewajibkan `totals.customerPay` dan menyamakannya dengan `grand_total` dari API order. Sampel lama dalam kontrak tidak menampilkan field tersebut. Verifikasi skema mendukung pemeriksaan nominal pada adapter. Observasi pesanan aktual dan batas verifikasi identitas produk dicatat pada [temuan F04–F05](GT2_LYNK_WEBHOOK_CONTRACT.md#f04--transaksi-voucher-100). [Skema OpenAPI Lynk.id](https://api.lynk.id/openapi.yaml)
 
-Probe webhook internal dan fixture autentikasi merupakan bukti sintetis. HTTP 302 dari Lynk **Test URL** merupakan observasi live pada perimeter Access. Bukti checkout, payment proof, penerbitan manual, dan aktivasi pelanggan aktual tercatat pada [baseline komersial](#gt2-commercial-acceptance-pass). Penerbitan dan delivery key otomatis masih tertunda.
+Probe webhook internal dan fixture autentikasi merupakan bukti sintetis. HTTP 302 dari Lynk **Test URL** merupakan observasi historis pada perimeter Access. Bukti aktual tersedia untuk [baseline komersial manual](#gt2-commercial-acceptance-pass) dan [penerbitan serta delivery otomatis](GT2_LYNK_APPS_SCRIPT_FULFILLMENT.md).
 
 Lynk.id menjadi sumber pesanan GT2. Worker komersial menerima POST JSON ke `/auth/lynk/webhook`. `test_event` tanpa signature mengembalikan 200 tanpa membaca atau menulis D1, termasuk sebelum Merchant Key tersedia. Untuk event pembayaran, Worker memverifikasi `X-Lynk-Signature` dengan SHA-256 atas gabungan representasi desimal `grandTotal`, `refId`, `message_id`, dan Merchant Key. `payment.expired` yang valid diabaikan. Lynk.id tidak mendokumentasikan timestamp bertanda tangan. Gunakan referensi order stabil sebagai kunci idempotensi lintas delivery dan simpan buktinya selama order dapat dipakai. [Webhook Postman Lynk.id](https://documenter.getpostman.com/view/43601478/2sBXc8o3kn) · [Open API Lynk.id](https://api.lynk.id/docs/)
 

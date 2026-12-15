@@ -1,8 +1,12 @@
 # Changelog
 
+## GT2 · Early Access Automatic Fulfillment
+
+Notifikasi merchant Lynk yang terautentikasi dan payment proof D1 memicu satu penerbitan dan pengiriman key melalui Gmail merchant. Key pembelian baru berlaku 24 jam dan terikat ke akun Google pembeli. Template HTML dan teks memakai nama pengirim Gajian Terkendali. Onboarding menggunakan kembali verifikasi Drive callback pada sesi dan token yang sama selama 60 detik. Customer Alpha menjalankan `a20884a` dan trigger merchant aktif setiap 10 menit. Biaya tambahan Rp0. [Bukti release dan batas operasional](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional)
+
 ## GT2 · Commercial Acceptance PASS
 
-Baseline Early Access `dd4159b8` lulus untuk checkout aktual voucher Lynk 100%, verifikasi item dengan `block_id: null`, penerbitan key manual, aktivasi akun, workbook baru, onboarding, dan dashboard. Receipt Lynk memuat tautan akses GT2. Komponen yang lulus masuk feature freeze. Penerbitan dan delivery key otomatis masih tertunda. Biaya tambahan Rp0. [Bukti baseline](docs/GT2_COMMERCIAL_AUTH_SESSION.md#gt2-commercial-acceptance-pass)
+Baseline Early Access `dd4159b8` lulus untuk checkout aktual voucher Lynk 100%, verifikasi item dengan `block_id: null`, penerbitan key manual, aktivasi akun, workbook baru, onboarding, dan dashboard. Receipt Lynk memuat tautan akses GT2. Baseline ini tersedia sebagai rollback jalur manual. Biaya tambahan Rp0. [Bukti baseline](docs/GT2_COMMERCIAL_AUTH_SESSION.md#gt2-commercial-acceptance-pass)
 
 ## GT2 · Kandidat autentikasi komersial
 
