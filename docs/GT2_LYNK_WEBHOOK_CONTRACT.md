@@ -4,7 +4,7 @@
 **Project:** Gajian Terkendali 2.0  
 **Repository:** rovainc-studio/gajian-terkendali-lab  
 **Related PR:** #136  
-**Status:** Owner acceptance dikunci — verifikasi live Lynk tertunda
+**Status:** GT2 Commercial Acceptance PASS untuk satu checkout aktual voucher 100% pada `dd4159b8`.
 
 ## 01. Objective
 
@@ -319,4 +319,6 @@ Gunakan `behavior: "public"` untuk 10 path persis di atas dan pertahankan overri
 
 Pada siklus diagnostik kandidat `4897933`, log yang bertepatan dengan satu klik **Test URL** mencatat POST `application/json`, signature hadir dan lolos verifikasi, JSON valid, event `payment.received`, lalu HTTP 503 setelah envelope pembayaran lolos. Langkah downstream yang gagal belum dikonfirmasi. Probe sintetis unsigned `test_event` mengembalikan HTTP 200. Bentuk event live yang tercatat berbeda dari probe yang dijelaskan OpenAPI; jangan menjadikan `payment.received` sebagai probe tanpa verifikasi. Fixture lokal menyalin seluruh struktur contoh Postman, menyintetiskan nilai identitas dan referensi, serta memverifikasi bahwa nominal penjual Rp72.000 dipakai untuk signature, terpisah dari Rp75.000 di Order API sintetis.
 
-**Pending live verification:** Payment proof aktual untuk pesanan dengan Block ID yang cocok, dukungan pesanan aktual dengan Block ID kosong setelah identitasnya terbukti, kecocokan email pembeli, refund/revocation operasional, serta akses pembeli tanpa Cloudflare Access. Alur refund tetap memakai withdrawal operator sampai kontrak event refund dikonfirmasi.
+**Acceptance aktual:** Checkout Rp0 dengan `block_id: null` lulus pada `dd4159b8`. D1 mengonfirmasi tepat satu payment proof, satu penerbitan key, dan satu entitlement `paid`. Owner mengonfirmasi akun aktivasi cocok dan receipt Lynk memuat tautan akses GT2. [Baseline komersial dan cakupan feature freeze](GT2_COMMERCIAL_AUTH_SESSION.md#gt2-commercial-acceptance-pass)
+
+**Verifikasi terpisah:** Checkout aktual dengan block ID terisi yang cocok, refund dan revokasi operasional, serta akses pembeli tanpa Cloudflare Access berada di luar bukti milestone ini. Alur refund tetap memakai withdrawal operator sampai kontrak event refund dikonfirmasi. Penerbitan dan delivery key otomatis masih tertunda.

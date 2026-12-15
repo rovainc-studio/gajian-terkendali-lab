@@ -4,6 +4,23 @@ Kandidat review berbasis `d5ddd0845563d6800c0afe102fa14262cee9298c`. Rilis priva
 
 Audit meliputi dokumentasi release critical path, final acceptance, arsitektur, prototipe `gt2-session`, skema dan Worker Hosted Auth, serta PR #96 (expiry), #104 (arsip), #108 (sesi), #134 (kontinuitas workbook pada HEAD) dan #135 (warm reconnect). PR #133 dan dokumen Early Access mencatat saran aktivasi dan pilihan operasional. Penelusuran source, histori, dan cabang terkait belum menemukan ledger lisensi, adapter pesanan, atau implementasi refund yang dapat dipakai ulang. Kandidat memakai ulang penyimpanan sesi, lease refresh D1, AES-GCM, verifier RS256, transport workbook dan jalur pending yang sudah ada. Status OAuth Production serta onboarding aktual berasal dari konfirmasi pemilik. [Checkpoint sebelumnya](GT2_RELEASE_CRITICAL_PATH.md) · [Acceptance privat](GT2_HOSTED_CONNECTED_FINAL_ACCEPTANCE.md) · [Rencana pembeli pertama](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/133)
 
+## GT2 Commercial Acceptance PASS
+
+Baseline komersial Early Access dicatat pada 15 Desember 2026 untuk satu order aktual Lynk berakhiran `…b192b`. Snapshot aplikasi yang lulus adalah commit `dd4159b8ed547cc86cfb543506e7dc40eed36678` pada Cloudflare Pages Customer Alpha, deployment `497f5276-50ed-42f9-bd92-462102ae7666`. [PR #136](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/136) · [Deployment](https://497f5276.gt2-customer-alpha.pages.dev)
+
+| Pemeriksaan | Hasil acceptance aktual | Sumber |
+| --- | --- | --- |
+| Checkout Lynk | Voucher 100% berhasil dengan total aktual Rp0. Receipt Lynk memuat tautan akses GT2. | Bukti acceptance owner |
+| Verifikasi produk | Order dengan `block_id: null` lolos verifikasi pada deployment ini. Worker memakai nama item yang cocok persis dari Order API merchant sesuai aturan Early Access yang berjalan. | Bukti acceptance owner dan [kontrak Lynk yang terpasang](GT2_LYNK_WEBHOOK_CONTRACT.md#aturan-produk-early-access) |
+| Percobaan awal | Percobaan awal ditolak sebelum entitlement tercatat. Pesan error bersifat umum dan penyebab spesifik belum teridentifikasi. | Bukti acceptance owner |
+| Penerbitan dan aktivasi | Operator menerbitkan key. Aktivasi berhasil dengan akun Google yang sesuai dengan pesanan. | Bukti acceptance owner |
+| D1 Customer Alpha | Tepat satu payment proof, satu catatan penerbitan key, dan satu order dengan entitlement `paid` untuk hash order yang sama. | Baca balik D1 berdasarkan hash order |
+| Penggunaan pertama | Pembuatan workbook baru, onboarding, dan pembukaan dashboard berhasil. | Bukti acceptance owner |
+
+Kueri D1 baca-saja mencocokkan hash `qsalQKunBLChBucDtjhMOnBZhkM7sH9MTEwQM2nkUhg` pada `gt2_lynk_payments`, `gt2_lynk_issuance`, dan `gt2_orders`. Hasilnya `proof_count=1`, `issuance_count=1`, `order_count=1`, dan `paid_count=1`. Catatan ini menggunakan bukti acceptance yang sudah ada tanpa menjalankan ulang checkout, aktivasi, atau QC.
+
+**Feature freeze.** Bekukan checkout, verifikasi order dan produk, payment proof, penerbitan manual, tautan akses di receipt Lynk, aktivasi akun, pembuatan workbook, onboarding, dan dashboard yang sudah lulus pada baseline ini. Penerbitan dan delivery activation key otomatis masih tertunda. Biaya tambahan milestone ini Rp0.
+
 ## Batas autentikasi dan data
 
 - Sesi absolut 1.800 detik. Cookie host-only dengan prefix `__Host-`, atribut HttpOnly, Secure, SameSite=Lax dan expiry tetap. D1 memeriksa expiry dan status entitlement melalui primary. Logout menghapus sesi dan membersihkan cookie. Permintaan Google yang sudah berjalan saat logout atau refund dapat selesai, sedangkan permintaan selanjutnya ditolak.
@@ -18,7 +35,7 @@ Lihat [GT2 — Lynk.id Webhook Integration Contract](GT2_LYNK_WEBHOOK_CONTRACT.m
 
 Rekonsiliasi F03 sebelumnya mengonfirmasi bahwa OpenAPI Lynk.id mewajibkan `totals.customerPay` dan menyamakannya dengan `grand_total` dari API order. Sampel lama dalam kontrak tidak menampilkan field tersebut. Verifikasi skema mendukung pemeriksaan nominal pada adapter. Observasi pesanan aktual dan batas verifikasi identitas produk dicatat pada [temuan F04–F05](GT2_LYNK_WEBHOOK_CONTRACT.md#f04--transaksi-voucher-100). [Skema OpenAPI Lynk.id](https://api.lynk.id/openapi.yaml)
 
-Probe webhook internal dan fixture autentikasi merupakan bukti sintetis. HTTP 302 dari Lynk **Test URL** merupakan observasi live pada perimeter Access. Pembayaran bertanda tangan, pengiriman lisensi otomatis, dan acceptance Google OAuth pelanggan masih menunggu verifikasi live.
+Probe webhook internal dan fixture autentikasi merupakan bukti sintetis. HTTP 302 dari Lynk **Test URL** merupakan observasi live pada perimeter Access. Bukti checkout, payment proof, penerbitan manual, dan aktivasi pelanggan aktual tercatat pada [baseline komersial](#gt2-commercial-acceptance-pass). Penerbitan dan delivery key otomatis masih tertunda.
 
 Lynk.id menjadi sumber pesanan GT2. Worker komersial menerima POST JSON ke `/auth/lynk/webhook`. `test_event` tanpa signature mengembalikan 200 tanpa membaca atau menulis D1, termasuk sebelum Merchant Key tersedia. Untuk event pembayaran, Worker memverifikasi `X-Lynk-Signature` dengan SHA-256 atas gabungan representasi desimal `grandTotal`, `refId`, `message_id`, dan Merchant Key. `payment.expired` yang valid diabaikan. Lynk.id tidak mendokumentasikan timestamp bertanda tangan. Gunakan referensi order stabil sebagai kunci idempotensi lintas delivery dan simpan buktinya selama order dapat dipakai. [Webhook Postman Lynk.id](https://documenter.getpostman.com/view/43601478/2sBXc8o3kn) · [Open API Lynk.id](https://api.lynk.id/docs/)
 
