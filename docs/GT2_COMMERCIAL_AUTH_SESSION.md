@@ -19,7 +19,7 @@ Baseline komersial Early Access dicatat pada 15 Desember 2026 untuk satu order a
 
 Kueri D1 baca-saja mencocokkan hash `qsalQKunBLChBucDtjhMOnBZhkM7sH9MTEwQM2nkUhg` pada `gt2_lynk_payments`, `gt2_lynk_issuance`, dan `gt2_orders`. Hasilnya `proof_count=1`, `issuance_count=1`, `order_count=1`, dan `paid_count=1`. Catatan ini menggunakan bukti acceptance yang sudah ada tanpa menjalankan ulang checkout, aktivasi, atau QC.
 
-**Feature freeze.** Bekukan checkout, verifikasi order dan produk, payment proof, penerbitan manual, tautan akses di receipt Lynk, aktivasi akun, pembuatan workbook, onboarding, dan dashboard yang sudah lulus pada baseline ini. Penerbitan dan delivery activation key otomatis masih tertunda. Biaya tambahan milestone ini Rp0.
+**Feature freeze.** Bekukan checkout, verifikasi order dan produk, payment proof, penerbitan manual, tautan akses di receipt Lynk, aktivasi akun, pembuatan workbook, onboarding, dan dashboard yang sudah lulus pada baseline ini. Penerbitan dan delivery activation key otomatis masih tertunda. Biaya tambahan milestone ini Rp0. [Eksplorasi fulfillment Apps Script](GT2_LYNK_APPS_SCRIPT_FULFILLMENT.md)
 
 ## Batas autentikasi dan data
 
