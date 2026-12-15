@@ -46,6 +46,8 @@ Pada versi template HTML, satu preview terpisah tanpa activation key diterima di
 
 Trigger `gt2FulfillNewOrders` terpasang satu kali, berbasis waktu setiap 10 menit. Fulfillment aktif dengan cutoff 15 Desember 2026 pukul 21.32.13 WIB. ID acceptance dinonaktifkan dan order sebelum cutoff tetap di luar antrean.
 
+Eksekusi terjadwal pertama yang teramati selesai pada pukul 21.40.10 WIB dalam 1,568 detik. Bukti pengiriman dan aktivasi pembeli berasal dari order acceptance sebelumnya. Pengukuran durasi Google di iPhone setelah rollout masih menunggu sampel login. Fixture mengonfirmasi penghapusan satu panggilan Drive yang redundan.
+
 ## Penghentian dan fallback manual
 
 Setel `GT2_FULFILLMENT_ENABLED=false`, kosongkan `GT2_ACCEPTANCE_ORDER_ID`, lalu nonaktifkan trigger untuk menghentikan percobaan baru. Bila akses transport perlu diputus segera, nonaktifkan service token yang khusus untuk proyek ini. Rollback Pages tersedia pada deployment `497f5276-50ed-42f9-bd92-462102ae7666` (baseline `dd4159b8`). Jalur checkout, bukti pembayaran, dan aktivasi baseline tetap tersedia.
