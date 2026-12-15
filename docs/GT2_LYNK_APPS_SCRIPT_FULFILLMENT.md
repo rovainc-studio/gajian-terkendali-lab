@@ -1,6 +1,6 @@
 # GT2 · Fulfillment Lynk melalui Apps Script
 
-Baseline komersial `dd4159b8` lulus dengan penerbit dan pengiriman manual. Kandidat fulfillment belum aktif di produksi. [Baseline komersial](GT2_COMMERCIAL_AUTH_SESSION.md#gt2-commercial-acceptance-pass)
+Baseline komersial `dd4159b8` lulus dengan penerbit dan pengiriman manual. Customer Alpha menjalankan kandidat `a20884a` pada deployment `be109284-97f5-4c34-8e64-62b49c4dc67b`. [Baseline komersial](GT2_COMMERCIAL_AUTH_SESSION.md#gt2-commercial-acceptance-pass)
 
 ## Bukti yang tersedia
 
@@ -29,7 +29,7 @@ Pada preflight akun merchant yang sudah diotorisasi, baca `MailApp.getRemainingD
 1. Jalankan `gt2CheckMailQuota` pada proyek merchant privat. Otorisasi tahap ini hanya untuk MailApp. Fungsi ini hanya mencatat angka sisa penerima.
 2. Setelah kuota dipastikan, siapkan [kode dan manifest Apps Script](../engineering/lynk-fulfillment-apps-script/). Isi `GT2_OWNER_TEST_EMAIL` dengan akun efektif pemilik proyek dan jalankan `gt2SendOwnerSmoke` sekali. Pesan uji berisi link GT2 dan tidak membawa key atau data order. Pastikan pesan diterima sebelum menyalakan trigger.
 3. Gunakan Service Auth hanya untuk `/auth/lynk/fulfillment` dan tolak akses token ke path turunannya. Uji permintaan anonim, token yang salah, serta rute operator di luar endpoint ini. Pertahankan 10 path publik existing, webhook dan kebijakan alias, operator, serta private alpha.
-4. Simpan cutoff yang sama di Worker dan Apps Script. Simpan token issuer sebagai secret Pages dan Script Property. Simpan kredensial Access hanya di Script Properties proyek privat. Jalankan `gt2CheckGmailReadOnly` setelah consent merchant dan `gt2ProbeIssuer` untuk memeriksa kedua lapis autentikasi. Probe tidak membawa pesan Gmail dan berhenti sebelum D1.
+4. Tetapkan cutoff Apps Script sama dengan atau lebih baru dari cutoff Worker. Simpan token issuer sebagai secret Pages dan Script Property. Simpan kredensial Access hanya di Script Properties proyek privat. Jalankan `gt2CheckGmailReadOnly` setelah consent merchant dan `gt2ProbeIssuer` untuk memeriksa kedua lapis autentikasi. Probe tidak membawa pesan Gmail dan berhenti sebelum D1.
 5. Biarkan `GT2_FULFILLMENT_ENABLED=false`. Setelah owner melakukan satu checkout baru, isi `GT2_ACCEPTANCE_ORDER_ID` dengan referensi persisnya dan jalankan `gt2FulfillAcceptance`. Filter Gmail mencari referensi itu dan Worker mencocokkannya lagi dengan TRX ID yang ditandatangani sebelum mengakses D1. Verifikasi tepat satu payment proof, penerbitan, email delivery, dan entitlement setelah aktivasi. Hapus properti acceptance setelah pengujian. Aktifkan `GT2_FULFILLMENT_ENABLED` dan pasang satu trigger berbasis waktu untuk `gt2FulfillNewOrders` hanya setelah acceptance lulus.
 
 Pada acceptance 15 Desember 2026 WIB, Advanced Gmail menemukan notifikasi, tetapi responsnya tidak menyertakan field `raw`. Apps Script tetap memakai Advanced Gmail untuk pencarian, lalu membaca MIME asli dari Gmail REST dengan scope baca-saja yang sama. Token Google hanya dikirim ke origin Gmail dan redirect dinonaktifkan. Worker menerima MIME itu dan memakai issuer produksi tanpa intervensi penerbit manual. Bukti setelah replay menunjukkan satu proof, satu issuance dengan masa berlaku yang sama, dan satu pesan di folder Terkirim merchant. Aktivasi pembeli diverifikasi terpisah sebelum rollout trigger.
@@ -41,6 +41,10 @@ Issuer memperpanjang kode pembelian baru menjadi 24 jam. Kode sebelumnya tetap b
 Callback mencatat durasi pertukaran token, verifikasi OIDC, dan cek Drive pada header `Server-Timing`. Permintaan `drive.about` pertama dapat memakai identitas dari callback selama 60 detik, pada sesi dan token Google yang sama. Di luar jendela itu, atau untuk sesi lama dan token yang diperbarui, Worker mempertahankan panggilan ke Google. Pemeriksaan entitlement dan kepemilikan workbook tetap dijalankan.
 
 Pada 15 Desember 2026 WIB, proyek privat **GT2 Fulfillment — Merchant** mengukur sisa 100 penerima tanpa mengirim email. Uji terpisah mengirim satu pesan tanpa activation key dan pesan diterima di inbox merchant.
+
+Pada versi template HTML, satu preview terpisah tanpa activation key diterima di inbox merchant. Header penerima mencatat SPF, DKIM, dan DMARC lulus. Preview memakai nama pengirim Gajian Terkendali dan memuat bagian HTML serta teks.
+
+Trigger `gt2FulfillNewOrders` terpasang satu kali, berbasis waktu setiap 10 menit. Fulfillment aktif dengan cutoff 15 Desember 2026 pukul 21.32.13 WIB. ID acceptance dinonaktifkan dan order sebelum cutoff tetap di luar antrean.
 
 ## Penghentian dan fallback manual
 
