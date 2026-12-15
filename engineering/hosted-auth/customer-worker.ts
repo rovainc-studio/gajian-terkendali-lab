@@ -14,12 +14,14 @@ import { entitlements, verifyOrder } from './entitlement';
 import { driveIdentity, googleOAuth } from './google';
 import { acceptLynkWebhook, acknowledgeLynkTest } from './lynk';
 import type { LynkEnv } from './lynk';
+import { fulfillLynkRequest } from './lynk-fulfillment';
+import type { LynkFulfillmentEnv } from './lynk-fulfillment';
 import { AuthError, FLOW, FLOW_SECONDS, SESSION, SESSION_SECONDS, cookie, digest, encryptionKey, equalNonce,
   hostedOwner, jsonResponse, nonce, noncePattern, seal, unseal } from './security';
 import { authStore } from './store';
 import type { Flow, Session, SessionDatabase } from './store';
 
-type Env = LynkEnv & {
+type Env = LynkEnv & LynkFulfillmentEnv & {
   GT2_AUTH_DB: SessionDatabase;
   GT2_ADMISSION?: AdmissionBinding;
   GT2_AUTH_KEY: string;
@@ -60,7 +62,8 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       const route = request.method + ' ' + url.pathname;
       const proxy = url.pathname === GOOGLE_PROXY || url.pathname.startsWith(GOOGLE_PROXY + '/');
       if (!proxy && !['GET /auth/state', 'POST /auth/start', 'GET /auth/callback', 'POST /auth/logout',
-        'POST /auth/order-withdrawal', 'POST /auth/lynk/webhook', 'POST /auth/lynk/test-url'].includes(route)) {
+        'POST /auth/order-withdrawal', 'POST /auth/lynk/webhook', 'POST /auth/lynk/test-url',
+        'POST /auth/lynk/fulfillment'].includes(route)) {
         return json({ error: 'Rute tidak tersedia.' }, 404);
       }
       if (!proxy && route !== 'GET /auth/callback' && url.search) throw new AuthError(400);
@@ -70,6 +73,9 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       }
       if (route === 'POST /auth/lynk/webhook') {
         return json({ result: await acceptLynkWebhook(request, env, fetcher) });
+      }
+      if (route === 'POST /auth/lynk/fulfillment') {
+        return json(await fulfillLynkRequest(request, env, now()));
       }
       if (request.method === 'POST' && route !== 'POST /auth/order-withdrawal' && request.headers.get('Origin') !== origin) {
         throw new AuthError(403);

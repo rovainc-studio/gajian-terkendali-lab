@@ -31,6 +31,9 @@
     "build:gt2-hosted-commercial": "vite build --config vite.layout4-hosted-connected.config.ts --mode hosted-commercial && vite build --config vite.hosted-auth-worker.config.ts --mode hosted-commercial"
   },
   "dependencies": {
+    "mailauth": "8.2.1",
+    "parse5": "8.1.1",
+    "postal-mime": "4.2.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -39,6 +42,7 @@
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "rolldown": "1.3.4",
     "typescript": "7.0.2",
     "vite": "8.4.0",
     "vitest": "5.1.2"

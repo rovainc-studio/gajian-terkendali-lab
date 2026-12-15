@@ -1,0 +1,133 @@
+const GT2_NOTICE = 'from:notification@lynk.id subject:"Sales notification"';
+const GT2_ORIGIN = 'https://gt2-customer-alpha.pages.dev';
+const GT2_RETENTION = 48 * 60 * 60 * 1000;
+const GT2_LIMIT = 8;
+
+function gt2CheckMailQuota() {
+  const remaining = MailApp.getRemainingDailyQuota();
+  console.log('Penerima MailApp tersisa: ' + remaining);
+  return remaining;
+}
+
+function gt2SendOwnerSmoke() {
+  const properties = PropertiesService.getScriptProperties();
+  const marker = 'gt2.owner.delivery.smoke';
+  const recipient = properties.getProperty('GT2_OWNER_TEST_EMAIL');
+  const who = Session.getEffectiveUser().getEmail().toLowerCase();
+  if (!recipient || recipient.toLowerCase() !== who) {
+    throw new Error('Uji harus dikirim ke akun pemilik skrip dengan kuota tersedia.');
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    if (properties.getProperty(marker) || !gt2CheckMailQuota()) return;
+    properties.setProperty(marker, 'reserved');
+    MailApp.sendEmail({
+      to: recipient,
+      subject: 'GT2 fulfillment – uji pengiriman owner',
+      body: 'Ini uji pengiriman. Tidak ada activation key atau hak lisensi.\n\nBuka GT2: ' + GT2_ORIGIN + '/',
+    });
+    properties.setProperty(marker, 'sent');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function gt2FulfillNewOrders() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(500)) return;
+  try {
+    const properties = PropertiesService.getScriptProperties();
+    const config = properties.getProperties();
+    const cutoff = Number(config.GT2_FULFILLMENT_CUTOFF_MS);
+    if (config.GT2_FULFILLMENT_ENABLED !== 'true' || !Number.isSafeInteger(cutoff) || cutoff <= 0 ||
+        !/^[A-Za-z0-9_-]{43}$/.test(config.GT2_FULFILLMENT_TOKEN || '') ||
+        !config.GT2_ACCESS_CLIENT_ID || !config.GT2_ACCESS_CLIENT_SECRET) return;
+    let remaining = MailApp.getRemainingDailyQuota();
+    if (remaining < 1) return;
+    const now = Date.now();
+    const after = Math.max(cutoff, now - GT2_RETENTION / 2);
+    for (const [key, value] of Object.entries(config)) {
+      if ((key.startsWith('gt2.mail.') || key.startsWith('gt2.msg.')) &&
+          Number(value.split(':')[0]) < now - GT2_RETENTION) {
+        properties.deleteProperty(key);
+      }
+    }
+    let pageToken;
+    // Follow at most two bounded pages. Record backlog so an operator can pick up an older order.
+    for (let page = 0; page < 2; page += 1) {
+      const list = Gmail.Users.Messages.list('me', {
+        q: GT2_NOTICE + ' after:' + Math.floor(after / 1000),
+        maxResults: GT2_LIMIT,
+        ...(pageToken && { pageToken }),
+      });
+      for (const { id } of list.messages || []) {
+        if (remaining < 1) return;
+        if (!/^[a-f0-9]{8,64}$/.test(id)) continue;
+        const messageKey = 'gt2.msg.' + id;
+        if (properties.getProperty(messageKey)) continue;
+        const message = Gmail.Users.Messages.get('me', id, { format: 'raw' });
+        const receivedAt = Number(message.internalDate);
+        if (!Number.isSafeInteger(receivedAt) || receivedAt < after || receivedAt > now + 60_000 ||
+            typeof message.raw !== 'string' || message.raw.length > 86_000) continue;
+        const response = UrlFetchApp.fetch(GT2_ORIGIN + '/auth/lynk/fulfillment', {
+          method: 'post',
+          contentType: 'application/json',
+          headers: {
+            Authorization: 'Bearer ' + config.GT2_FULFILLMENT_TOKEN,
+            'CF-Access-Client-Id': config.GT2_ACCESS_CLIENT_ID,
+            'CF-Access-Client-Secret': config.GT2_ACCESS_CLIENT_SECRET,
+          },
+          payload: JSON.stringify({ raw: message.raw, receivedAt }),
+          followRedirects: false,
+          muteHttpExceptions: true,
+        });
+        if (response.getResponseCode() === 400) {
+          properties.setProperty(messageKey, now + ':rejected');
+          continue;
+        }
+        if (response.getResponseCode() !== 200) {
+          console.warn('Fulfillment tertunda. HTTP ' + response.getResponseCode());
+          return;
+        }
+        const approval = JSON.parse(response.getContentText());
+        if (approval.result === 'awaiting-proof') continue;
+        if (approval.result === 'held') {
+          properties.setProperty(messageKey, now + ':held');
+          continue;
+        }
+        if (approval.result !== 'ready') throw new Error('Status issuer tidak dikenal.');
+        if (!/^[A-Za-z0-9_-]{43}$/.test(approval.order) ||
+            !/^[a-z0-9][a-z0-9._%+-]*@[a-z0-9.-]+\.[a-z0-9]+$/i.test(approval.buyer) ||
+            !/^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(approval.receipt)) {
+          throw new Error('Respons issuer tidak valid.');
+        }
+        const key = 'gt2.mail.' + approval.order;
+        if (properties.getProperty(key)) {
+          properties.setProperty(messageKey, now + ':duplicate');
+          continue;
+        }
+        properties.setProperty(key, now + ':reserved');
+        try {
+          MailApp.sendEmail({
+            to: approval.buyer,
+            subject: 'Aktivasi Gajian Terkendali 2.0',
+            body: 'Buka ' + GT2_ORIGIN + '/ lalu masukkan kode aktivasi berikut.\n\n' +
+              approval.receipt + '\n\nMasuk dengan akun Google yang sama dengan email pembelian. Kode berlaku satu jam.',
+          });
+          properties.setProperty(key, now + ':sent');
+          properties.setProperty(messageKey, now + ':sent');
+          remaining -= 1;
+        } catch {
+          console.warn('Hasil pengiriman tidak pasti; reservasi ditahan untuk pemeriksaan operator.');
+          return;
+        }
+      }
+      pageToken = list.nextPageToken;
+      if (!pageToken) return;
+    }
+    console.warn('Backlog lebih besar dari batas batch. Periksa antrean secara manual.');
+  } finally {
+    lock.releaseLock();
+  }
+}
