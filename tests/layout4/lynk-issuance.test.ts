@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { entitlements, orderIdentity, verifyOrder } from '../../engineering/hosted-auth/entitlement';
-import { lynkIssuance } from '../../engineering/hosted-auth/lynk-receipt';
+import { lynkIssuance, lynkReceipt } from '../../engineering/hosted-auth/lynk-receipt';
 import { sqliteAuth } from './auth-sqlite';
 
 const key = Buffer.alloc(32, 17).toString('base64url');
@@ -54,9 +54,12 @@ it('renews an expired key only for its original recipient, with one existing ent
   const original = f.confirm(issue)!;
   const originalCode = issue.sign(original, f.now());
   const originalExpiry = Number(original.split('.')[2]);
+  expect(originalExpiry).toBe(f.now() / 1000 + 86_400);
+  await expect(verifyOrder(originalCode, key, (originalExpiry - 1) * 1000)).resolves.toMatchObject({ email: buyer });
+  await expect(verifyOrder(originalCode, key, f.now() - 1000)).rejects.toMatchObject({ status: 403 });
   expect(() => issue.sign(original, originalExpiry * 1000)).toThrow();
   await expect(verifyOrder(originalCode, key, originalExpiry * 1000)).rejects.toMatchObject({ status: 403 });
-  f.advance(3600);
+  f.advance(86_400);
 
   expect(f.confirm(issue)).toBeUndefined();
   expect(f.confirm(f.request('different@example.com', 'resend'))).toBeUndefined();
@@ -71,6 +74,20 @@ it('renews an expired key only for its original recipient, with one existing ent
   expect(await f.licenses.bind(f.id, 'fixture-other-google-sub')).toBeNull();
   expect(f.confirm(resend)).toBeUndefined();
   expect(f.db.prepare('SELECT count(*) AS total FROM gt2_orders').get()).toEqual({ total: 1 });
+});
+
+it('keeps the same signed expiry for a previously issued one-hour code and preserves withdrawal expiry', async () => {
+  const f = await fixture();
+  f.markPaid();
+  const issue = f.request();
+  f.confirm(issue);
+  const previousExpiry = f.now() / 1000 + 3600;
+  f.db.prepare('UPDATE gt2_lynk_issuance SET expires = ? WHERE id = ?').run(previousExpiry, f.id);
+  const prior = f.confirm(issue)!;
+  expect(Number(prior.split('.')[2])).toBe(previousExpiry);
+  await expect(verifyOrder(issue.sign(prior, f.now()), key, previousExpiry * 1000 - 1000)).resolves.toMatchObject({ email: buyer });
+  const withdrawal = lynkReceipt(key, reference, 'withdraw', 'revoked', f.now());
+  await expect(verifyOrder(withdrawal, key, previousExpiry * 1000)).rejects.toMatchObject({ status: 403 });
 });
 
 it('does not issue or resend for refunded or revoked orders even when a proof persists', async () => {

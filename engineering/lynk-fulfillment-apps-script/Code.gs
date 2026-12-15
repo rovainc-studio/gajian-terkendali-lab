@@ -3,6 +3,30 @@ const GT2_ORIGIN = 'https://gt2-customer-alpha.pages.dev';
 const GT2_RETENTION = 48 * 60 * 60 * 1000;
 const GT2_LIMIT = 8;
 
+function gt2ActivationMessage_(to, code, expiresAt, smoke) {
+  const url = GT2_ORIGIN + '/';
+  const heading = smoke ? 'Uji tampilan email aktivasi GT2' : 'Aktifkan Gajian Terkendali 2.0';
+  const intro = smoke ? 'Ini pratinjau. Kode di bawah tidak dapat digunakan.' :
+    'Salin kode ini, buka GT2, lalu masuk dengan akun Google yang sama dengan email pembelian.';
+  const expires = 'Kode berlaku sampai ' +
+    Utilities.formatDate(new Date(expiresAt), 'Asia/Jakarta', "dd/MM/yyyy 'pukul' HH.mm 'WIB'") + '.';
+  const support = 'Butuh bantuan? Balas email ini.';
+  const body = [heading, intro, 'Kode aktivasi', code, expires, 'Buka GT2: ' + url, support].join('\n\n');
+  // Production codes are validated as base64url segments before reaching this template.
+  const htmlBody = '<div lang="id" style="margin:0;background:#f6f5ee;padding:24px 12px;font:16px/1.6 Arial,sans-serif;color:#202c25">' +
+    '<div style="background:#fffef9;border:1px solid #e3e5db;border-radius:14px;max-width:560px;margin:auto;padding:24px">' +
+    '<p style="margin:0;color:#526056;font-weight:bold">Gajian Terkendali</p>' +
+    '<h1 style="font-size:25px;line-height:1.25;color:#213e30;margin:8px 0 16px">' + heading + '</h1>' +
+    '<p>' + intro + '</p><p style="margin-bottom:6px;font-weight:bold">Kode aktivasi</p>' +
+    '<p style="margin-top:0;background:#e6ede2;border-radius:8px;padding:12px;font:15px/1.55 monospace;' +
+    'word-break:break-all;overflow-wrap:anywhere;color:#202c25">' + code + '</p>' +
+    '<p style="color:#526056">' + expires + '</p>' +
+    '<p style="margin:22px 0"><a href="' + url + '" style="display:inline-block;background:#284e3b;color:#fffef9;' +
+    'padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Buka GT2</a></p>' +
+    '<p style="margin-bottom:0;color:#526056">' + support + '</p></div></div>';
+  return { to, name: 'Gajian Terkendali', subject: heading, body, htmlBody };
+}
+
 function gt2CheckMailQuota() {
   const remaining = MailApp.getRemainingDailyQuota();
   console.log('Penerima MailApp tersisa: ' + remaining);
@@ -11,7 +35,7 @@ function gt2CheckMailQuota() {
 
 function gt2SendOwnerSmoke() {
   const properties = PropertiesService.getScriptProperties();
-  const marker = 'gt2.owner.delivery.smoke';
+  const marker = 'gt2.owner.activation-template.v1';
   const recipient = properties.getProperty('GT2_OWNER_TEST_EMAIL');
   const who = Session.getEffectiveUser().getEmail().toLowerCase();
   if (!recipient || recipient.toLowerCase() !== who) {
@@ -22,11 +46,7 @@ function gt2SendOwnerSmoke() {
   try {
     if (properties.getProperty(marker) || !gt2CheckMailQuota()) return;
     properties.setProperty(marker, 'reserved');
-    MailApp.sendEmail({
-      to: recipient,
-      subject: 'GT2 fulfillment – uji pengiriman owner',
-      body: 'Ini uji pengiriman. Tidak ada activation key atau hak lisensi.\n\nBuka GT2: ' + GT2_ORIGIN + '/',
-    });
+    MailApp.sendEmail(gt2ActivationMessage_(recipient, 'KODE-UJI-GT2', Date.now() + 86400000, true));
     properties.setProperty(marker, 'sent');
   } finally {
     lock.releaseLock();
@@ -159,7 +179,8 @@ function gt2FulfillBatch_(acceptanceReference) {
         if (approval.result !== 'ready') throw new Error('Status issuer tidak dikenal.');
         if (!/^[A-Za-z0-9_-]{43}$/.test(approval.order) ||
             !/^[a-z0-9][a-z0-9._%+-]*@[a-z0-9.-]+\.[a-z0-9]+$/i.test(approval.buyer) ||
-            !/^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(approval.receipt)) {
+            !/^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(approval.receipt) ||
+            !Number.isSafeInteger(approval.expiresAt) || approval.expiresAt <= Date.now()) {
           throw new Error('Respons issuer tidak valid.');
         }
         const key = 'gt2.mail.' + approval.order;
@@ -169,12 +190,7 @@ function gt2FulfillBatch_(acceptanceReference) {
         }
         properties.setProperty(key, now + ':reserved');
         try {
-          MailApp.sendEmail({
-            to: approval.buyer,
-            subject: 'Aktivasi Gajian Terkendali 2.0',
-            body: 'Buka ' + GT2_ORIGIN + '/ lalu masukkan kode aktivasi berikut.\n\n' +
-              approval.receipt + '\n\nMasuk dengan akun Google yang sama dengan email pembelian. Kode berlaku satu jam.',
-          });
+          MailApp.sendEmail(gt2ActivationMessage_(approval.buyer, approval.receipt, approval.expiresAt, false));
           properties.setProperty(key, now + ':sent');
           properties.setProperty(messageKey, now + ':sent');
           remaining -= 1;

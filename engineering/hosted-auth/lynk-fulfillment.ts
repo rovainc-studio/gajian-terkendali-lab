@@ -94,7 +94,7 @@ export type LynkFulfillmentEnv = {
   GT2_FULFILLMENT_CUTOFF_MS?: string;
 };
 
-export async function fulfillLynkRequest(request: Request, env: LynkFulfillmentEnv, now: number, lookup?: ResolveTxt) {
+export async function fulfillLynkRequest(request: Request, env: LynkFulfillmentEnv, now: () => number, lookup?: ResolveTxt) {
   const token = env.GT2_FULFILLMENT_TOKEN;
   const merchant = env.GT2_FULFILLMENT_MERCHANT?.trim().toLowerCase();
   const cutoff = Number(env.GT2_FULFILLMENT_CUTOFF_MS);
@@ -110,12 +110,13 @@ export async function fulfillLynkRequest(request: Request, env: LynkFulfillmentE
   }
   if (acceptanceReference !== undefined &&
       (typeof acceptanceReference !== 'string' || !/^[a-f0-9]{32}$/.test(acceptanceReference))) throw new AuthError(400);
-  const { reference, buyer } = await verifyLynkMerchantMail(Buffer.from(raw, 'base64url'), merchant, cutoff, receivedAt, now, lookup);
+  const { reference, buyer } = await verifyLynkMerchantMail(Buffer.from(raw, 'base64url'), merchant, cutoff, receivedAt, now(), lookup);
   if (acceptanceReference !== undefined && acceptanceReference !== reference) throw new AuthError(400);
   const order = await orderIdentity('lynk.' + reference);
   if (!await entitlements(env.GT2_AUTH_DB).lynkPaid(order)) return { result: 'awaiting-proof' };
   const issuer = lynkIssuance(env.GT2_ORDER_KEY, reference, buyer, 'activate');
   const reservation = await env.GT2_AUTH_DB.withSession('first-primary').prepare(issuer.sql).first<{ confirmation: string }>();
   if (!reservation) return { result: 'held' };
-  return { result: 'ready', buyer, order, receipt: issuer.sign(reservation.confirmation, now) };
+  const receipt = issuer.sign(reservation.confirmation, now());
+  return { result: 'ready', buyer, order, receipt, expiresAt: Number(reservation.confirmation.split('.')[2]) * 1000 };
 }

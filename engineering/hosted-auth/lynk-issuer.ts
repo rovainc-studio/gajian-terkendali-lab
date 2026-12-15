@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 
-const receiptSeconds = 3600;
+const activationSeconds = 24 * 60 * 60;
+const withdrawalSeconds = 60 * 60;
 
 function orderKey(key: string | undefined, reference: string) {
   if (!key || !/^[A-Za-z0-9_-]{43}$/.test(key) || !/^[A-Za-z0-9_-]{1,64}$/.test(reference)) {
@@ -15,7 +16,8 @@ const orderHash = (reference: string) => createHash('sha256').update('gt2-order:
 
 export function lynkReceipt(key: string | undefined, reference: string, purpose: string, value: string, now = Date.now()) {
   const signer = orderKey(key, reference);
-  const receipt = { product: 'gt2', order: 'lynk.' + reference, exp: Math.floor(now / 1000) + receiptSeconds };
+  const lifetime = purpose === 'activate' ? activationSeconds : withdrawalSeconds;
+  const receipt = { product: 'gt2', order: 'lynk.' + reference, exp: Math.floor(now / 1000) + lifetime };
   if (purpose === 'activate' && validEmail(value)) {
     Object.assign(receipt, { purpose, email: value.toLowerCase() });
   } else if (purpose === 'withdraw' && ['refunded', 'revoked'].includes(value)) {
@@ -36,7 +38,7 @@ export function lynkIssuance(key: string | undefined, reference: string, email: 
   const resend = action === 'resend';
   // All interpolated values are base64url digests or fixed expressions. Expiry uses the database clock.
   const sql = `INSERT INTO gt2_lynk_issuance (id, recipient_tag, expires)
-    SELECT '${id}', '${tag}', unixepoch() + ${receiptSeconds}
+    SELECT '${id}', '${tag}', unixepoch() + ${activationSeconds}
     WHERE EXISTS (SELECT 1 FROM gt2_lynk_payments WHERE id = '${id}')
       AND NOT EXISTS (SELECT 1 FROM gt2_orders WHERE id = '${id}')
       ${resend ? `AND EXISTS (SELECT 1 FROM gt2_lynk_issuance WHERE id = '${id}')` : ''}
@@ -52,10 +54,10 @@ export function lynkIssuance(key: string | undefined, reference: string, email: 
       const seconds = Math.floor(now / 1000);
       const expires = Number(expiry);
       if (confirmedId !== id || confirmedTag !== tag || !/^\d{10}$/.test(expiry ?? '') || extra !== undefined ||
-          expires <= seconds || expires > seconds + receiptSeconds) {
+          expires <= seconds || expires > seconds + activationSeconds) {
         throw new Error('Konfirmasi penerbitan dari D1 tidak cocok atau telah kedaluwarsa.');
       }
-      return lynkReceipt(key, reference, 'activate', recipient, (expires - receiptSeconds) * 1000);
+      return lynkReceipt(key, reference, 'activate', recipient, (expires - activationSeconds) * 1000);
     },
   };
 }

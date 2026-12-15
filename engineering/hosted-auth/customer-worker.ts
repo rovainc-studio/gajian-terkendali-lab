@@ -28,13 +28,19 @@ type Env = LynkEnv & LynkFulfillmentEnv & {
   GT2_GOOGLE_CLIENT_SECRET: string;
   GT2_ORDER_KEY: string;
   GT2_COMPLIMENTARY_OWNER_EMAIL?: string;
+  GT2_ONBOARDING_TIMING_UNTIL_MS?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
 };
-type Credential = { token: string; refresh: string; expiresAt: number };
+type Credential = { token: string; refresh: string; expiresAt: number;
+  drive?: { owner: string; email: string; checkedAt: number } };
 declare const __GT2_SESSION_GOOGLE_CLIENT_ID__: string;
 declare const __GT2_CUSTOMER_ORIGIN__: string;
 
 const FLOW_IDENTITY = 'customer-v1';
+const onboardingIdentityFreshMs = 60_000;
+const logOnboardingTiming = (env: Env, now: number, timing: string) => {
+  if (Number(env.GT2_ONBOARDING_TIMING_UNTIL_MS) > now) console.info('GT2 onboarding timing: ' + timing);
+};
 const sessionContext = (session: Session) => ['gt2-customer-session-v1', session.id, session.identity, session.owner, session.expires] as const;
 const flowContext = (flow: Flow) => ['gt2-customer-flow-v1', flow.id, flow.state, flow.expires] as const;
 const headers = {
@@ -75,7 +81,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         return json({ result: await acceptLynkWebhook(request, env, fetcher) });
       }
       if (route === 'POST /auth/lynk/fulfillment') {
-        return json(await fulfillLynkRequest(request, env, now()));
+        return json(await fulfillLynkRequest(request, env, now));
       }
       if (request.method === 'POST' && route !== 'POST /auth/order-withdrawal' && request.headers.get('Origin') !== origin) {
         throw new AuthError(403);
@@ -177,9 +183,14 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         const flow = await store.consumeFlow(callback.id, FLOW_IDENTITY, await digest(callback.state), null, now());
         if (!flow) throw new AuthError(403);
         const { verifier, loginNonce, receipt } = JSON.parse(await unseal(key, flow.verifier, flowContext(flow)));
+        const exchangeAt = performance.now();
         const grant = await google.exchangeCode(callback.code, verifier);
+        const oidcAt = performance.now();
         const identity = await verifyGoogle(grant.idToken, loginNonce, grant.token);
+        const driveAt = performance.now();
         const drive = await driveIdentity(grant.token, fetcher);
+        const driveDone = performance.now();
+        const driveCheckedAt = now();
         if (drive.email !== identity.email || flow.expires <= now()) throw new AuthError(403);
         const activation = receipt ? await verifyOrder(receipt, env.GT2_ORDER_KEY, now()) : undefined;
         if (activation) {
@@ -198,10 +209,15 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         const freshCookie = await issueCustomerCookie(env.GT2_AUTH_KEY, origin, SESSION, expires);
         const next: Session = { id: await digest(freshCookie), identity: identity.id, owner: await hostedOwner(drive.owner),
           csrf: nonce(), sealed: '', expires };
-        const credential: Credential = { token: grant.token, refresh: grant.refresh!, expiresAt: grant.expiresAt };
+        const credential: Credential = { token: grant.token, refresh: grant.refresh!, expiresAt: grant.expiresAt,
+          drive: { ...drive, checkedAt: driveCheckedAt } };
         next.sealed = await seal(key, JSON.stringify(credential), sessionContext(next));
         if (!await store.rotate(next, null, now())) throw new AuthError(503);
         const response = new Response(null, { status: 303, headers: { ...headers, Location: '/' } });
+        const timing = `gt2-token;dur=${Math.round(oidcAt - exchangeAt)}, ` +
+          `gt2-oidc;dur=${Math.round(driveAt - oidcAt)}, gt2-drive;dur=${Math.round(driveDone - driveAt)}`;
+        response.headers.set('Server-Timing', timing);
+        logOnboardingTiming(env, now(), timing);
         response.headers.append('Set-Cookie', cookie(FLOW, '', 0));
         response.headers.append('Set-Cookie', cookie(SESSION, freshCookie, SESSION_SECONDS));
         return response;
@@ -240,6 +256,15 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
           await store.discardLocked(active.id, active.identity, lock);
           throw new AuthError(401);
         }
+      }
+      if (target.operation === 'about' && credential.drive &&
+          credential.drive.checkedAt <= now() && now() - credential.drive.checkedAt < onboardingIdentityFreshMs) {
+        // The OAuth callback already checked this Drive account with this access token.
+        if (!await licenses.authorize(active.id, active.identity, now())) throw new AuthError(401);
+        const cached = json({ user: { permissionId: credential.drive.owner, emailAddress: credential.drive.email } });
+        cached.headers.set('Server-Timing', 'gt2-drive-reuse;dur=0');
+        logOnboardingTiming(env, now(), 'gt2-drive-reuse;dur=0');
+        return cached;
       }
       const proof: Send = call => jsonResponse(fetcher, call.url, {
         headers: { Authorization: 'Bearer ' + credential.token }, cache: 'no-store',
@@ -287,6 +312,7 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
       }
       if (!await licenses.authorize(active.id, active.identity, now())) throw new AuthError(401);
       // Forward the validated representation so JSON parser differences cannot revive duplicate fields.
+      const upstreamAt = performance.now();
       const result = await fetcher(target.target, { method: request.method,
         body: body === undefined ? undefined : JSON.stringify(payload), redirect: 'error', cache: 'no-store',
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
@@ -300,7 +326,10 @@ export function customerAuth(origin: string, clientId: string, fetcher: typeof f
         return response;
       }
       // Forward the bounded-by-client JSON stream without upstream headers or error bodies.
-      return new Response(result.body, { headers: { ...headers, 'Content-Type': 'application/json' } });
+      const timing = target.operation === 'about' ? `gt2-drive;dur=${Math.round(performance.now() - upstreamAt)}` : undefined;
+      if (timing) logOnboardingTiming(env, now(), timing);
+      return new Response(result.body, { headers: { ...headers, 'Content-Type': 'application/json',
+        ...(timing && { 'Server-Timing': timing }) } });
     } catch (error) {
       const status = error instanceof AuthError ? error.status : 503;
       if (url.origin === origin && url.pathname === '/auth/callback' && request.method === 'GET') {

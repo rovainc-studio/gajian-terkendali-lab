@@ -246,6 +246,21 @@ it('sends the browser workbook transport to one fixed path while keeping the leg
   }
 });
 
+it('reuses the verified Drive account on onboarding and falls back after the short window', async () => {
+  const f = await fixture();
+  const auth = await f.login(await f.sign());
+  const url = 'https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)';
+  const callsAfterCallback = f.calls.drive;
+  const first = await f.proxy(auth, url);
+  expect(first.headers.get('Server-Timing')).toBe('gt2-drive-reuse;dur=0');
+  expect(await first.json()).toEqual({ user: { permissionId: fixtureOwner, emailAddress: fixtureEmail } });
+  expect(f.calls.drive).toBe(callsAfterCallback);
+  f.advance(60_001);
+  const next = await f.proxy(auth, url);
+  expect(next.headers.get('Server-Timing')).toMatch(/^gt2-drive;dur=\d+$/);
+  expect(f.calls.drive).toBe(callsAfterCallback + 1);
+});
+
 it('rejects an unauthorized fixed transport target or ambiguous header before D1 or Google', async () => {
   const f = await fixture();
   const shape = '/drive/v3/about?fields=user(permissionId,emailAddress)';

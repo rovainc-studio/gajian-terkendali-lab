@@ -63,23 +63,23 @@ it('waits for proof, reuses the issued key, and refuses a terminal entitlement',
     method: 'POST', headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  await expect(fulfillLynkRequest(request('bad'), env, now, dns)).rejects.toMatchObject({ status: 403 });
+  await expect(fulfillLynkRequest(request('bad'), env, () => now, dns)).rejects.toMatchObject({ status: 403 });
   const withoutDb = { ...env, GT2_AUTH_DB: { withSession: () => { throw new Error('Probe accessed D1'); } } };
-  await expect(fulfillLynkRequest(request(token, { mode: 'probe' }), withoutDb, now, dns)).resolves.toEqual({ result: 'probe-ok' });
-  await expect(fulfillLynkRequest(request('bad', { mode: 'probe' }), withoutDb, now, dns)).rejects.toMatchObject({ status: 403 });
-  await expect(fulfillLynkRequest(request(token, { raw, receivedAt: now, acceptanceReference: 'a'.repeat(32) }), withoutDb, now, dns))
+  await expect(fulfillLynkRequest(request(token, { mode: 'probe' }), withoutDb, () => now, dns)).resolves.toEqual({ result: 'probe-ok' });
+  await expect(fulfillLynkRequest(request('bad', { mode: 'probe' }), withoutDb, () => now, dns)).rejects.toMatchObject({ status: 403 });
+  await expect(fulfillLynkRequest(request(token, { raw, receivedAt: now, acceptanceReference: 'a'.repeat(32) }), withoutDb, () => now, dns))
     .rejects.toMatchObject({ status: 400 });
-  await expect(fulfillLynkRequest(request(), env, now, dns)).resolves.toEqual({ result: 'awaiting-proof' });
+  await expect(fulfillLynkRequest(request(), env, () => now, dns)).resolves.toEqual({ result: 'awaiting-proof' });
   const id = await orderIdentity('lynk.' + reference);
   db.prepare('INSERT INTO gt2_lynk_payments (id) VALUES (?)').run(id);
-  const result = await fulfillLynkRequest(request(token, { raw, receivedAt: now, acceptanceReference: reference }), env, now, dns);
-  expect(result).toMatchObject({ result: 'ready', buyer, order: id });
+  const result = await fulfillLynkRequest(request(token, { raw, receivedAt: now, acceptanceReference: reference }), env, () => now, dns);
+  expect(result).toMatchObject({ result: 'ready', buyer, order: id, expiresAt: now + 86_400_000 });
   if (!result.receipt) throw new Error('Receipt required');
   await expect(verifyOrder(result.receipt, orderKey, now)).resolves.toMatchObject({ email: buyer, order: id });
-  await expect(fulfillLynkRequest(request(), env, now, dns)).resolves.toEqual(result);
+  await expect(fulfillLynkRequest(request(), env, () => now, dns)).resolves.toEqual(result);
   expect(db.prepare('SELECT count(*) AS total FROM gt2_lynk_issuance').get()).toMatchObject({ total: 1 });
   await entitlements(binding).withdraw(id, 'revoked');
-  await expect(fulfillLynkRequest(request(), env, now, dns)).resolves.toEqual({ result: 'held' });
+  await expect(fulfillLynkRequest(request(), env, () => now, dns)).resolves.toEqual({ result: 'held' });
 });
 
 it('counts quota without sending, skips historic mail, and holds ambiguous sends on replay', () => {
@@ -95,10 +95,16 @@ it('counts quota without sending, skips historic mail, and holds ambiguous sends
     GT2_ACCESS_CLIENT_SECRET: 'synthetic-access-secret',
   }));
   let sends = 0;
+  let sentMessage: { name: string; body: string; htmlBody: string } | undefined;
   let requests = 0;
   const script = runInNewContext(file + '\n({ gt2CheckMailQuota, gt2FulfillNewOrders });', {
     console: { log() {}, warn() {} },
-    MailApp: { getRemainingDailyQuota: () => 1, sendEmail: () => { sends += 1; throw new Error('unknown delivery outcome'); } },
+    MailApp: { getRemainingDailyQuota: () => 1, sendEmail: (message: typeof sentMessage) => {
+      sentMessage = message;
+      sends += 1;
+      throw new Error('unknown delivery outcome');
+    } },
+    Utilities: { formatDate: () => '16/12/2026 pukul 20.54 WIB' },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     PropertiesService: { getScriptProperties: () => ({
       getProperties: () => Object.fromEntries(values), getProperty: (key: string) => values.get(key),
@@ -118,13 +124,21 @@ it('counts quota without sending, skips historic mail, and holds ambiguous sends
       }
       expect(options.headers.Authorization).not.toContain('synthetic-google-token');
       requests += 1;
-      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ result: 'ready', order, buyer: recipient, receipt }) };
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({
+        result: 'ready', order, buyer: recipient, receipt, expiresAt: now + 86_400_000,
+      }) };
     } },
   });
   expect(script.gt2CheckMailQuota()).toBe(1);
   expect(sends).toBe(0);
   script.gt2FulfillNewOrders();
   expect(sends).toBe(1);
+  expect(sentMessage?.name).toBe('Gajian Terkendali');
+  expect(sentMessage?.body).toContain(receipt);
+  expect(sentMessage?.body).toContain('16/12/2026 pukul 20.54 WIB');
+  expect(sentMessage?.htmlBody).toContain('href="https://gt2-customer-alpha.pages.dev/"');
+  expect(sentMessage?.htmlBody).toContain(receipt);
+  expect(sentMessage?.htmlBody).not.toContain('<img');
   expect(requests).toBe(1);
   expect(values.get('gt2.mail.' + order)).toMatch(/:reserved$/);
   script.gt2FulfillNewOrders();
