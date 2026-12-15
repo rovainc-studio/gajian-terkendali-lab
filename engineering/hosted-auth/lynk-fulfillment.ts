@@ -102,11 +102,16 @@ export async function fulfillLynkRequest(request: Request, env: LynkFulfillmentE
       !Number.isSafeInteger(cutoff) || cutoff <= 0) throw new AuthError(403);
   const credential = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
   if (!equalNonce(token, credential ?? null)) throw new AuthError(403);
-  const { raw, receivedAt } = parseBody(await readCustomerBody(request, 92_000));
+  const body = parseBody(await readCustomerBody(request, 92_000));
+  if (body.mode === 'probe' && Object.keys(body).length === 1) return { result: 'probe-ok' };
+  const { raw, receivedAt, acceptanceReference } = body;
   if (typeof raw !== 'string' || !/^[A-Za-z0-9_-]+={0,2}$/.test(raw) || typeof receivedAt !== 'number') {
     throw new AuthError(400);
   }
+  if (acceptanceReference !== undefined &&
+      (typeof acceptanceReference !== 'string' || !/^[a-f0-9]{32}$/.test(acceptanceReference))) throw new AuthError(400);
   const { reference, buyer } = await verifyLynkMerchantMail(Buffer.from(raw, 'base64url'), merchant, cutoff, receivedAt, now, lookup);
+  if (acceptanceReference !== undefined && acceptanceReference !== reference) throw new AuthError(400);
   const order = await orderIdentity('lynk.' + reference);
   if (!await entitlements(env.GT2_AUTH_DB).lynkPaid(order)) return { result: 'awaiting-proof' };
   const issuer = lynkIssuance(env.GT2_ORDER_KEY, reference, buyer, 'activate');

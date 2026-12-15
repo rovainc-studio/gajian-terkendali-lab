@@ -59,15 +59,20 @@ it('waits for proof, reuses the issued key, and refuses a terminal entitlement',
   const env = { GT2_AUTH_DB: binding, GT2_ORDER_KEY: orderKey, GT2_FULFILLMENT_TOKEN: token,
     GT2_FULFILLMENT_MERCHANT: merchant, GT2_FULFILLMENT_CUTOFF_MS: String(now - 1000) };
   const raw = Buffer.from(await signedMail()).toString('base64url');
-  const request = (bearer = token) => new Request('https://customer.example.test/auth/lynk/fulfillment', {
+  const request = (bearer = token, payload: object = { raw, receivedAt: now }) => new Request('https://customer.example.test/auth/lynk/fulfillment', {
     method: 'POST', headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw, receivedAt: now }),
+    body: JSON.stringify(payload),
   });
   await expect(fulfillLynkRequest(request('bad'), env, now, dns)).rejects.toMatchObject({ status: 403 });
+  const withoutDb = { ...env, GT2_AUTH_DB: { withSession: () => { throw new Error('Probe accessed D1'); } } };
+  await expect(fulfillLynkRequest(request(token, { mode: 'probe' }), withoutDb, now, dns)).resolves.toEqual({ result: 'probe-ok' });
+  await expect(fulfillLynkRequest(request('bad', { mode: 'probe' }), withoutDb, now, dns)).rejects.toMatchObject({ status: 403 });
+  await expect(fulfillLynkRequest(request(token, { raw, receivedAt: now, acceptanceReference: 'a'.repeat(32) }), withoutDb, now, dns))
+    .rejects.toMatchObject({ status: 400 });
   await expect(fulfillLynkRequest(request(), env, now, dns)).resolves.toEqual({ result: 'awaiting-proof' });
   const id = await orderIdentity('lynk.' + reference);
   db.prepare('INSERT INTO gt2_lynk_payments (id) VALUES (?)').run(id);
-  const result = await fulfillLynkRequest(request(), env, now, dns);
+  const result = await fulfillLynkRequest(request(token, { raw, receivedAt: now, acceptanceReference: reference }), env, now, dns);
   expect(result).toMatchObject({ result: 'ready', buyer, order: id });
   if (!result.receipt) throw new Error('Receipt required');
   await expect(verifyOrder(result.receipt, orderKey, now)).resolves.toMatchObject({ email: buyer, order: id });

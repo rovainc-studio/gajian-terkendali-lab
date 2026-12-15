@@ -34,13 +34,56 @@ function gt2SendOwnerSmoke() {
 }
 
 function gt2FulfillNewOrders() {
+  gt2FulfillBatch_();
+}
+
+function gt2FulfillAcceptance() {
+  const ref = PropertiesService.getScriptProperties().getProperty('GT2_ACCEPTANCE_ORDER_ID') || '';
+  if (!/^[a-f0-9]{32}$/.test(ref)) throw new Error('Tetapkan satu Order ID acceptance terlebih dahulu.');
+  gt2FulfillBatch_(ref);
+}
+
+function gt2CheckGmailReadOnly() {
+  const result = Gmail.Users.Messages.list('me', { q: GT2_NOTICE + ' after:' + Math.ceil(Date.now() / 1000), maxResults: 1 });
+  console.log('Gmail baca-saja tersedia: ' + Boolean(result));
+}
+
+function gt2ProbeIssuer() {
+  const config = PropertiesService.getScriptProperties().getProperties();
+  const response = gt2RequestIssuer_(config, { mode: 'probe' });
+  if (response.getResponseCode() !== 200 || JSON.parse(response.getContentText()).result !== 'probe-ok') {
+    throw new Error('Probe issuer gagal. HTTP ' + response.getResponseCode());
+  }
+  console.log('Probe issuer: siap.');
+}
+
+function gt2RequestIssuer_(config, payload) {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(config.GT2_FULFILLMENT_TOKEN || '') ||
+      !config.GT2_ACCESS_CLIENT_ID || !config.GT2_ACCESS_CLIENT_SECRET) {
+    throw new Error('Autentikasi issuer belum dikonfigurasi.');
+  }
+  return UrlFetchApp.fetch(GT2_ORIGIN + '/auth/lynk/fulfillment', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: {
+      Authorization: 'Bearer ' + config.GT2_FULFILLMENT_TOKEN,
+      'CF-Access-Client-Id': config.GT2_ACCESS_CLIENT_ID,
+      'CF-Access-Client-Secret': config.GT2_ACCESS_CLIENT_SECRET,
+    },
+    payload: JSON.stringify(payload),
+    followRedirects: false,
+    muteHttpExceptions: true,
+  });
+}
+
+function gt2FulfillBatch_(acceptanceReference) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(500)) return;
   try {
     const properties = PropertiesService.getScriptProperties();
     const config = properties.getProperties();
     const cutoff = Number(config.GT2_FULFILLMENT_CUTOFF_MS);
-    if (config.GT2_FULFILLMENT_ENABLED !== 'true' || !Number.isSafeInteger(cutoff) || cutoff <= 0 ||
+    if ((!acceptanceReference && config.GT2_FULFILLMENT_ENABLED !== 'true') || !Number.isSafeInteger(cutoff) || cutoff <= 0 ||
         !/^[A-Za-z0-9_-]{43}$/.test(config.GT2_FULFILLMENT_TOKEN || '') ||
         !config.GT2_ACCESS_CLIENT_ID || !config.GT2_ACCESS_CLIENT_SECRET) return;
     let remaining = MailApp.getRemainingDailyQuota();
@@ -57,7 +100,7 @@ function gt2FulfillNewOrders() {
     // Follow at most two bounded pages. Record backlog so an operator can pick up an older order.
     for (let page = 0; page < 2; page += 1) {
       const list = Gmail.Users.Messages.list('me', {
-        q: GT2_NOTICE + ' after:' + Math.floor(after / 1000),
+        q: GT2_NOTICE + ' after:' + Math.floor(after / 1000) + (acceptanceReference ? ' "' + acceptanceReference + '"' : ''),
         maxResults: GT2_LIMIT,
         ...(pageToken && { pageToken }),
       });
@@ -68,22 +111,11 @@ function gt2FulfillNewOrders() {
         if (properties.getProperty(messageKey)) continue;
         const message = Gmail.Users.Messages.get('me', id, { format: 'raw' });
         const receivedAt = Number(message.internalDate);
-        if (!Number.isSafeInteger(receivedAt) || receivedAt < after || receivedAt > now + 60_000 ||
-            typeof message.raw !== 'string' || message.raw.length > 86_000) continue;
-        const response = UrlFetchApp.fetch(GT2_ORIGIN + '/auth/lynk/fulfillment', {
-          method: 'post',
-          contentType: 'application/json',
-          headers: {
-            Authorization: 'Bearer ' + config.GT2_FULFILLMENT_TOKEN,
-            'CF-Access-Client-Id': config.GT2_ACCESS_CLIENT_ID,
-            'CF-Access-Client-Secret': config.GT2_ACCESS_CLIENT_SECRET,
-          },
-          payload: JSON.stringify({ raw: message.raw, receivedAt }),
-          followRedirects: false,
-          muteHttpExceptions: true,
-        });
+        if (!Number.isSafeInteger(receivedAt) || receivedAt < after || receivedAt > now + 60000 ||
+            typeof message.raw !== 'string' || message.raw.length > 86000) continue;
+        const response = gt2RequestIssuer_(config, { raw: message.raw, receivedAt, ...(acceptanceReference && { acceptanceReference }) });
         if (response.getResponseCode() === 400) {
-          properties.setProperty(messageKey, now + ':rejected');
+          if (!acceptanceReference) properties.setProperty(messageKey, now + ':rejected');
           continue;
         }
         if (response.getResponseCode() !== 200) {
@@ -118,6 +150,10 @@ function gt2FulfillNewOrders() {
           properties.setProperty(key, now + ':sent');
           properties.setProperty(messageKey, now + ':sent');
           remaining -= 1;
+          if (acceptanceReference) {
+            console.log('Acceptance: satu email dikirim.');
+            return;
+          }
         } catch {
           console.warn('Hasil pengiriman tidak pasti; reservasi ditahan untuk pemeriksaan operator.');
           return;
