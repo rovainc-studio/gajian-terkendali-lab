@@ -13,6 +13,48 @@ const useChromium = Boolean(process.env.CHROMIUM_PATH);
 const browser = useChromium ? await chromium.launch({ executablePath: process.env.CHROMIUM_PATH }) : await webkit.launch();
 const click = (root, name) => root.getByRole('button', { name, exact: true }).tap();
 const select = (root, name) => root.getByRole('radio', { name, exact: true }).locator('..').tap();
+const mobileTabs = ['Ringkasan', 'Riwayat', 'Catat', 'Rencana', 'Utang'];
+
+async function navigation(page, names) {
+  const nav = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
+  const buttons = nav.locator('button:visible');
+  assert.deepEqual(await buttons.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), names);
+  const centers = await buttons.evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  }));
+  for (const name of names) {
+    const button = nav.getByRole('button', { name, exact: true });
+    await button.tap();
+    assert.equal(await nav.locator('[aria-current="page"]').count(), 1);
+    assert.equal(await button.getAttribute('aria-current'), 'page');
+    assert.deepEqual(await buttons.evaluateAll(nodes => nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    })), centers);
+  }
+  const history = nav.getByRole('button', { name: 'Riwayat', exact: true });
+  assert.equal(await history.locator('svg > circle').count(), 1);
+  await history.tap();
+  assert.equal(await history.locator('use').getAttribute('href'), '#clock-circle-bold-duotone');
+  const catat = nav.getByRole('button', { name: 'Catat', exact: true });
+  const ratio = await catat.evaluate(node => {
+    const context = document.createElement('canvas').getContext('2d');
+    const style = getComputedStyle(node);
+    const linearize = rgb => rgb <= .04045 ? rgb / 12.92 : ((rgb + .055) / 1.055) ** 2.4;
+    const luminance = color => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b, opacity] = context.getImageData(0, 0, 1, 1).data;
+      if (opacity !== 255) throw new Error('Primary navigation button has no filled surface');
+      return .2126 * linearize(r / 255) + .7152 * linearize(g / 255) + .0722 * linearize(b / 255);
+    };
+    const values = [luminance(style.backgroundColor), luminance(style.color)].sort((a, b) => b - a);
+    return (values[0] + .05) / (values[1] + .05);
+  });
+  assert(ratio >= 4.5, 'Catat label contrast ' + ratio);
+}
 
 async function run(directory, colorScheme, candidate) {
   const context = await browser.newContext({ ...devices['iPhone 13'], colorScheme, reducedMotion: 'reduce', locale: 'id-ID' });
@@ -44,11 +86,12 @@ async function run(directory, colorScheme, candidate) {
     const form = page.getByRole('region', { name: 'Catat transaksi', exact: true });
     await form.getByLabel('Nominal (Rp)', { exact: true }).fill('25000');
     await form.getByLabel('Nominal (Rp)', { exact: true }).blur();
-    if (candidate) await select(form, 'Belanja');
+    const hasChoiceButtons = await form.getByRole('radio', { name: 'Belanja', exact: true }).count();
+    if (hasChoiceButtons) await select(form, 'Belanja');
     else await form.getByLabel('Kategori transaksi').selectOption('expense-shopping');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     if (evidence) {
-      const categories = candidate ? form.getByRole('group', { name: 'Kategori pengeluaran' }) :
+      const categories = hasChoiceButtons ? form.getByRole('group', { name: 'Kategori pengeluaran' }) :
         form.getByLabel('Kategori transaksi');
       await categories.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 170));
       await page.screenshot({ path: join(evidence, (candidate ? 'after-' : 'before-') + colorScheme + '.png'), scale: 'css' });
@@ -59,6 +102,17 @@ async function run(directory, colorScheme, candidate) {
       const background = button => button.evaluate(node => getComputedStyle(node).backgroundColor);
       assert.notEqual(await background(entry), await background(summary));
       assert.notEqual(await background(entry), await entry.evaluate(node => getComputedStyle(node).color));
+      const expenseChoices = form.getByRole('group', { name: 'Kategori pengeluaran' });
+      const chip = name => expenseChoices.getByRole('radio', { name, exact: true }).locator('..').locator('span');
+      const chipStyle = option => option.evaluate(node => {
+        const style = getComputedStyle(node);
+        return { height: node.getBoundingClientRect().height, radius: style.borderRadius, fill: style.backgroundColor };
+      });
+      const selected = await chipStyle(chip('Belanja')), idle = await chipStyle(chip('Makan'));
+      assert(selected.height >= 44);
+      assert.equal(selected.height, idle.height);
+      assert.equal(selected.radius, idle.radius);
+      assert.notEqual(selected.fill, idle.fill);
       await select(form, 'Kebutuhan');
       await click(form, 'Simpan transaksi');
       await page.getByText('Perubahan terverifikasi.', { exact: true }).waitFor();
@@ -104,6 +158,16 @@ async function run(directory, colorScheme, candidate) {
       await form.getByText('Anggaran · Kebutuhan', { exact: true }).waitFor();
       await select(form, 'Pindah');
       await form.getByText('Untuk alokasi Tabungan, pilih rekening tabungan sebagai tujuan.').waitFor();
+      await navigation(page, mobileTabs);
+      if (evidence) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: join(evidence, 'after-riwayat-' + colorScheme + '.png'), scale: 'css' });
+      }
+      await page.setViewportSize({ width: 320, height: 667 });
+      await navigation(page, mobileTabs);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await navigation(page, [...mobileTabs, 'Kelola', 'Laporan', 'Pengaturan']);
     }
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);

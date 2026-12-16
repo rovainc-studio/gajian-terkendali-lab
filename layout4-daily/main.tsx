@@ -122,6 +122,14 @@ function ProductGlyph({ name, active = false }: { name: ProductIcon; active?: bo
   </svg>;
 }
 
+function NavigationGlyph({ name, active }: { name: ProductView; active: boolean }) {
+  if (name !== 'entry' && (name !== 'history' || active)) return <ProductGlyph name={name} active={active} />;
+  return <svg className="product-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={name === 'entry' ? 2.4 : 1.7}>
+    {name === 'entry' ? <path d="M12 5v14M5 12h14" /> : <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v4.7l3 2.5" /></>}
+  </svg>;
+}
+
 function ProductMark() {
   return <span className="product-mark" aria-hidden="true">GT</span>;
 }
@@ -1511,7 +1519,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       <nav aria-label="Bagian jurnal harian" className="product-nav">
         {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage', 'debt'].includes(name))
           .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}
-            data-view={name} aria-label={productViews[name]} title={productViews[name]} onClick={() => openView(name)}><span className="product-nav-icon"><ProductGlyph name={name} active={view === name} /></span><span className="product-nav-label">{productViews[name]}</span></Button>)}
+            data-view={name} aria-label={productViews[name]} title={productViews[name]} onClick={() => openView(name)}><span className="product-nav-icon"><NavigationGlyph name={name} active={view === name} /></span><span className="product-nav-label">{productViews[name]}</span></Button>)}
       </nav>
     </div>}
     <div className="product-workspace">{workspace}</div>
