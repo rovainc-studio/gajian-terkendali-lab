@@ -24,7 +24,7 @@ import { Button, Dialog, Input, Select } from '../src/m2/ui';
 import { CurrencyInput } from '../src/native-preview/CurrencyInput';
 import { RupiahField, RupiahInput } from './rupiah-field';
 import { MvpGuide } from './MvpGuide';
-import { budgetGroups, canArchive, categoryColors, categoryIcons, defaultCategory } from '../src/native-preview/categories';
+import { budgetGroups, canArchive, categoryColors, categoryIcons, defaultCategory, normalizeCategoryName } from '../src/native-preview/categories';
 import type { CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
 import './spacing.css';
@@ -200,7 +200,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
   const sameCategory = edit?.entry.draft.categoryId === categoryId;
   const defaultBudget = sameCategory
     ? edit?.entry.draft.budgetGroup ?? (edit?.entry.category?.budgetGroup || undefined)
-    : mapping?.get(categoryId) ?? (selectedCategory?.budgetGroup || undefined);
+    : selectedCategory?.budgetGroup || mapping?.get(categoryId);
   const expenseBudget = budgetOverride ?? defaultBudget;
   const contextual = categoryId === 'expense-shopping' && !defaultBudget;
   const debts = state.pilot?.debts.filter(debt => remainingPrincipal(debt) > 0n) ?? [];
@@ -425,7 +425,11 @@ function budgetGroup(data: FormData) {
 }
 
 function CategoryBudget({ value = '' }: { value?: BudgetGroup }) {
-  if (mvpShell) return <BudgetChoices label="Pemetaan anggaran" name="budgetGroup" value={value} />;
+  const [selected, setSelected] = useState(value);
+  if (mvpShell) return <>
+    <BudgetChoices label="Pemetaan bawaan" value={selected} onChange={setSelected} />
+    <input type="hidden" name="budgetGroup" value={selected} />
+  </>;
   return <Select name="budgetGroup" label="Pemetaan anggaran" defaultValue={value}>
     <option value="">Tanpa pemetaan</option><option value="needs">Kebutuhan</option>
     <option value="wants">Keinginan</option><option value="debt">Cicilan</option>
@@ -448,54 +452,80 @@ function CategoryVisual({ icon = 'list', color = 'sage' }: Partial<Pick<Category
   </>;
 }
 
-function Categories({ state, records, write }: {
-  state: State; records?: readonly RecordEntry[]; write: (intent: (stamp: Stamp) => Intent) => void;
+function Categories({ state, records, busy, write }: {
+  state: State; records?: readonly RecordEntry[]; busy?: boolean;
+  write: (intent: (stamp: Stamp) => Intent, accepted?: (intent: Intent) => void) => void;
 }) {
   const [context, setContext] = useState<'expense' | 'income'>('expense');
   const [editor, setEditor] = useState<string>();
   const [showArchived, setShowArchived] = useState(false);
+  const [notice, setNotice] = useState<{ at: string; text: string; error?: boolean }>();
   const choices = records && budgetCategoryChoices(records);
   const rows = state.categories.filter(row => row.origin === 'custom' || canArchive(row) || pilot && row.kind === 'expense');
   const visible = rows.filter(row => row.kind === context && (showArchived || !row.archived));
-  const createCategory = <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'category', payload: {
-      action: 'create', categoryId: 'kat-' + stamp.id, expectedVersion: stamp.expectedVersion,
-      kind: mvpShell ? context : data.get('kind') === 'income' ? 'income' : 'expense',
-      style: { name: String(data.get('label')).trim(), ...categoryVisual(data, { icon: 'list', color: 'sage' }),
-        budgetGroup: (mvpShell ? context === 'income' : data.get('kind') === 'income') ? '' : budgetGroup(data) },
-    } })))}>
+  function categoryMessage(at: string) {
+    return notice?.at === at && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>;
+  }
+  function saveCategory(data: FormData, row?: typeof rows[number]) {
+    const at = row?.id ?? 'new';
+    const kind = row?.kind ?? (mvpShell ? context : data.get('kind') === 'income' ? 'income' : 'expense');
+    const name = row?.origin === 'built-in' ? row.name : String(data.get('label') ?? '').trim();
+    if (mvpShell && (!name || state.categories.some(item => item.id !== row?.id &&
+      item.kind === kind && normalizeCategoryName(item.name) === normalizeCategoryName(name)))) {
+      setNotice({ at, error: true, text: name ? 'Nama kategori sudah dipakai untuk jenis transaksi ini.' : 'Isi nama kategori.' });
+      return;
+    }
+    setNotice(undefined);
+    const group = kind === 'expense' && pilot ? budgetGroup(data) : row?.budgetGroup ?? '';
+    const style = { name, ...categoryVisual(data, row ?? { icon: 'list', color: 'sage' }), budgetGroup: group };
+    write(stamp => {
+      const common = { expectedVersion: stamp.expectedVersion, style };
+      return { ...stamp, kind: 'category', payload: row
+        ? { ...common, action: 'edit', id: row.id, categoryId: row.id }
+        : { ...common, action: 'create', categoryId: 'kat-' + stamp.id, kind: kind === 'income' ? 'income' : 'expense' } };
+    }, mvpShell ? () => {
+      setEditor(undefined);
+      setNotice({ at, text: row && kind === 'expense'
+        ? 'Pemetaan bawaan ' + name + ' tersimpan sebagai ' + budgetLabel(group) + '.'
+        : 'Kategori ' + name + ' tersimpan.' });
+    } : undefined);
+  }
+  function toggleEditor(id: string) {
+    setNotice(undefined);
+    setEditor(editor === id ? undefined : id);
+  }
+  const createCategory = <form onSubmit={event => registrySubmit(event, data => saveCategory(data))}>
       <div className="fields"><Input name="label" label="Nama kategori baru" required maxLength={60} />
         {!mvpShell && <Select name="kind" label="Jenis kategori"><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option></Select>}
         {pilot && (!mvpShell || context === 'expense') && <CategoryBudget />}{productFixture && <CategoryVisual />}</div>
-      <Button type="submit">Buat kategori</Button>
+      <Button type="submit" variant={mvpShell ? 'primary' : undefined}>{mvpShell ? 'Simpan kategori baru' : 'Buat kategori'}</Button>
     </form>;
   const editCategory = (row: typeof rows[number]) => <>
-      {(row.origin === 'custom' || pilot && row.kind === 'expense') && <form onSubmit={event => registrySubmit(event, data => write(stamp => ({ ...stamp, kind: 'category', payload: {
-        action: 'edit', id: row.id, categoryId: row.id, expectedVersion: stamp.expectedVersion,
-        style: { name: String(data.get('label')).trim(), ...categoryVisual(data, row), budgetGroup: pilot && row.kind === 'expense' ? budgetGroup(data) : row.budgetGroup },
-      } })))}>
-        <Input key={row.name} name="label" label="Nama kategori" defaultValue={row.name} readOnly={row.origin === 'built-in'} required maxLength={60} />
-        {pilot && row.kind === 'expense' && <CategoryBudget key={row.id + (choices?.get(row.id) ?? row.budgetGroup)} value={choices?.get(row.id) ?? row.budgetGroup} />}
+      {(row.origin === 'custom' || pilot && row.kind === 'expense') && <form onSubmit={event => registrySubmit(event, data => saveCategory(data, row))}>
+        {(!mvpShell || row.origin === 'custom') && <Input key={row.name} name="label" label="Nama kategori" defaultValue={row.name}
+          readOnly={row.origin === 'built-in'} required maxLength={60} />}
+        {pilot && row.kind === 'expense' && <CategoryBudget key={row.id + (row.budgetGroup || choices?.get(row.id) || '')} value={row.budgetGroup || choices?.get(row.id)} />}
         {productFixture && row.origin === 'custom' && <CategoryVisual icon={row.icon} color={row.color} />}
-        <Button type="submit">{pilot ? 'Simpan kategori' : 'Ubah nama kategori'}</Button>
+        <Button type="submit" variant={mvpShell ? 'primary' : undefined}>{pilot ? 'Simpan kategori' : 'Ubah nama kategori'}</Button>
       </form>}
       {canArchive(row) && <Button onClick={() => write(stamp => ({ ...stamp, kind: 'category', payload: {
         action: row.archived ? 'restore' : 'archive', id: row.id, categoryId: row.id, expectedVersion: stamp.expectedVersion,
       } }))}>{row.archived ? 'Pulihkan kategori' : 'Arsipkan kategori'}</Button>}
     </>;
-  return <section aria-labelledby="categories">
+  return <section aria-labelledby="categories" aria-busy={busy || undefined}>
     <h2 id="categories">Kategori</h2>
     {mvpShell ? <>
       <fieldset className="product-category-choice">
         <legend>Jenis kategori</legend>
         <div className="product-choice-grid">{(['expense', 'income'] as const).map(kind => <label key={kind} className="product-choice">
           <input type="radio" name="category-context" checked={context === kind}
-            onChange={() => { setContext(kind); setEditor(undefined); setShowArchived(false); }} />
+            onChange={() => { setContext(kind); setEditor(undefined); setShowArchived(false); setNotice(undefined); }} />
           <span>{kinds[kind]}</span>
         </label>)}</div>
       </fieldset>
       {context === 'expense' && <p>Atur pemetaan bawaan untuk transaksi baru. Tabungan dicatat melalui transfer ke rekening tabungan.</p>}
       <div className="product-category-actions">
-        <Button variant="quiet" aria-expanded={editor === 'new'} onClick={() => setEditor(editor === 'new' ? undefined : 'new')}>
+        <Button variant="quiet" aria-expanded={editor === 'new'} onClick={() => toggleEditor('new')}>
           Buat kategori baru
         </Button>
         {rows.some(row => row.kind === context && row.archived) && <Button variant="quiet" aria-pressed={showArchived}
@@ -504,12 +534,14 @@ function Categories({ state, records, write }: {
         </Button>}
       </div>
       {editor === 'new' && createCategory}
+      {categoryMessage('new')}
       <ul className="product-category-list">{visible.map(row => <li key={row.id}>
-        <Button variant="quiet" aria-expanded={editor === row.id} onClick={() => setEditor(editor === row.id ? undefined : row.id)}>
+        <Button variant="quiet" aria-expanded={editor === row.id} onClick={() => toggleEditor(row.id)}>
           <span>{row.name}</span>
-          <small>{row.archived ? 'Diarsipkan' : context === 'expense' ? budgetLabel(choices?.get(row.id) ?? row.budgetGroup) : ''}</small>
+          <small>{row.archived ? 'Diarsipkan' : context === 'expense' ? budgetLabel(row.budgetGroup || choices?.get(row.id) || '') : ''}</small>
         </Button>
         {editor === row.id && editCategory(row)}
+        {categoryMessage(row.id)}
       </li>)}</ul>
     </> : <>{createCategory}{rows.map(row => <details key={row.id}>
       <summary>{row.name} · {kinds[row.kind]}{row.archived ? ' · Diarsipkan' : ''}</summary>
@@ -1296,7 +1328,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {!readOnly && viewPanel('manage', editable(<>
         <Accounts state={state} write={write} />
         <PilotCash mvp section="adjustment" state={state} write={write} version={version} productFixture={productFixture} />
-        <Categories state={state} records={reportRecords} write={write} />
+        <Categories state={state} records={reportRecords} busy={busy} write={write} />
         {productFixture && <OpeningAndHistory state={state} version={version} records={reportRecords} write={write} />}
       </>))}
       {viewPanel('reports', control(<PilotReports key={reportShortcut.revision} initialMode={reportShortcut.mode} section="report"

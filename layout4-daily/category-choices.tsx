@@ -35,15 +35,14 @@ export function EntryCategories({ kind, categories, value, onChange }: {
   </fieldset>;
 }
 
-export function BudgetChoices({ label, name, value, onChange }: {
-  label: string; name?: string; value: BudgetGroup; onChange?: (group: BudgetGroup) => void;
+export function BudgetChoices({ label, value, onChange }: {
+  label: string; value: BudgetGroup; onChange: (group: BudgetGroup) => void;
 }) {
   const group = useId();
   return <fieldset className="product-category-choice">
     <legend>{label}</legend>
     <div className="product-choice-grid">{groups.map(option => <label className="product-choice" key={option}>
-      <input type="radio" name={name ?? group} value={option}
-        {...(onChange ? { checked: value === option, onChange: () => onChange(option) } : { defaultChecked: value === option })} />
+      <input type="radio" name={group} value={option} checked={value === option} onChange={() => onChange(option)} />
       <span>{budgetLabel(option)}</span>
     </label>)}</div>
   </fieldset>;

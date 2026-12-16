@@ -30,7 +30,7 @@ Gunakan build Hosted Product QC yang berisi jurnal fiktif dalam memori tab, mela
 
 1. Buka di Safari iPhone pada Wi-Fi yang sama. Pilih **Mulai sesi latihan**. Uji tema terang dan gelap.
 2. Ketuk **Catat → Keluar → Belanja**. Simpan Rp25.000 dengan Kebutuhan dan buat satu Belanja lagi dengan Tanpa pemetaan.
-3. Di **Pengaturan → Kelola → Kategori**, ubah default Belanja ke Keinginan. Buat kategori custom dan pastikan pilihan itu ada di **Kategori lain** pada Keluar, serta tab Masuk menampilkan kategori pemasukan.
+3. Di **Pengaturan → Kelola → Kategori**, buka Belanja, pilih Keinginan pada **Pemetaan bawaan**, lalu ketuk **Simpan kategori**. Tunggu pesan konfirmasi di baris Belanja. Untuk kategori custom, ketuk **Buat kategori baru**, isi nama yang belum dipakai, lalu ketuk **Simpan kategori baru**. Tunggu konfirmasi dan pastikan kategori baru muncul di **Kategori lain** pada Keluar. Masuk menampilkan kategori pemasukan.
 4. Di **Riwayat**, koreksi nominal Belanja pertama menjadi Rp30.000. Periksa di laporan bahwa Rp30.000 tetap dikelompokkan sebagai Kebutuhan dan transaksi kedua tetap tanpa pemetaan. Belanja baru memakai Keinginan.
 5. Transfer Rp10.000 dari kas ke dana simpanan tanpa biaya. Periksa bahwa saldo kas total dan pengeluaran tidak berubah karena transfer itu, serta tabungan bertambah Rp10.000. Catat hasil kedua tema, versi iOS dan tangkapan layar sintetis bila ada gangguan.
 
