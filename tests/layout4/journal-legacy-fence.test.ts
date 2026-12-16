@@ -7,7 +7,8 @@ import type { Archive } from '../../engineering/layout4/mock';
 import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
 import { decode } from '../../engineering/layout4/wire';
 import { OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
-import { clock, income, opening } from './fixtures';
+import { clock, expense, income, opening } from './fixtures';
+import { reportEvents } from '../../layout4-daily/planning-report';
 
 class LegacyDevice extends MemoryDevice {
   async adoptOwnedHead(revision: number, next: LocalState) { return this.compareAndSet(revision, next); }
@@ -38,7 +39,7 @@ it('leaves the Hosted predecessor at its terminal head and preserves rollback af
   expect(seal.version).toBe(terminalVersion);
   const successor = openFixtureSuccessor(binding, root, [], root.head, pointer, file, clock, []);
   const next = await successor.client.commit({ ...successor.client.stamp('successor-1025'),
-    kind: 'post', payload: income('7', '2026-11-15') });
+    kind: 'post', payload: { ...expense('7', '2026-11-15'), fee: '0', budgetGroup: '' } });
   const volume = await successor.exportVolume();
 
   const writes = provider.calls.filter(call => call.channel === 'writes').length;
@@ -52,7 +53,8 @@ it('leaves the Hosted predecessor at its terminal head and preserves rollback af
   expect(rolledBack.access).toBe('read-only');
   expect(rolledBack.history).toHaveLength(terminalVersion + 1);
   expect(new Set(rolledBack.history.map(entry => entry.intent.id)).size).toBe(terminalVersion + 1);
-  expect(rolledBack.projection).toMatchObject({ tracked: '981031', difference: '0' });
+  expect(rolledBack.projection).toMatchObject({ tracked: '981017', expenses: '7', difference: '0' });
+  expect(reportEvents(rolledBack.history).metadata.get('successor-1025')?.expenseGroup).toBe('');
   expect(() => openContinuityRollback(binding, root, [], { head: next.proof, handoffs: [pointer], tail: 'clear' }))
     .toThrow('Rantai pointer tidak lengkap');
 }, 180_000);

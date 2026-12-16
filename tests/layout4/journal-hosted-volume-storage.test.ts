@@ -3,6 +3,7 @@ import { Layout4, MemoryDevice } from '../../engineering/layout4/client';
 import { prepare, readPlan, verifyView } from '../../engineering/layout4/journal';
 import type { Send } from '../../engineering/layout4/sheets-proof/protocol';
 import type { State } from '../../engineering/layout4/finance';
+import type { RecordEntry } from '../../engineering/layout4/finance';
 import type { Archive } from '../../engineering/layout4/mock';
 import { decode } from '../../engineering/layout4/wire';
 import { openContinuityRollback, sealVolume } from '../../engineering/journal-continuity/archive';
@@ -10,6 +11,8 @@ import { mountedHostedVolume } from '../../engineering/journal-continuity/hosted
 import { hostedVolumeStorage } from '../../engineering/journal-continuity/hosted-volume-storage';
 import { reserve } from '../../engineering/journal-continuity/transition';
 import { binding, clock, expense, opening, post } from './fixtures';
+import { activeEntries, expenseCorrectionEntry, historyCsv } from '../../layout4-daily/history-export';
+import { reportEvents } from '../../layout4-daily/planning-report';
 
 const id = 'fixture-successor-storage';
 const sheetId = 3;
@@ -54,7 +57,7 @@ it('persists and rereads only the successor delta, reconciles rollback and rejec
   await mount().seed({ proof: root.head, checkpoint });
   expect(appliedBatches).toBe(1);
 
-  const intent = post(parentClient, 'penerus', expense('50'));
+  const intent = post(parentClient, 'penerus', { ...expense('50'), budgetGroup: '' });
   const plan = readPlan(root.head, decode<State>(checkpoint), intent);
   const current = verifyView(binding, root.head, plan, parentClient.workbook.read(plan));
   const batch = prepare(root.head, current.state, current.active, current.cells, current.view.row, intent);
@@ -74,6 +77,7 @@ it('persists and rereads only the successor delta, reconciles rollback and rejec
     head: batch.proof, handoffs: [pointer], tail: 'clear',
   });
   expect(rollback.history.map(row => row.intent.id)).toEqual(['awal', 'penerus']);
+  expect(reportEvents(rollback.history).metadata.get('penerus')?.expenseGroup).toBe('');
   expect(rollback.projection).toMatchObject({ tracked: '979804', difference: '0' });
   expect(await parentClient.exportArchive()).toBe(root.raw);
   const mountClient = () => new Layout4(mountedHostedVolume(binding, root, [], [pointer], mount(), async () => {}, 1_025),
@@ -99,16 +103,30 @@ it('persists and rereads only the successor delta, reconciles rollback and rejec
     .rejects.toThrow('baca-saja');
   expect(rollbackClient.device.read().state?.pending).toBeUndefined();
   expect(appliedBatches).toBe(3);
+  const restore = decode<Archive>(await freshDevice.exportArchive()).records.map(raw => decode<RecordEntry>(raw));
+  const entry = activeEntries(restore).find(row => row.id === 'penerus')!;
+  const edited = await expenseCorrectionEntry(entry, async () => restore);
+  const correction = await freshDevice.commit({ ...freshDevice.stamp('koreksi-kosong'), kind: 'correct', payload: {
+    target: await freshDevice.review(entry.id), reason: 'Koreksi di perangkat baru', replacement: { ...edited.draft, amount: '60' },
+  } });
+  expect(correction.record.transaction?.details.category.budgetGroup).toBe('');
+  const exportAfter = await freshDevice.exportArchive();
+  const records = decode<Archive>(exportAfter).records.map(raw => decode<RecordEntry>(raw));
+  expect(reportEvents(records).metadata.get(correction.record.transaction!.event.id)?.expenseGroup).toBe('');
+  expect(historyCsv(activeEntries(records), decode<State>(decode<Archive>(exportAfter).checkpoint))).toContain(',60,');
+  const synced = mountClient();
+  await synced.pair(correction.proof);
+  expect(await synced.exportArchive()).toBe(exportAfter);
   let canReachControl = true;
   const protectedClient = new Layout4(mountedHostedVolume(binding, root, [], [pointer], mount(), async () => {
     if (!canReachControl) throw Error('Kontrol jurnal tidak tersedia.');
   }, 1_025), new MemoryDevice(), clock);
-  await protectedClient.pair(recovered.proof);
+  await protectedClient.pair(correction.proof);
   canReachControl = false;
   await expect(protectedClient.commit({ ...protectedClient.stamp('kontrol-hilang'), kind: 'post', payload: expense('1') }))
     .rejects.toThrow('Kontrol jurnal tidak tersedia');
   expect(protectedClient.device.read().state?.pending).toBeUndefined();
-  expect(appliedBatches).toBe(3);
+  expect(appliedBatches).toBe(4);
   guards.delete(2);
   await expect(mount().snapshot()).rejects.toThrow('guard fisik');
 });

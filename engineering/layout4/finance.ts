@@ -27,6 +27,7 @@ export type Stamp = Readonly<{ id: string; actorId: string; recordedAt: string; 
 export type Draft = Readonly<{
   kind: 'income' | 'expense' | 'transfer'; date: string; account: string; amount: string; categoryId: string; note: string;
   fee?: string; destination?: string; received?: string; observedDebit?: string;
+  budgetGroup?: CategoryStyle['budgetGroup'];
 }>;
 export type Review = Readonly<{ version: number; entry: string; originalId: string; event: PostedTransaction }>;
 export type Intent = Stamp & (
@@ -103,8 +104,10 @@ export function initialState(setup: Setup) {
 function draftEvent(draft: Draft, id: string): PostedTransaction {
   const base = ['kind', 'date', 'account', 'amount', 'categoryId', 'note'];
   check(draft && validId(id) && (draft.kind === 'income' || draft.kind === 'expense' || draft.kind === 'transfer') &&
-    keys(draft, draft.kind === 'income' ? base : draft.kind === 'expense' ? [...base, 'fee'] : [...base, 'fee', 'destination', ...(draft.received === undefined ? [] : ['received']),
+    keys(draft, draft.kind === 'income' ? base : draft.kind === 'expense' ? [...base, 'fee', ...(draft.budgetGroup === undefined ? [] : ['budgetGroup'])] : [...base, 'fee', 'destination', ...(draft.received === undefined ? [] : ['received']),
       ...(draft.observedDebit === undefined ? [] : ['observedDebit'])]) &&
+    (draft.budgetGroup === undefined || draft.kind === 'expense' && typeof draft.budgetGroup === 'string' &&
+      (draft.budgetGroup === '' || Object.hasOwn(budgetGroups, draft.budgetGroup))) &&
     validId(draft.account) && validId(draft.categoryId) && typeof draft.note === 'string' &&
     draft.note.length <= 120 && draft.note.trim() === draft.note, 'Draf transaksi Layout 4 tidak sah.');
   value(parseIdr(draft.amount, 'positive'));
@@ -212,7 +215,8 @@ function snapshotTransaction(state: State, draft: Draft, event: PostedTransactio
     const { id, label, type, openedOn } = state.accounts.find(row => row.id === accountId)!;
     return { id, label, type, openedOn };
   });
-  return { event, details: { category, note: draft.note, ...(feeCategory ? { feeCategory } : {}) }, accounts };
+  const classified = draft.budgetGroup === undefined ? category : { ...category, budgetGroup: draft.budgetGroup };
+  return { event, details: { category: classified, note: draft.note, ...(feeCategory ? { feeCategory } : {}) }, accounts };
 }
 
 export function applyFinance(before: State, intent: Intent, plan: ReturnType<typeof planFinance>, cells: Cells, old?: Transaction, pilotProfile = false, productFixture = false) {
