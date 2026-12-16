@@ -12,6 +12,7 @@ import { resolveBusinessDate } from '../engineering/m3_1-native/business-date';
 import { authorize, loadIdentity } from '../src/google/oauth';
 import type { GoogleSession } from '../src/google/oauth';
 import { Button, Input, Select } from '../src/m2/ui';
+import { ActivationHelp } from '../layout4-daily/customer-help';
 import { RupiahField } from '../layout4-daily/rupiah-field';
 import { hostedConnection, HostedAccountMismatch, HostedAuthorizationExpired, HostedOwnershipError } from './hosted-session';
 import { beginPersistentAuth, closePersistentAuth, commercial, restorePersistentAuth } from './persistent-auth';
@@ -63,8 +64,8 @@ function pendingLogout() {
 }
 
 export function hostedApp<Entry, History>(
-  Daily: ComponentType<{ connected?: { client: Client; entries: Entry[]; pilotHistory?: History; readOnly?: boolean;
-    hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean; rollover?: () => void }; ownershipFailure: (error: unknown) => string | undefined } }>,
+  Daily: ComponentType<{ connected?: { client: Client; entries: Entry[]; pilotHistory?: History; readOnly?: boolean; welcome?: boolean;
+    hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean; rollover?: () => void; customerHelp?: boolean }; ownershipFailure: (error: unknown) => string | undefined } }>,
   history: (client: Client, replayed?: Active['replayed']) => Promise<{ entries: Entry[]; pilotHistory: History }>,
 ) {
   function Hosted() {
@@ -78,7 +79,7 @@ export function hostedApp<Entry, History>(
     const [workbookIssue, setWorkbookIssue] = useState<SheetsWorkbookError>();
     const [busy, setBusy] = useState(false);
     const [connection, setConnection] = useState<Connection>();
-    const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History; readOnly?: boolean; email: string; connection: Connection }>();
+    const [active, setActive] = useState<{ session: Active; entries: Entry[]; pilotHistory?: History; email: string; connection: Connection; welcome: boolean }>();
     const [account, setAccount] = useState(() => supported ? tabAccount() : undefined);
     const [chooseAccount, setChooseAccount] = useState(false);
     const [reconnect, setReconnect] = useState(false);
@@ -196,7 +197,7 @@ export function hostedApp<Entry, History>(
         signal.throwIfAborted();
         opened.current?.close();
         opened.current = session;
-        setActive({ session, ...list, email: next.email, connection: next });
+        setActive({ session, ...list, email: next.email, connection: next, welcome: commercial && session.provisioned && !!setup });
       } catch (error) {
         session.close();
         throw error;
@@ -314,8 +315,8 @@ export function hostedApp<Entry, History>(
     if (supported && preparing) return <HostedLoading />;
 
     if (active) {
-      const dashboard = <Daily key={active.session.spreadsheetUrl} connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory, readOnly: active.session.readOnly,
-        hosted: { limit: active.session.limit, spreadsheetUrl: active.session.spreadsheetUrl, email: active.email,
+      const dashboard = <Daily key={active.session.spreadsheetUrl} connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory, readOnly: active.session.readOnly, welcome: active.welcome,
+        hosted: { limit: active.session.limit, spreadsheetUrl: active.session.spreadsheetUrl, email: active.email, customerHelp: commercial,
           logout: endSession, rollover: active.session.readOnly ? undefined : () => run(() => open(active.connection)), reconnect: reconnect ? login : undefined, busy, notice: message || (active.session.readOnly ? 'Pemulihan jurnal baca-saja.' : active.session.outcome === 'conflict'
           ? 'Perubahan tab lain tersimpan lebih dulu. Entri sebelumnya tidak tercatat. Periksa riwayat sebelum mencatat lagi.' : undefined) },
         ownershipFailure: error => {
@@ -349,6 +350,7 @@ export function hostedApp<Entry, History>(
           <Button disabled={!ready || busy || logoutPending} className="gt-auth-google" onClick={login}>
             <GoogleMark />{chooseAccount ? 'Pilih akun Google' : account || workbookIssue ? 'Hubungkan ulang Google' : 'Lanjutkan dengan Google'}
           </Button>
+          {commercial && <ActivationHelp />}
           {workbookIssue && <WorkbookHelp issue={workbookIssue} />}
           {(account || sessionOpen || logoutPending) && <Button variant="quiet" className="gt-auth-logout" disabled={busy} onClick={endSession}>Logout</Button>}
         </div> :
