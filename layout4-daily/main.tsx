@@ -95,6 +95,7 @@ const productViews = {
   summary: 'Ringkasan', history: 'Riwayat', entry: 'Catat', plan: 'Rencana', debt: 'Utang', manage: 'Kelola', reports: 'Laporan', settings: 'Pengaturan',
 } as const;
 type ProductView = keyof typeof productViews;
+const mobileCradleEdge = 'M0 .5H17C24 .5 29 1 28 8A36.5 36.5 0 1 0 100 8C99 1 104 .5 111 .5H128';
 
 type ProductIcon = ProductView | 'income' | 'expense' | 'transfer' | 'wallet' | 'savings' | 'download' | 'logout';
 const solarIcons: Record<ProductIcon, readonly [string, string?]> = {
@@ -1516,6 +1517,12 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   return <main className="product-shell" data-theme={theme}>
     {state && report && client && <div className="product-rail">
       <div className="product-rail-brand"><ProductMark /><strong>Gajian<br />Terkendali</strong></div>
+      {!readOnly && <div className="product-nav-cradle" aria-hidden="true">
+        <svg viewBox="0 0 128 52" focusable="false">
+          <path className="product-nav-cradle-fill" d={mobileCradleEdge + 'V52H0Z'} />
+          <path className="product-nav-cradle-edge" d={mobileCradleEdge} />
+        </svg>
+      </div>}
       <nav aria-label="Bagian jurnal harian" className="product-nav">
         {(Object.keys(productViews) as ProductView[]).filter(name => !readOnly || !['entry', 'manage', 'debt'].includes(name))
           .map(name => <Button key={name} variant="quiet" aria-current={view === name ? 'page' : undefined}

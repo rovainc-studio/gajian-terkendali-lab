@@ -14,6 +14,46 @@ const browser = useChromium ? await chromium.launch({ executablePath: process.en
 const click = (root, name) => root.getByRole('button', { name, exact: true }).tap();
 const select = (root, name) => root.getByRole('radio', { name, exact: true }).locator('..').tap();
 const mobileTabs = ['Ringkasan', 'Riwayat', 'Catat', 'Rencana', 'Utang'];
+const originalNav = new Map();
+
+async function navGeometry(nav) {
+  return nav.locator('button:visible:not([data-view="entry"])').evaluateAll(nodes => nodes.map(node => {
+    const { x, width, height, bottom } = node.getBoundingClientRect();
+    return [x, width, height, window.innerHeight - bottom];
+  }));
+}
+
+async function floatingCatat(page, nav) {
+  const button = nav.getByRole('button', { name: 'Catat', exact: true });
+  const circle = button.locator('.product-nav-icon');
+  const shape = await circle.evaluate(node => {
+    const rail = node.closest('.product-rail');
+    const edge = rail.querySelector('.product-nav-cradle-edge');
+    const svg = edge.ownerSVGElement.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const length = edge.getTotalLength();
+    const clearance = Math.min(...Array.from({ length: 101 }, (_, i) => {
+      const point = edge.getPointAtLength(length * i / 100);
+      return Math.hypot(svg.left + point.x - x, svg.top + point.y - y) - box.width / 2;
+    }));
+    return {
+      width: box.width, height: box.height, radius: getComputedStyle(node).borderRadius,
+      glyph: node.querySelector('svg').getBoundingClientRect().width,
+      centerError: Math.abs(x - svg.left - svg.width / 2),
+      protrusion: rail.getBoundingClientRect().top - box.top, clearance,
+      labelGap: node.nextElementSibling.getBoundingClientRect().top - box.bottom,
+      exposedHit: document.elementFromPoint(x, box.top + 6)?.closest('button') === node.parentElement,
+    };
+  });
+  assert.deepEqual([shape.width, shape.height, shape.radius, shape.glyph], [62, 62, '50%', 28]);
+  assert(shape.centerError < 0.5 && shape.protrusion > 0 && shape.protrusion <= 20);
+  assert(shape.clearance >= 5 && shape.clearance <= 6, `Notch clearance ${shape.clearance}px`);
+  assert(shape.labelGap >= 4 && shape.exposedHit);
+  await circle.tap({ position: { x: 31, y: 6 } });
+  assert.equal(await button.getAttribute('aria-current'), 'page');
+}
 
 async function navigation(page, names) {
   const nav = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
@@ -38,7 +78,8 @@ async function navigation(page, names) {
   await history.tap();
   assert.equal(await history.locator('use').getAttribute('href'), '#clock-circle-bold-duotone');
   const catat = nav.getByRole('button', { name: 'Catat', exact: true });
-  const ratio = await catat.evaluate(node => {
+  const face = names.length === mobileTabs.length ? catat.locator('.product-nav-icon') : catat;
+  const ratio = await face.evaluate(node => {
     const context = document.createElement('canvas').getContext('2d');
     const style = getComputedStyle(node);
     const linearize = rgb => rgb <= .04045 ? rgb / 12.92 : ((rgb + .055) / 1.055) ** 2.4;
@@ -53,7 +94,7 @@ async function navigation(page, names) {
     const values = [luminance(style.backgroundColor), luminance(style.color)].sort((a, b) => b - a);
     return (values[0] + .05) / (values[1] + .05);
   });
-  assert(ratio >= 4.5, 'Catat label contrast ' + ratio);
+  assert(ratio >= 4.5, 'Catat primary contrast ' + ratio);
 }
 
 async function run(directory, colorScheme, candidate) {
@@ -80,6 +121,8 @@ async function run(directory, colorScheme, candidate) {
     await page.goto(origin);
     await click(page, 'Mulai sesi latihan');
     const nav = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
+    if (!candidate) originalNav.set(colorScheme, await navGeometry(nav));
+    else if (originalNav.has(colorScheme)) assert.deepEqual(await navGeometry(nav), originalNav.get(colorScheme));
     const entry = nav.getByRole('button', { name: 'Catat', exact: true });
     await entry.tap();
     assert.equal(await entry.getAttribute('aria-current'), 'page');
@@ -100,8 +143,8 @@ async function run(directory, colorScheme, candidate) {
     if (candidate) {
       const summary = nav.getByRole('button', { name: 'Ringkasan', exact: true });
       const background = button => button.evaluate(node => getComputedStyle(node).backgroundColor);
-      assert.notEqual(await background(entry), await background(summary));
-      assert.notEqual(await background(entry), await entry.evaluate(node => getComputedStyle(node).color));
+      assert.notEqual(await background(entry.locator('.product-nav-icon')), await background(summary));
+      await floatingCatat(page, nav);
       const expenseChoices = form.getByRole('group', { name: 'Kategori pengeluaran' });
       const chip = name => expenseChoices.getByRole('radio', { name, exact: true }).locator('..').locator('span');
       const chipStyle = option => option.evaluate(node => {
@@ -165,9 +208,15 @@ async function run(directory, colorScheme, candidate) {
       }
       await page.setViewportSize({ width: 320, height: 667 });
       await navigation(page, mobileTabs);
+      await floatingCatat(page, nav);
+      const rail = nav.locator('..');
+      await rail.evaluate(node => node.style.setProperty('--rail-left', '24px'));
+      await floatingCatat(page, nav);
+      await rail.evaluate(node => node.style.removeProperty('--rail-left'));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       await page.setViewportSize({ width: 1280, height: 900 });
       await navigation(page, [...mobileTabs, 'Kelola', 'Laporan', 'Pengaturan']);
+      assert.equal(await nav.locator('..').locator('.product-nav-cradle').isVisible(), false);
     }
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
