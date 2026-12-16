@@ -35,7 +35,7 @@ import './visual-grid.css';
 import { HistoryFlow, PaymentBreakdown, PilotCash, PilotReports, ProductInsights, remainingPrincipal, useInstallmentBreakdown } from './pilot-finance';
 import type { DebtPaymentPayload, SummaryPeriod } from './pilot-finance';
 import { budgetCategoryChoices } from './planning-report';
-import { activeEntries, historyAccountName, historyCsv, historyEntryLabel, installmentId, kinds } from './history-export';
+import { activeEntries, expenseCorrectionEntry, historyAccountName, historyCsv, historyEntryLabel, installmentId, kinds } from './history-export';
 import type { Entry } from './history-export';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
@@ -223,7 +223,9 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
       return;
     }
     const common = { kind, date, account, amount, categoryId, note: note.trim() };
-    submit(kind === 'income' ? common : kind === 'expense' ? { ...common, fee: fee || '0' }
+    const budgetGroup = edit?.entry.draft.categoryId === categoryId ? edit?.entry.draft.budgetGroup : undefined;
+    submit(kind === 'income' ? common : kind === 'expense' ? { ...common, fee: fee || '0',
+      ...(budgetGroup !== undefined && { budgetGroup }) }
       : { ...common, fee: zeroReceipt ? '0' : fee || '0', destination, ...(pilot && received ? { received } : {}),
         ...(zeroReceipt ? { observedDebit } : {}) }, reason.trim());
   }
@@ -905,7 +907,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     </form>;
     return <>
       <Button onClick={() => run(async () => {
-        setEdit({ entry, review: await client.review(entry.id) });
+        const review = await client.review(entry.id);
+        const original = mvpShell ? await expenseCorrectionEntry(entry, async () =>
+          reportRecords ?? decode<Archive>(await client.exportArchive()).records.map(raw => decode<RecordEntry>(raw))) : entry;
+        setEdit({ entry: original, review });
         if (mvpShell) {
           setSheetId(undefined);
           openView('entry');

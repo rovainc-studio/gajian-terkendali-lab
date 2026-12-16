@@ -2,10 +2,18 @@ import type { Draft, RecordEntry, State } from '../engineering/layout4/finance';
 import type { Payment } from '../engineering/layout4/pilot-finance';
 import type { PostedTransaction } from '../engineering/m3_1-native/ledger-events';
 import type { Category } from '../src/native-preview/categories';
+import { reportEvents } from './planning-report';
 
 export const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
 export const installmentId = 'expense-installment';
 export type Entry = Readonly<{ id: string; draft: Draft; category?: Category; payment?: Payment; event?: PostedTransaction }>;
+
+export async function expenseCorrectionEntry(entry: Entry, readHistory: () => Promise<readonly RecordEntry[]>): Promise<Entry> {
+  if (entry.draft.kind !== 'expense' || entry.draft.budgetGroup !== undefined) return entry;
+  const budgetGroup = entry.category?.budgetGroup || reportEvents(await readHistory()).metadata.get(entry.id)?.expenseGroup;
+  if (budgetGroup === undefined) throw new Error('Pemetaan transaksi asal belum terverifikasi.');
+  return { ...entry, draft: { ...entry.draft, budgetGroup } };
+}
 
 export function activeEntries(records: readonly RecordEntry[], previous: readonly Entry[] = []) {
   const entries = new Map([...previous].reverse().map(entry => [entry.id, entry] as const));
@@ -25,7 +33,8 @@ export function activeEntries(records: readonly RecordEntry[], previous: readonl
       const { id, kind, date, account, amount } = transaction.event;
       const { category, note } = transaction.details;
       entries.set(id, { id, event: transaction.event, category, draft: { kind, date, account, amount, note, categoryId: category.id,
-        ...(kind === 'expense' ? { fee: transaction.event.fee ?? '0' } : {}) } });
+        ...(kind === 'expense' ? { fee: transaction.event.fee ?? '0',
+          ...(intent.payload.budgetGroup !== undefined && { budgetGroup: intent.payload.budgetGroup }) } : {}) } });
     }
   }
   return [...entries.values()].reverse();
