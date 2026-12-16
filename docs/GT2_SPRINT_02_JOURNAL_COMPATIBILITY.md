@@ -1,6 +1,17 @@
 # GT2 Sprint 02 · Gerbang kompatibilitas jurnal
 
-Baseline produksi `a20884a` membaca arsip lama dan menolak arsip yang berisi `Draft.budgetGroup`. Pertahankan baseline itu untuk rilis yang berjalan sekarang. Setelah transaksi Sprint 02 ditulis, gunakan kandidat rollback kompatibel `159b235c7fbf4c4c6c72b80fff2386ce88a68f64`, yang dibangun dari baseline produksi dengan perubahan pada pembacaan jurnal, pelaporan dan koreksi. Kandidat rollback mempertahankan tampilan Catat baseline.
+## Rilis produksi · 16 Desember 2026
+
+Owner mengonfirmasi retest fungsi kategori dan desain Catat final pada Safari iPhone fisik. [PR #139](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/139) masuk `main` pada `e741ff06f816d5f836564e125fbd436541e51176` dengan prefix `[CF-Pages-Skip]`. Satu Direct Upload paket `02440a35c7eb61e0ddd7815a463d659b149c05e3` berhasil pada Customer Alpha deployment `ec857ad8-3297-4fce-a381-5c42bcae576d`, pukul 22.05.54 WIB.
+
+- ZIP rilis SHA-256 `5bcb6cac572daec33b2fcb52ff9f2f3aa15f197b5369b5b535f79045193b985e`. Manifest 10 file SHA-256 `fe7bc70df209e2fd6a8184349f4f3dfe2df0fa29d79510b2bff22f4394f2a2c7`. Worker tetap `37b560860b7d4cf32a4f729a232c89260bc60d4ba12f70a9f933bfe43f9271be`.
+- Postflight membandingkan byte HTML dan empat aset produksi dengan manifest. Semuanya cocok dan memakai `no-store`. `GET /auth/state` menghasilkan 200 tanpa sesi dan issuer anonim menghasilkan 401. Alias baru, alias predecessor dan private alpha tetap diarahkan ke Access. Dashboard mengonfirmasi binding D1 dan admission, runtime `fetch_redirect_error`, serta Fail closed.
+- Upload hanya mengubah artefak Pages. Pertahankan Sheets, D1, entitlement, dan trigger Apps Script. Konsumsi preflight 15 dari 100.000 permintaan per hari UTC. Biaya tambahan Rp0. Bukti checkout Lynk tetap berasal dari acceptance PR #136.
+- Rollback kompatibel `159b235` tersedia sebagai paket Direct Upload dengan SHA-256 yang dicatat di bawah. Jangan memilih rollback Dashboard ke deployment `a20884a` atau versi lebih lama setelah jurnal menerima `Draft.budgetGroup`.
+
+## Baseline dan kompatibilitas
+
+Baseline produksi sebelum Sprint 02, `a20884a`, membaca arsip lama dan menolak arsip yang berisi `Draft.budgetGroup`. Paket rollback kompatibel `159b235c7fbf4c4c6c72b80fff2386ce88a68f64` dibangun dari baseline tersebut dengan perubahan pembacaan jurnal, pelaporan dan koreksi. Paket ini memakai tampilan Catat sebelum Sprint 02.
 
 ## Bukti pengujian
 

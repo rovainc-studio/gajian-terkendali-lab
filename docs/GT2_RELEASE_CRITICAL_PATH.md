@@ -1,5 +1,7 @@
 # GT2 · Checkpoint kesiapan rilis
 
+Customer Alpha saat ini mengikuti [baseline produksi Sprint 02 dan rollback kompatibel](GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#rilis-produksi--16-desember-2026). Bagian Early Access di bawah menyimpan bukti PR #136.
+
 ## GT2 Early Access · Baseline operasional
 
 Pada 15 Desember 2026 WIB, Customer Alpha menjalankan `a20884a984e6244ecf677efe478e451fb9308c45` pada Pages deployment `be109284-97f5-4c34-8e64-62b49c4dc67b`. Head awal review release PR #136 adalah `001fd68a4c7866a5fd13f21481146cb8d7c2e558` dengan base `d5ddd0845563d6800c0afe102fa14262cee9298c`. Cloudflare readback mengonfirmasi proyek Direct Upload dan deployment aktif tersebut. Workflow upload GitHub memerlukan dispatch manual. Gunakan prefix `[CF-Pages-Skip]` pada commit merge dan pertahankan target produksi. [PR #136](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/136) · [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) · [Skip build Pages](https://developers.cloudflare.com/pages/get-started/git-integration/#skipping-a-build)

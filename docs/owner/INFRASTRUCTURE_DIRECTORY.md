@@ -4,7 +4,7 @@ Bookmark dashboard di browser owner. Buka akun yang sudah dipakai mengelola laya
 
 | Layanan | Lokasi dan yang dicari |
 | --- | --- |
-| Aplikasi pembeli | [Customer Alpha](https://gt2-customer-alpha.pages.dev/) untuk checkout Lynk yang sudah memiliki aktivasi. Deployment diterima `be109284-97f5-4c34-8e64-62b49c4dc67b` dari `a20884a`. |
+| Aplikasi pembeli | [Customer Alpha](https://gt2-customer-alpha.pages.dev/) untuk checkout Lynk yang sudah memiliki aktivasi. Sprint 02 aktif pada deployment `ec857ad8-3297-4fce-a381-5c42bcae576d` dari `02440a3`. |
 | Pages dan Worker | [Cloudflare Dashboard](https://dash.cloudflare.com/) → Workers & Pages → `gt2-customer-alpha` → Deployments dan Settings → Bindings/Variables and Secrets, environment Production. Worker pembatas internal bernama `gt2-customer-admission`, dengan binding `GT2_ADMISSION` ke kelas `CustomerAdmission`. |
 | D1 pelanggan | Cloudflare → D1 → database yang persis dipetakan oleh binding `GT2_AUTH_DB` pada Production Pages → Console untuk pemeriksaan baca-saja. Tabel operator `gt2_lynk_payments`, `gt2_lynk_issuance`, dan `gt2_orders`. |
 | Cloudflare Access | [Zero Trust](https://one.dash.cloudflare.com/) → Access → Applications. Lihat **GT2 Customer Alpha - Production** dan proteksi alias/operator/private alpha. Untuk token mesin, cari **Service Tokens**. Token issuer berlaku pada path persis `/auth/lynk/fulfillment` bersama autentikasi aplikasi. |
