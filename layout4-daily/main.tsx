@@ -37,7 +37,7 @@ import type { DebtPaymentPayload, SummaryPeriod } from './pilot-finance';
 import { budgetCategoryChoices } from './planning-report';
 import { BudgetChoices, budgetLabel, EntryCategories } from './category-choices';
 import type { BudgetGroup } from './category-choices';
-import { activeEntries, historyAccountName, historyCsv, historyEntryLabel, installmentId, kinds } from './history-export';
+import { activeEntries, expenseCorrectionEntry, historyAccountName, historyCsv, historyEntryLabel, installmentId, kinds } from './history-export';
 import type { Entry } from './history-export';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
@@ -831,7 +831,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         initial?.hosted && confirmed.version >= initial.hosted.limit) return;
     run(async () => {
       setSaving(true);
-      const stamp = initial?.hosted ? client.stamp('entri-' + crypto.randomUUID(), 'pemilik') : client.stamp('latihan-' + crypto.randomUUID());
+      const stamp = initial?.hosted ? client.stamp('entri-' + crypto.randomUUID(), 'pemilik')
+        : client.stamp('latihan-' + (hostedQc ? confirmed.version + 1 : crypto.randomUUID()));
       check(stamp.expectedVersion === confirmed.version, 'Perbarui sesi sebelum mengubah jurnal.');
       const intent = await make(stamp);
       afterPending.current = accepted && (() => accepted(intent));
@@ -974,7 +975,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     </form>;
     return <>
       <Button onClick={() => run(async () => {
-        setEdit({ entry, review: await client.review(entry.id) });
+        const review = await client.review(entry.id);
+        const original = mvpShell ? await expenseCorrectionEntry(entry, async () =>
+          reportRecords ?? decode<Archive>(await client.exportArchive()).records.map(raw => decode<RecordEntry>(raw))) : entry;
+        setEdit({ entry: original, review });
         if (mvpShell) {
           setSheetId(undefined);
           openView('entry');

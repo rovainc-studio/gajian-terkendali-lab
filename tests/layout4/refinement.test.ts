@@ -62,7 +62,7 @@ it('preserves explicit category choices and keeps ambiguous expenses available f
   const page = await client.historySegments().next();
   if (page.done) throw new Error('Histori fixture kosong.');
   const { metadata } = reportEvents(page.value.records);
-  expect(metadata.get('before')?.expenseGroup).toBe('wants');
+  expect(metadata.get('before')?.expenseGroup).toBe('needs');
   expect(metadata.get('after')?.expenseGroup).toBe('wants');
   expect(metadata.get('ambiguous')?.expenseGroup).toBe('');
 });

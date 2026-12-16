@@ -4,6 +4,8 @@ import type { RecordEntry } from '../../engineering/layout4/finance';
 import type { Archive } from '../../engineering/layout4/mock';
 import { decode } from '../../engineering/layout4/wire';
 import { budgetCategoryChoices, reportEvents } from '../../layout4-daily/planning-report';
+import { activeEntries, expenseCorrectionEntry } from '../../layout4-daily/history-export';
+import { cycleActual } from '../../engineering/m3_1-native/payday-plan';
 import { binding, expense, income, post, start, transfer } from './fixtures';
 
 it('preserves an expense classification per entry without changing cash or future category defaults', async () => {
@@ -38,6 +40,41 @@ it('preserves an expense classification per entry without changing cash or futur
   const correction = records.find(record => record.intent.id === 'food-correction')!;
   expect(metadata.get(correction.transaction!.event.id)?.expenseGroup).toBe('');
   expect(metadata.get('save-transfer')?.expenseGroup).toBe('');
+  expect(cycleActual({ ...reportEvents(records), baseline: '2026-11-01', asOf: '2026-12-01', complete: true,
+    cycle: { start: '2026-11-01', end: '2026-12-02' }, accountTypes: new Map([['ops', 'operational'], ['save', 'savings']]) }))
+    .toMatchObject({ expense: '600', savings: '100', needs: '200', wants: '200', unmapped: '200' });
+});
+
+it('preserves historical classification after changing defaults for built-in and custom categories', async () => {
+  const client = await start();
+  const read = async () => decode<Archive>(await client.exportArchive()).records.map(raw => decode<RecordEntry>(raw));
+  const create = client.stamp('custom-category');
+  const custom = { name: 'Perlengkapan studio', icon: 'wallet', color: 'sage', budgetGroup: '' } as const;
+  await client.commit({ ...create, kind: 'category', payload: {
+    action: 'create', kind: 'expense', categoryId: 'studio', expectedVersion: create.expectedVersion, style: custom,
+  } });
+  for (const [id, categoryId] of [['old-food', 'expense-food'], ['old-custom', 'studio']] as const) {
+    await client.commit(post(client, id, { ...expense('100'), categoryId, fee: '0' }));
+  }
+  for (const [categoryId, style] of [
+    ['expense-food', { ...custom, name: 'Makan', icon: 'list', color: 'clay', budgetGroup: 'wants' }],
+    ['studio', { ...custom, budgetGroup: 'needs' }],
+  ] as const) {
+    const stamp = client.stamp('default-' + categoryId);
+    await client.commit({ ...stamp, kind: 'category', payload: {
+      action: 'edit', id: categoryId, categoryId, expectedVersion: stamp.expectedVersion, style,
+    } });
+  }
+  for (const [id, group] of [['old-food', 'needs'], ['old-custom', '']] as const) {
+    const entry = activeEntries(await read()).find(item => item.id === id)!;
+    const edit = await expenseCorrectionEntry(entry, read);
+    expect(edit.draft.budgetGroup).toBe(group);
+    const result = await client.commit({ ...client.stamp('correct-' + id), kind: 'correct', payload: {
+      target: await client.review(id), reason: 'Nominal dikoreksi', replacement: { ...edit.draft, amount: '120' },
+    } });
+    expect(reportEvents(await read()).metadata.get(result.record.transaction!.event.id)?.expenseGroup).toBe(group);
+  }
+  expect(budgetCategoryChoices(await read()).get('studio')).toBe('needs');
 });
 
 it('rejects an invalid group and classifications on income or transfer before commit', async () => {

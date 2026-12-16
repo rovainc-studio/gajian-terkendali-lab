@@ -26,20 +26,24 @@ export function budgetCategoryChoices(records: readonly RecordEntry[]) {
 export function reportEvents(records: readonly RecordEntry[]) {
   const events = new Map<string, LedgerEvent>();
   const metadata = new Map<string, PlanningTransaction>();
-  const categoryNames = new Map<string, { label: string; feeLabel?: string }>();
+  const categoryNames = new Map<string, { id: string; label: string; feeLabel?: string }>();
   const payments = new Map<string, PaymentReference>();
-  const current = budgetCategoryChoices(records);
   const configured = new Set<string>();
   const budgetGroup = ({ id, budgetGroup }: Pick<Category, 'id' | 'budgetGroup'>): Group =>
-    budgetGroup || (configured.has(id) ? '' : current.get(id) ?? '');
+    budgetGroup || (configured.has(id) ? '' : defaults.get(id) ?? '');
   for (const { intent, version, transaction, movement, reclassified } of records) {
+    let priorGroup: Group | undefined;
     if (intent.kind === 'category' && (intent.payload.action === 'edit' || intent.payload.action === 'create')) {
       configured.add(intent.payload.categoryId);
     }
     if (intent.kind === 'correct' || intent.kind === 'cancel' || intent.kind === 'reclassify') {
-      events.delete(intent.payload.target.event.id);
-      metadata.delete(intent.payload.target.event.id);
-      categoryNames.delete(intent.payload.target.event.id);
+      const target = intent.payload.target.event.id;
+      if (intent.kind === 'correct' && categoryNames.get(target)?.id === transaction?.details.category.id) {
+        priorGroup = metadata.get(target)?.expenseGroup;
+      }
+      events.delete(target);
+      metadata.delete(target);
+      categoryNames.delete(target);
     }
     if (intent.kind === 'debt-correct' || intent.kind === 'debt-cancel') {
       events.delete(intent.payload.target.fact.id);
@@ -50,9 +54,9 @@ export function reportEvents(records: readonly RecordEntry[]) {
       const explicitGroup = intent.kind === 'reclassify' || intent.kind === 'post' ? intent.payload.budgetGroup
         : intent.kind === 'correct' ? intent.payload.replacement.budgetGroup : undefined;
       events.set(event.id, event);
-      categoryNames.set(event.id, { label: details.category.name, feeLabel: details.feeCategory?.name });
+      categoryNames.set(event.id, { id: details.category.id, label: details.category.name, feeLabel: details.feeCategory?.name });
       metadata.set(event.id, event.kind === 'income' ? { incomeCategory: details.category.id } : {
-        expenseGroup: explicitGroup ?? budgetGroup(details.category),
+        expenseGroup: explicitGroup ?? priorGroup ?? budgetGroup(details.category),
         feeGroup: budgetGroup(details.feeCategory ?? { id: ADMIN_CATEGORY, budgetGroup: '' }),
       });
     }
