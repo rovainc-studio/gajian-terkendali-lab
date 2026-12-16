@@ -209,7 +209,13 @@ try {
     if (quick) assert.equal(await form.getByLabel('Nominal (Rp)', { exact: true }).evaluate(input => input === document.activeElement), true);
     await form.getByRole('radio', { name: kind, exact: true }).check();
     await form.getByLabel('Nominal (Rp)', { exact: true }).fill(nominal);
-    if (segmentedHistory) await form.getByLabel('Kategori transaksi').selectOption('kategori-fiktif');
+    if (segmentedHistory) {
+      const more = form.getByRole('button', { name: 'Kategori lain' });
+      if (await more.count()) {
+        await more.click();
+        await form.getByRole('radio', { name: 'Kategori sebelum ubah', exact: true }).locator('..').click();
+      } else await form.getByLabel('Kategori transaksi').selectOption('kategori-fiktif');
+    }
     if (kind === 'Pindah') {
       await form.getByLabel('Rekening tujuan').selectOption('save');
       await form.getByLabel('Nominal diterima (Rp)').fill('250');
@@ -235,8 +241,10 @@ try {
     await verify(a, 252, 'Rp979.830', 'Rp80.000', 'Rp899.830');
     await click(a, 'Pengaturan');
     await click(a, 'Kelola');
-    const category = a.locator('details').filter({ has: a.getByText('Kategori sebelum ubah · Pengeluaran', { exact: true }) });
-    await category.locator('summary').click();
+    const row = a.locator('.product-category-list > li').filter({ hasText: 'Kategori sebelum ubah' });
+    const category = await row.count() ? row :
+      a.locator('details').filter({ has: a.getByText('Kategori sebelum ubah · Pengeluaran', { exact: true }) });
+    await category.locator('summary, button').first().click();
     await category.getByLabel('Nama kategori', { exact: true }).fill('Kategori setelah ubah');
     await click(category, 'Simpan kategori');
     await confirmed(a);

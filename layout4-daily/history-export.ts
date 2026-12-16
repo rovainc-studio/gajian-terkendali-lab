@@ -25,7 +25,8 @@ export function activeEntries(records: readonly RecordEntry[], previous: readonl
       const { id, kind, date, account, amount } = transaction.event;
       const { category, note } = transaction.details;
       entries.set(id, { id, event: transaction.event, category, draft: { kind, date, account, amount, note, categoryId: category.id,
-        ...(kind === 'expense' ? { fee: transaction.event.fee ?? '0' } : {}) } });
+        ...(kind === 'expense' ? { fee: transaction.event.fee ?? '0',
+          ...(intent.payload.budgetGroup !== undefined && { budgetGroup: intent.payload.budgetGroup }) } : {}) } });
     }
   }
   return [...entries.values()].reverse();

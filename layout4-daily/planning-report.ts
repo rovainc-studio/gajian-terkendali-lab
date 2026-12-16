@@ -47,11 +47,12 @@ export function reportEvents(records: readonly RecordEntry[]) {
     }
     if (transaction) {
       const { event, details } = transaction;
+      const explicitGroup = intent.kind === 'reclassify' || intent.kind === 'post' ? intent.payload.budgetGroup
+        : intent.kind === 'correct' ? intent.payload.replacement.budgetGroup : undefined;
       events.set(event.id, event);
       categoryNames.set(event.id, { label: details.category.name, feeLabel: details.feeCategory?.name });
       metadata.set(event.id, event.kind === 'income' ? { incomeCategory: details.category.id } : {
-        expenseGroup: intent.kind === 'reclassify' && intent.payload.budgetGroup !== undefined
-          ? intent.payload.budgetGroup : budgetGroup(details.category),
+        expenseGroup: explicitGroup ?? budgetGroup(details.category),
         feeGroup: budgetGroup(details.feeCategory ?? { id: ADMIN_CATEGORY, budgetGroup: '' }),
       });
     }

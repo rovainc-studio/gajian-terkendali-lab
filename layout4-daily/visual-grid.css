@@ -297,6 +297,28 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
 .product-shell .product-entry p { font-size: 12px; }
 .product-shell .product-entry details { margin: 0; }
 .product-shell .product-entry-details summary { font-size: 12px; }
+.product-shell :is(.product-category-choice, .product-entry-budget) { grid-column: 1 / -1; }
+.product-shell .product-category-choice { min-width: 0; margin: 0; padding: 0; border: 0; }
+.product-shell .product-category-choice legend { padding: 0; margin-bottom: var(--gt-space-2); }
+.product-shell .product-choice-grid, .product-shell .product-category-actions {
+  display: flex; flex-wrap: wrap; gap: var(--gt-space-2);
+}
+.product-shell .product-choice { position: relative; display: inline-grid; min-width: 0; max-width: 100%; }
+.product-shell .product-choice input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.product-shell .product-choice span {
+  display: flex; align-items: center; min-height: 44px; padding: var(--gt-space-1) var(--gt-space-3);
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink);
+  overflow-wrap: anywhere; cursor: pointer;
+}
+.product-shell .product-choice input:checked + span { border-color: var(--action); background: var(--tint); color: var(--action); font-weight: 700; }
+.product-shell .product-choice input:focus-visible + span { outline: 2px solid var(--action); outline-offset: 2px; }
+.product-shell .product-choice input:disabled + span { cursor: default; opacity: .65; }
+.product-shell .product-entry-budget { display: flex; align-items: center; justify-content: space-between; gap: var(--gt-space-2); color: var(--muted); }
+.product-shell .product-entry-budget > fieldset { width: 100%; }
+.product-shell .product-category-list { margin: var(--gt-space-2) 0 0; padding: 0; list-style: none; }
+.product-shell .product-category-list li { border-bottom: 1px solid var(--line); }
+.product-shell .product-category-list li > button { display: flex; justify-content: space-between; gap: var(--gt-space-2); width: 100%; min-height: 44px; text-align: start; }
+.product-shell .product-category-list small { color: var(--muted); text-align: end; }
 .product-shell .product-quick-actions .button { border-radius: 16px; }
 .product-shell .product-view:not([hidden]) { animation: none; }
 @media (min-width: 700px) {
@@ -415,6 +437,13 @@ body:has(.product-shell) { background: light-dark(#f1f3ef, #171b18); }
   .product-shell .product-rail { border-radius: 0; padding: var(--gt-space-1) max(var(--gt-space-2),env(safe-area-inset-right)) max(var(--gt-space-2),env(safe-area-inset-bottom)) max(var(--gt-space-2),env(safe-area-inset-left)); }
   .product-shell .product-nav .button:is([data-view="manage"],[data-view="reports"],[data-view="settings"]) { display: none; }
   .product-shell .product-nav-label { white-space: nowrap; }
+  .product-shell .product-nav .button[data-view="entry"] {
+    background: var(--action); color: var(--action-ink); border-radius: 14px; font-weight: 740;
+  }
+  .product-shell .product-nav .button[data-view="entry"][aria-current] {
+    color: var(--action-ink); box-shadow: inset 0 0 0 2px var(--action-ink);
+  }
+  .product-shell .product-nav .button[data-view="entry"]:focus-visible { outline-color: var(--action-ink); }
   .product-shell .product-mobile-settings .product-glyph { width: 20px; height: 20px; }
 }
 @media (min-width: 48rem) {
