@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 · Sprint 02 UX dan kategori
+
+Pemetaan kategori pengeluaran dapat disesuaikan dan dipakai saat mencatat. Belanja mendukung pemetaan per transaksi. Pilihan pemasukan dan pengeluaran terpisah, kategori custom tetap tersedia, dan Catat tampil sebagai tombol bulat di tengah navbar mobile. Owner meluluskan Safari iPhone fisik. Customer Alpha menjalankan `02440a3` pada deployment `ec857ad8` dengan biaya tambahan Rp0. Paket `159b235` menjadi target rollback yang memahami metadata baru. [Postflight dan checksum](docs/GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#rilis-produksi--16-desember-2026)
+
 ## GT2 · Early Access Automatic Fulfillment
 
 Notifikasi merchant Lynk yang terautentikasi dan payment proof D1 memicu satu penerbitan dan pengiriman key melalui Gmail merchant. Key pembelian baru berlaku 24 jam dan terikat ke akun Google pembeli. Template HTML dan teks memakai nama pengirim Gajian Terkendali. Onboarding menggunakan kembali verifikasi Drive callback pada sesi dan token yang sama selama 60 detik. Customer Alpha menjalankan `a20884a` dan trigger merchant aktif setiap 10 menit. Biaya tambahan Rp0. [Bukti release dan batas operasional](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional)

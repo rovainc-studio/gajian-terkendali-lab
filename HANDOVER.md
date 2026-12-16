@@ -1,8 +1,12 @@
 # Handover — 2 Desember 2026
 
+## Sprint 02 GT2 · Rilis terkontrol 16 Desember 2026
+
+Customer Alpha aktif pada deployment `ec857ad8-3297-4fce-a381-5c42bcae576d` dari head `02440a3`. Owner meluluskan alur kategori dan desain Catat final pada Safari iPhone fisik. PR #139 masuk `main` pada `e741ff0`. Direct Upload satu kali lulus postflight tanpa checkout ulang dan dengan biaya infrastruktur tambahan Rp0. Untuk pemulihan jurnal yang sudah memakai `Draft.budgetGroup`, gunakan paket kompatibel `159b235`. [Bukti rilis dan checksum](docs/GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#rilis-produksi--16-desember-2026)
+
 ## GT2 Early Access · Release closure 15 Desember 2026
 
-Customer Alpha menjalankan `a20884a` pada deployment `be109284-97f5-4c34-8e64-62b49c4dc67b`. Fulfillment otomatis Lynk aktif dengan satu trigger Apps Script tiap 10 menit dan hanya memproses order setelah cutoff rollout. Acceptance aktual otomatis membuktikan satu payment proof, satu penerbitan, satu email, dan entitlement `paid` setelah aktivasi. Baseline komersial manual `dd4159b8` tetap menjadi rollback Pages. Feature freeze dan biaya tambahan Rp0 berlaku. [Bukti release, backlog, dan fallback](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional)
+Saat penutupan Early Access, Customer Alpha menjalankan `a20884a` pada deployment `be109284-97f5-4c34-8e64-62b49c4dc67b`. Fulfillment otomatis Lynk aktif dengan satu trigger Apps Script tiap 10 menit dan hanya memproses order setelah cutoff rollout. Acceptance aktual otomatis membuktikan satu payment proof, satu penerbitan, satu email, dan entitlement `paid` setelah aktivasi. Deployment `dd4159b8` adalah baseline manual historis. [Bukti release, backlog, dan fallback](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional)
 
 ## Keputusan pemilik
 
