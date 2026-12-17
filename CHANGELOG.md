@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 · Sprint 04 Sinkronisasi, CSV dan Feature Freeze
+
+Status simpan, pemulihan simpan tertunda dan konflik lebih jelas. CSV menambah anggaran historis, perubahan kas, pengeluaran dan biaya dari engine, serta menangani awalan teks yang menyerupai formula. Uji Google dummy dan postflight lulus. Customer Alpha menjalankan `66bbaa3` pada `3eb98a39`. [Bukti rilis dan Feature Freeze](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-04--feature-freeze)
+
 ## GT2 · Sprint 03 Customer Onboarding & Help
 
 Jurnal baru menampilkan sambutan opsional, tur tiga langkah dan panduan Catat. FAQ tersedia sebelum masuk dan di Pengaturan, bersama panduan pintasan iPhone dan Android. Buyer guide menjelaskan rollover otomatis dan batas hingga 1.024 perubahan per buku. Customer Alpha menjalankan `a62aa3a` pada deployment `0f50b8d6` sejak 17 Desember 2026. [Bukti rilis](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-03--customer-onboarding--help)

@@ -1,5 +1,17 @@
 # GT2 · Checkpoint kesiapan rilis
 
+## GT2 Sprint 04 · Feature Freeze
+
+Customer Alpha aktif pada deployment `3eb98a39-0936-48dc-b57e-c2c9144687b8` dari `66bbaa3dc8cf52fb615aac6cef9d6b3caf90db55`, 17 Desember 2026 pukul 20.51 WIB. PR #143 masuk `main` pada `ec4e7ee` dengan `[CF-Pages-Skip]`. Satu Direct Upload Production memakai ZIP terverifikasi tanpa rebuild atau perubahan konfigurasi. Biaya tambahan Rp0. [PR #143](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/143)
+
+- ZIP `gt2-66bbaa3.zip` SHA-256 `34f184c20c520098e398ecf83a151437b7c9ed14804ccb9d7763710d3bad2d27`. Manifest `3f8b2e284a255fb7e041762357051830bbba1de569a814cc844d618d132b10e6`. Seluruh 10 file cocok. Worker, routes, headers, penamaan aset serta paket atribusi tetap mengikuti rollback.
+- Preflight membuktikan byte baseline, binding Production `GT2_AUTH_DB` dan `GT2_ADMISSION`, flag `fetch_redirect_error` dan **Fail closed**. Dashboard menunjukkan 9 dari 100.000 request Workers akun Free terpakai pada hari itu.
+- Postflight lulus untuk hash HTML dan empat aset dengan `no-store`, state anonim 200 (`authenticated:false`), POST issuer tanpa token 401, dan sentinel webhook `test_event`. Alias aktif, rollback, Connected Alpha privat dan operator withdrawal diarahkan ke Access. Chromium juga membuka layar aktivasi dan bantuan dengan sesi anonim.
+- File atribusi di kedua paket byte-identik. Tautan atribusi pada apex mengarah ke Access dan masuk blocker penjualan publik. Pemeriksaan prod menggunakan GET dan probe tanpa order atau lisensi aktual.
+- Rollback utama `0f50b8d6-aaf7-4329-81f7-750918fda18b` pada `a62aa3a`. Paket recovery kompatibel `159b235` tetap tersedia. [Runbook rollback](owner/RECOVERY_AND_ROLLBACK.md#rollback-pages)
+
+**Feature Freeze berlaku sejak postflight lulus.** Pertahankan desain, onboarding, sinkronisasi, CSV, akses, fulfillment, dan integritas jurnal. Prioritas berikutnya adalah penawaran, kesiapan dukungan dan penutupan blocker komersial. [Commercial Release Readiness Report](GT2_COMMERCIAL_RELEASE_READINESS.md)
+
 ## GT2 Sprint 03 · Customer Onboarding & Help
 
 Customer Alpha aktif pada deployment `0f50b8d6-aaf7-4329-81f7-750918fda18b` dari aplikasi `a62aa3a`, 17 Desember 2026 pukul 20.06 WIB. PR #141 head `a931f7a` masuk `main` pada `37e8d3a` dengan `[CF-Pages-Skip]`. Owner meluluskan QC Safari iPhone. Cloudflare menerima semua 10 file pada satu Direct Upload Production dengan biaya tambahan Rp0. [PR #141](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/141)

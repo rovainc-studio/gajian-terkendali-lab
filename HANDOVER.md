@@ -1,5 +1,9 @@
 # Handover — 2 Desember 2026
 
+## Sprint 04 GT2 · Feature Freeze 17 Desember 2026
+
+Customer Alpha aktif pada `3eb98a39` dengan aplikasi `66bbaa3`. PR #143 masuk `main` pada `ec4e7ee`. Postflight lulus dan Feature Freeze berlaku. Rollback utama adalah `0f50b8d6`, dengan paket recovery `159b235` tetap tersedia. Penjualan publik masih menunggu penutupan blocker dan otorisasi owner. [Bukti rilis](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-04--feature-freeze) · [Commercial Release Readiness Report](docs/GT2_COMMERCIAL_RELEASE_READINESS.md)
+
 ## Sprint 03 GT2 · Rilis terkontrol 17 Desember 2026
 
 Customer Alpha Aktif pada `0f50b8d6-aaf7-4329-81f7-750918fda18b` dengan aplikasi `a62aa3a`. QC Safari iPhone owner PASS dan satu Direct Upload lulus postflight. Rollback utama adalah `ec857ad8` (`02440a3`); paket recovery `159b235` tetap tersedia. Sprint 04 berjalan pada branch terpisah dan memerlukan otorisasi deployment sendiri. [Bukti rilis](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-03--customer-onboarding--help)

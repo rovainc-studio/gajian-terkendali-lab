@@ -1,6 +1,6 @@
 # GT2 Sprint 04 · Umpan balik simpan dan CSV
 
-Kandidat memakai baseline Customer Alpha `0f50b8d6` dan mempertahankan desain Sprint 02 serta onboarding Sprint 03.
+Sprint 04 memakai baseline rollback Customer Alpha `0f50b8d6` dan mempertahankan desain Sprint 02 serta onboarding Sprint 03. [Rilis produksi dan Feature Freeze](GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-04--feature-freeze)
 
 ## Pengukuran
 
@@ -12,7 +12,7 @@ Kandidat memakai baseline Customer Alpha `0f50b8d6` dan mempertahankan desain Sp
 
 Untuk pengukuran WebKit, buat konteks baru setiap kali, muat dua artefak bergantian pada origin pelanggan melalui intersepsi lokal, dan ukur waktu dari navigasi hingga tombol Google aktif. Satu pemanasan per artefak diikuti tujuh pengukuran. Rentang 206–228 ms pada baseline dan 202–227 ms pada kandidat. Alur ini mengukur startup halaman masuk dalam fixture dan tidak mewakili perangkat fisik atau sinkronisasi Google.
 
-Tiga sampel HTTPS aktual dari PC pada baseline produksi menunjukkan median total HTML 107 ms, chunk utama 178 ms (151.898 byte transfer), serta state anonim 214 ms. Bukti Google Hosted sebelumnya mencatat satu simpan terverifikasi 4,38 detik, dengan batch tulis 3,19 detik dan baca balik 0,56 detik. Sampel provider itu historis dan menggunakan jurnal uji. Pengukuran ulang pada jurnal Google dummy dengan versi Sprint 03 dan kandidat masih terbuka. [Bukti Hosted sebelumnya](GT2_RELEASE_CRITICAL_PATH.md#p1--jalur-kritis)
+Tiga sampel HTTPS aktual dari PC pada baseline produksi menunjukkan median total HTML 107 ms, chunk utama 178 ms (151.898 byte transfer), serta state anonim 214 ms. Bukti Google Hosted historis mencatat satu simpan terverifikasi 4,38 detik. Pada kandidat `66bbaa3`, owner meluluskan satu sesi Google dummy aktual dengan startup 8,005 detik setelah consent, simpan 4,994 detik, batch 771 ms, baca balik 535 ms, recovery 12,990 detik, dan verifikasi persistensi 7,836 detik. Kedua transaksi sintetis terlihat masing-masing sekali; kedua reload tidak menulis. Angka tersebut berasal dari satu sesi loopback dan tidak menjelaskan penyebab seluruh latensi. [Bukti Google dummy aktual](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/143#issuecomment-7807710640)
 
 Durasi startup lokal berada dalam rentang variasi yang sama. Pertahankan warning ukuran di backlog sampai ada bukti perangkat fisik yang menunjukkan dampak material. Jalur batch, konfirmasi baca balik, pemulihan pending, dan jumlah request tetap sama.
 
@@ -23,4 +23,4 @@ Durasi startup lokal berada dalam rentang variasi yang sama. Pertahankan warning
 - Ekspor memakai filter Riwayat yang aktif dan menunggu seluruh histori terverifikasi. Rekap transaksi mencakup transaksi aktif yang ditampilkan Riwayat. Penyesuaian saldo awal dan peristiwa di luar Riwayat tetap tersedia pada jurnal dan laporan kas.
 - Ekspor mengutip setiap kolom teks dan menambahkan penanda teks pada awalan yang dapat dianggap formula, termasuk varian lebar penuh. Kolom nominal tetap numerik. Saat mengimpor ulang CSV yang sudah diedit atau disimpan ulang, pilih tipe **Teks** untuk kolom catatan, kategori, dan nama rekening. Perlakuan terhadap format CSV yang disimpan ulang bergantung pada aplikasi spreadsheet. [Panduan CSV Injection dari OWASP](https://community.owasp.org/attacks/CSV_Injection)
 
-Sprint 04 menunggu review. Deployment memerlukan otorisasi tersendiri.
+Paket produksi akhir menggunakan chunk utama 504,28 kB atau 154,21 kB gzip setelah hardening CSV. Optimasi waktu simpan dan pemulihan tetap di backlog pascarilis. [Commercial Release Readiness Report](GT2_COMMERCIAL_RELEASE_READINESS.md)
