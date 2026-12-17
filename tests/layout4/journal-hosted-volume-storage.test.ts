@@ -113,7 +113,7 @@ it('persists and rereads only the successor delta, reconciles rollback and rejec
   const exportAfter = await freshDevice.exportArchive();
   const records = decode<Archive>(exportAfter).records.map(raw => decode<RecordEntry>(raw));
   expect(reportEvents(records).metadata.get(correction.record.transaction!.event.id)?.expenseGroup).toBe('');
-  expect(historyCsv(activeEntries(records), decode<State>(decode<Archive>(exportAfter).checkpoint))).toContain(',60,');
+  expect(historyCsv(activeEntries(records), decode<State>(decode<Archive>(exportAfter).checkpoint), records)).toContain(',60,');
   const synced = mountClient();
   await synced.pair(correction.proof);
   expect(await synced.exportArchive()).toBe(exportAfter);

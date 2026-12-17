@@ -699,7 +699,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     });
   }
 
-  function run(action: () => Promise<void>) {
+  function run(action: () => Promise<void>, savingJournal = false) {
     if (lock.current) return;
     lock.current = true;
     setStatusError(false);
@@ -733,7 +733,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       }
       setStatus(blocked ? 'Simpan tertunda. Periksa ulang sebelum melanjutkan.' : changed
         ? 'Versi berubah pada tab lain. Perbarui sesi sebelum mengubah jurnal.'
-        : String(error instanceof Error ? error.message : error));
+        : (mvpShell && savingJournal ? 'Simpan gagal. ' : '') + String(error instanceof Error ? error.message : error));
     }).finally(() => { lock.current = false; setBusy(false); setSaving(false); });
   }
 
@@ -910,7 +910,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       setConfirmed(next);
       setStatus('Perubahan terverifikasi.');
       if (initial?.hosted && next.version === initial.hosted.limit) initial.hosted.rollover?.();
-    });
+    }, true);
   }
 
   function appendVerifiedHistory(record: RecordEntry, digest: string, checkpoint: string) {
@@ -933,7 +933,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
             setPending(false);
             afterPending.current = undefined;
             await show(client, true);
-            if (result === 'conflict') setStatus('Perubahan lain tersimpan lebih dulu. Entri yang tertunda tidak tercatat. Periksa riwayat sebelum mencatat lagi.');
+            if (result === 'confirmed') setStatus('Perubahan terverifikasi.');
+            if (result === 'conflict') {
+              setStatusError(true);
+              setStatus('Perubahan lain tersimpan lebih dulu. Entri yang tertunda tidak tercatat. Periksa riwayat sebelum mencatat lagi.');
+            }
             return;
           }
         }
@@ -1128,7 +1132,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     const filteredEntries = historyRows.flatMap(([, rows]) => rows);
     function exportHistory() {
       if (!reportRecords || exportBlocked || !filteredEntries.length) return;
-      saveFile('gt2-transaksi-' + state.today + '.csv', historyCsv(filteredEntries, state), 'text/csv;charset=utf-8');
+      saveFile('gt2-transaksi-' + state.today + '.csv', historyCsv(filteredEntries, state, reportRecords), 'text/csv;charset=utf-8');
     }
 
     const transactionPanel = !readOnly && editable(<section className="product-compose" aria-labelledby="transaction">
@@ -1433,9 +1437,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="m4.5 10 3.5 3.5 7.5-7.5" />
         </svg>}
-        {mvpShell && busy ? saving ? 'Menyimpan dan memverifikasi…' : initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
+        {mvpShell && busy ? pending ? 'Memeriksa simpan tertunda…' : saving ? 'Menyimpan dan memverifikasi…' : initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
           initial?.hosted && status === 'Perubahan terverifikasi.' ? 'Tersimpan' : status}
       </p>
+      {mvpShell && pending && !busy && <p>Tunggu hasil pemeriksaan sebelum mencatat transaksi yang sama.</p>}
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
     </div>}
     {__GT2_DAILY_CONNECTED__ && (!mvpShell || !state || needsRefresh) ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>

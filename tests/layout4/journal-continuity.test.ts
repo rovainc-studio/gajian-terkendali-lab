@@ -217,9 +217,9 @@ it('menyamakan saldo, utang, anggaran, histori dan arsip tiga volume dengan repl
   const entries = activeEntries(chained.history);
   expect(entries).toHaveLength(2);
   expect(entries.map(entry => entry.id)).toEqual(['transaction.correction', 'payment']);
-  const csv = historyCsv(entries, finalState);
+  const csv = historyCsv(entries, finalState, chained.history);
   const directRecords = decode<Archive>(oracle).records.map(row => decode<(typeof chained.history)[number]>(row));
-  expect(csv).toBe(historyCsv(activeEntries(directRecords), finalState));
+  expect(csv).toBe(historyCsv(activeEntries(directRecords), finalState, directRecords));
   const rows = csv.trimEnd().split('\r\n');
   expect(rows).toHaveLength(3);
   expect(rows[0]).toMatch(/^\uFEFFTanggal,Jenis transaksi,Kategori,/);

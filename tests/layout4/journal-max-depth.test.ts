@@ -125,8 +125,9 @@ it.runIf(process.env.GT2_MAX_DEPTH_READBACK === '1')(
       records.unshift(...page.records);
     }
     expect(records).toHaveLength(maxDepth);
-    const csv = historyCsv(activeEntries(records), state);
-    expect(csv).toBe(historyCsv(activeEntries(exported.records.map(row => decode<RecordEntry>(row))), state));
+    const csv = historyCsv(activeEntries(records), state, records);
+    const exportedRecords = exported.records.map(row => decode<RecordEntry>(row));
+    expect(csv).toBe(historyCsv(activeEntries(exportedRecords), state, exportedRecords));
     expect(csv.trimEnd().split('\r\n')).toHaveLength(29_995);
     expect(csv).toContain('"Cicilan · Utang uji","Kas operasional","",100,"",0,100');
     expect(csv).toContain('"Kas operasional","",50,"",23,"","Belanja sintetis"');

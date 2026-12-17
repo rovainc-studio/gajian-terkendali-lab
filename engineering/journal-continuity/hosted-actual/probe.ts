@@ -177,7 +177,7 @@ go.addEventListener('click', async () => {
       check(history.length === written.records.length && report.difference === '0' &&
         history.some(row => row.intent.id === raceId) && (!race || history.filter(row => row.intent.id === raceIntent).length === 1),
       'Histori lintas volume atau rekonsiliasi berbeda.');
-      const csv = historyCsv(activeEntries(history), decode<State>(written.checkpoint));
+      const csv = historyCsv(activeEntries(history), decode<State>(written.checkpoint), history);
       result.textContent = JSON.stringify({ status: guardRun ? 'PASS_HOSTED_CHAIN_GUARD' : race ? 'PASS_ACTIVE_RACE' : 'PASS_HOSTED_ROLLBACK',
         head: written.records.length, difference: report.difference, csvRows: csv.trimEnd().split('\r\n').length - 1,
         counts: { drive, reads, writes, creates } }, null, 2);
@@ -215,7 +215,7 @@ go.addEventListener('click', async () => {
       const projection = await session.client.open();
       const archive = readArchive(await session.client.exportArchive());
       const records = archive.records.map(row => decode<import('../../layout4/finance').RecordEntry>(row));
-      const csv = historyCsv(activeEntries(records), decode<State>(archive.checkpoint));
+      const csv = historyCsv(activeEntries(records), decode<State>(archive.checkpoint), records);
       const matching = records.filter(row => row.intent.id === raceId);
       check(projection.difference === '0' && matching.length === 1 && archive.records.length === hostedVersionCap + 1 &&
         (await legacy.client.currentWitness()).head.version === hostedVersionCap && csv.includes('\r\n'),

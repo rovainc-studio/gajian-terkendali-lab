@@ -8,7 +8,8 @@ const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'packag
 const { chromium, devices, webkit } = tools('playwright-core');
 const origin = 'https://gt2-category-fixture.test';
 const customerHelpOnly = process.argv.includes('--customer-help');
-const before = customerHelpOnly ? undefined : process.env.GT2_CATEGORY_BEFORE;
+const syncFeedbackOnly = process.argv.includes('--sync-feedback');
+const before = customerHelpOnly || syncFeedbackOnly ? undefined : process.env.GT2_CATEGORY_BEFORE;
 const evidence = customerHelpOnly ? process.env.GT2_HELP_SCREENSHOTS : process.env.GT2_CATEGORY_SCREENSHOTS;
 const useChromium = Boolean(process.env.CHROMIUM_PATH);
 const browser = useChromium ? await chromium.launch({ executablePath: process.env.CHROMIUM_PATH }) : await webkit.launch();
@@ -180,6 +181,27 @@ async function run(directory, colorScheme, candidate) {
     await page.goto(origin);
     await click(page, 'Mulai sesi latihan');
     const nav = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
+    if (syncFeedbackOnly) {
+      await click(page, 'Pengaturan');
+      await page.getByText('Periksa atau pulihkan sesi', { exact: true }).tap();
+      await click(page, 'Siapkan simulasi simpan tertunda');
+      await click(nav, 'Catat');
+      const form = page.getByRole('region', { name: 'Catat transaksi', exact: true });
+      await form.getByLabel('Nominal (Rp)', { exact: true }).fill('25000');
+      await click(form, 'Simpan transaksi');
+      await page.getByText('Simpan tertunda. Periksa ulang sebelum melanjutkan.', { exact: true }).waitFor();
+      await page.getByText('Tunggu hasil pemeriksaan sebelum mencatat transaksi yang sama.', { exact: true }).waitFor();
+      assert(await form.getByRole('button', { name: 'Simpan transaksi', exact: true }).isDisabled());
+      await click(page, 'Periksa ulang simpan');
+      await page.getByText('Perubahan terverifikasi.', { exact: true }).waitFor();
+      await click(nav, 'Riwayat');
+      const region = page.getByRole('region', { name: 'Riwayat transaksi aktif' });
+      await region.getByRole('button', { name: /25\.000/ }).waitFor();
+      assert.equal(await region.locator('.product-ledger-row').count(), 1);
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (customerHelpOnly) {
       await customerHelp(page, nav, colorScheme);
       assert.deepEqual(external, []);
