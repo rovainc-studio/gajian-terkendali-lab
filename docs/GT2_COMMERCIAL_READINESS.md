@@ -1,6 +1,6 @@
 # GT2 · Kesiapan komersial Hosted Connected
 
-Untuk pembeli Lynk, ikuti [baseline operasional Early Access Customer Alpha](GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional). Catatan di bawah merekam penyiapan Hosted Connected privat sebelum penerbitan otomatis.
+Untuk kesiapan penjualan setelah Feature Freeze, gunakan [Commercial Release Readiness Report](GT2_COMMERCIAL_RELEASE_READINESS.md). Catatan di bawah merekam penyiapan Hosted Connected privat sebelum penerbitan otomatis.
 
 ## Keputusan operasional untuk pembeli pertama · 12 Desember 2026
 
