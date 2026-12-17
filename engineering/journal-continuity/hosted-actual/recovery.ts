@@ -39,7 +39,8 @@ connect.addEventListener('click', async () => {
       const raw = await session.client.exportArchive();
       const verified = readArchive(raw);
       const state = decode<State>(verified.checkpoint);
-      const csvText = historyCsv(activeEntries(verified.records.map(record => decode<RecordEntry>(record))), state);
+      const records = verified.records.map(record => decode<RecordEntry>(record));
+      const csvText = historyCsv(activeEntries(records), state, records);
       csv.onclick = () => download('gt2-pemulihan-transaksi.csv', csvText, 'text/csv;charset=utf-8');
       archive.onclick = () => download('gt2-pemulihan-jurnal.json', raw, 'application/json');
       csv.hidden = archive.hidden = false;

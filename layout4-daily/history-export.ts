@@ -1,7 +1,9 @@
 import type { Draft, RecordEntry, State } from '../engineering/layout4/finance';
 import type { Payment } from '../engineering/layout4/pilot-finance';
 import type { PostedTransaction } from '../engineering/m3_1-native/ledger-events';
+import { accountPostings, classifyFlows } from '../engineering/m3_1-native/ledger-events';
 import type { Category } from '../src/native-preview/categories';
+import { budgetLabel } from './category-choices';
 import { reportEvents } from './planning-report';
 
 export const kinds = { income: 'Pemasukan', expense: 'Pengeluaran', transfer: 'Transfer' } as const;
@@ -51,11 +53,17 @@ function csvText(value: string) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
-export function historyCsv(entries: readonly Entry[], state: State) {
+export function historyCsv(entries: readonly Entry[], state: State, records: readonly RecordEntry[]) {
+  const { metadata } = reportEvents(records);
   const columns = ['Tanggal', 'Jenis transaksi', 'Kategori', 'Rekening transaksi', 'Rekening tujuan transfer',
-    'Nominal transaksi (Rp)', 'Nominal diterima (Rp)', 'Biaya tambahan (Rp)', 'Debit teramati (Rp)', 'Catatan'].join(',');
+    'Nominal transaksi (Rp)', 'Nominal diterima (Rp)', 'Biaya tambahan (Rp)', 'Debit teramati (Rp)', 'Catatan',
+    'Anggaran pengeluaran', 'Perubahan total kas (Rp)', 'Pengeluaran transaksi (Rp)', 'Biaya transaksi (Rp)'].join(',');
   const csv = entries.map(entry => {
     const { draft, payment } = entry;
+    const event = entry.event ?? payment;
+    if (!event) throw new Error('Transaksi belum terverifikasi untuk ekspor CSV.');
+    const group = metadata.get(entry.id)?.expenseGroup ?? draft.budgetGroup;
+    const flows = classifyFlows(event);
     return [
       draft.date, payment ? 'Cicilan' : kinds[draft.kind],
       historyEntryLabel(state, entry),
@@ -63,6 +71,9 @@ export function historyCsv(entries: readonly Entry[], state: State) {
       BigInt(draft.amount), draft.received === undefined ? '' : BigInt(draft.received),
       BigInt(draft.fee ?? '0'), draft.observedDebit !== undefined ? BigInt(draft.observedDebit) : payment ? BigInt(payment.observedDebit) : '',
       draft.note ?? '',
+      entry.event?.kind === 'expense' && group !== undefined ? budgetLabel(group) : '',
+      accountPostings(event).reduce((total, row) => total + row.delta, 0n),
+      flows.ordinaryExpenses ?? 0n, flows.transactionFees ?? 0n,
     ].map(value => typeof value === 'bigint' ? String(value) : csvText(value)).join(',');
   }).join('\r\n');
   return '\uFEFF' + columns + '\r\n' + csv + '\r\n';

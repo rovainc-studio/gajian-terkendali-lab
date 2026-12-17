@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { verifyArchive } from '../../engineering/layout4/client';
-import type { RecordEntry } from '../../engineering/layout4/finance';
+import type { RecordEntry, State } from '../../engineering/layout4/finance';
 import type { Archive } from '../../engineering/layout4/mock';
 import { decode } from '../../engineering/layout4/wire';
 import { budgetCategoryChoices, reportEvents } from '../../layout4-daily/planning-report';
-import { activeEntries, expenseCorrectionEntry } from '../../layout4-daily/history-export';
+import { activeEntries, expenseCorrectionEntry, historyCsv } from '../../layout4-daily/history-export';
 import { cycleActual } from '../../engineering/m3_1-native/payday-plan';
 import { binding, expense, income, post, start, transfer } from './fixtures';
 
@@ -40,6 +40,16 @@ it('preserves an expense classification per entry without changing cash or futur
   const correction = records.find(record => record.intent.id === 'food-correction')!;
   expect(metadata.get(correction.transaction!.event.id)?.expenseGroup).toBe('');
   expect(metadata.get('save-transfer')?.expenseGroup).toBe('');
+  const state = decode<State>(decode<Archive>(archive).checkpoint);
+  const entries = activeEntries(records);
+  const rows = historyCsv(entries, state, records).trimEnd().split('\r\n').slice(1);
+  expect(rows).toHaveLength(6);
+  expect(rows.map(row => Number(row.split(',').at(-3))).reduce((sum, amount) => sum + amount, 0)).toBe(-600);
+  expect(rows.some(row => row.endsWith('"Tanpa pemetaan",-200,200,0'))).toBe(true);
+  expect(rows.some(row => row.endsWith('"Kebutuhan",-100,100,0'))).toBe(true);
+  const transfers = historyCsv(entries.filter(entry => entry.draft.kind === 'transfer'), state, records).trimEnd().split('\r\n');
+  expect(transfers).toHaveLength(2);
+  expect(transfers[1]).toMatch(/"Transfer".*,"",0,0,0$/);
   expect(cycleActual({ ...reportEvents(records), baseline: '2026-11-01', asOf: '2026-12-01', complete: true,
     cycle: { start: '2026-11-01', end: '2026-12-02' }, accountTypes: new Map([['ops', 'operational'], ['save', 'savings']]) }))
     .toMatchObject({ expense: '600', savings: '100', needs: '200', wants: '200', unmapped: '200' });
@@ -75,6 +85,9 @@ it('preserves historical classification after changing defaults for built-in and
     expect(reportEvents(await read()).metadata.get(result.record.transaction!.event.id)?.expenseGroup).toBe(group);
   }
   expect(budgetCategoryChoices(await read()).get('studio')).toBe('needs');
+  const records = await read();
+  const state = decode<State>(decode<Archive>(await client.exportArchive()).checkpoint);
+  expect(historyCsv(activeEntries(records), state, records)).toMatch(/"Perlengkapan studio".*,"Tanpa pemetaan",-120,120,0/);
 });
 
 it('rejects an invalid group and classifications on income or transfer before commit', async () => {
