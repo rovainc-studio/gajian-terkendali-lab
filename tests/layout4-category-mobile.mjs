@@ -7,8 +7,9 @@ import { join, resolve } from 'node:path';
 const tools = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
 const { chromium, devices, webkit } = tools('playwright-core');
 const origin = 'https://gt2-category-fixture.test';
-const before = process.env.GT2_CATEGORY_BEFORE;
-const evidence = process.env.GT2_CATEGORY_SCREENSHOTS;
+const customerHelpOnly = process.argv.includes('--customer-help');
+const before = customerHelpOnly ? undefined : process.env.GT2_CATEGORY_BEFORE;
+const evidence = customerHelpOnly ? process.env.GT2_HELP_SCREENSHOTS : process.env.GT2_CATEGORY_SCREENSHOTS;
 const useChromium = Boolean(process.env.CHROMIUM_PATH);
 const browser = useChromium ? await chromium.launch({ executablePath: process.env.CHROMIUM_PATH }) : await webkit.launch();
 const click = (root, name) => root.getByRole('button', { name, exact: true }).tap();
@@ -97,6 +98,64 @@ async function navigation(page, names) {
   assert(ratio >= 4.5, 'Catat primary contrast ' + ratio);
 }
 
+async function customerHelp(page, nav, colorScheme) {
+  const welcome = page.getByRole('region', { name: 'Selamat datang di Gajian Terkendali' });
+  await welcome.waitFor();
+  const geometry = await navGeometry(nav);
+  const screenshot = async name => {
+    if (evidence) await page.screenshot({ path: join(evidence, name + '-' + colorScheme + '.png'), scale: 'css' });
+  };
+  await screenshot('sambutan');
+  await click(welcome, 'Ikuti tur singkat');
+  const tour = page.getByRole('dialog', { name: 'Tur singkat GT2' });
+  await tour.getByText('Langkah 1 dari 3', { exact: true }).waitFor();
+  await click(tour, 'Lanjut');
+  await tour.getByText('Langkah 2 dari 3', { exact: true }).waitFor();
+  await screenshot('tur');
+  await click(tour, 'Kembali');
+  await tour.getByText('Langkah 1 dari 3', { exact: true }).waitFor();
+  await click(tour, 'Tutup');
+  await tour.waitFor({ state: 'hidden' });
+  await click(welcome, 'Lewati sambutan');
+  await welcome.waitFor({ state: 'hidden' });
+  await click(nav, 'Riwayat');
+  const history = page.getByRole('region', { name: 'Riwayat transaksi aktif' });
+  assert.equal(await history.locator('.product-ledger-row').count(), 0);
+  await click(page, 'Pengaturan');
+  const help = page.getByRole('region', { name: 'Bantuan menggunakan GT2' });
+  await help.getByText('Pertanyaan umum', { exact: true }).tap();
+  await help.getByText('Simpan masih tertunda?', { exact: true }).waitFor();
+  await help.getByText('Tambahkan GT2 ke Layar Utama', { exact: true }).tap();
+  await help.getByText('iPhone, Safari.', { exact: true }).waitFor();
+  await help.getByText('Android, Chrome.', { exact: true }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await click(help, 'Ikuti tur singkat');
+  await click(tour, 'Lanjut');
+  await click(tour, 'Lanjut');
+  await click(tour, 'Buka Catat');
+  await tour.waitFor({ state: 'hidden' });
+  const form = page.getByRole('region', { name: 'Catat transaksi', exact: true });
+  const guide = form.getByRole('complementary', { name: 'Transaksi pertama' });
+  await guide.waitFor();
+  const nominal = form.getByLabel('Nominal (Rp)', { exact: true });
+  assert.equal(await nominal.inputValue(), '');
+  await screenshot('transaksi-pertama');
+  await nominal.fill('25000');
+  await click(form, 'Simpan transaksi');
+  await page.getByText('Perubahan terverifikasi.', { exact: true }).waitFor();
+  await guide.waitFor({ state: 'hidden' });
+  await click(nav, 'Riwayat');
+  const saved = history.getByRole('button', { name: /25\.000/ });
+  await saved.waitFor();
+  assert.equal(await saved.count(), 1);
+  assert.equal(await history.locator('.product-ledger-row').count(), 1);
+
+  assert.deepEqual(await nav.locator('button:visible').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), mobileTabs);
+  assert.deepEqual(await navGeometry(nav), geometry);
+  await floatingCatat(page, nav);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+}
+
 async function run(directory, colorScheme, candidate) {
   const context = await browser.newContext({ ...devices['iPhone 13'], colorScheme, reducedMotion: 'reduce', locale: 'id-ID' });
   const headers = Object.fromEntries((await readFile(join(directory, '_headers'), 'utf8')).trimEnd()
@@ -121,6 +180,12 @@ async function run(directory, colorScheme, candidate) {
     await page.goto(origin);
     await click(page, 'Mulai sesi latihan');
     const nav = page.getByRole('navigation', { name: 'Bagian jurnal harian' });
+    if (customerHelpOnly) {
+      await customerHelp(page, nav, colorScheme);
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (!candidate) originalNav.set(colorScheme, await navGeometry(nav));
     else if (originalNav.has(colorScheme)) assert.deepEqual(await navGeometry(nav), originalNav.get(colorScheme));
     const entry = nav.getByRole('button', { name: 'Catat', exact: true });

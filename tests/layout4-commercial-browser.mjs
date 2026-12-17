@@ -17,7 +17,7 @@ const vite = await createServer({ configFile: false, server: { middlewareMode: t
 const temp = await mkdtemp(join(tmpdir(), 'gt2-customer-browser-'));
 let browser, server;
 
-try {
+commercialFixture: try {
   const { customerFixture, fixtureEmail, fixtureOrigin: origin, fixtureOwner, fixtureAccess, fixtureRefresh } =
     await vite.ssrLoadModule('/tests/layout4/customer-auth-fixture.ts');
   const { FILE, SheetsProvider } = await vite.ssrLoadModule('/layout4-daily-rest/provider-fixture.ts');
@@ -25,6 +25,8 @@ try {
   const run = [owner.slice(0, 8), owner.slice(8, 12), owner.slice(12, 16), owner.slice(16, 20), owner.slice(20, 32)].join('-');
   const provider = new SheetsProvider('hosted-alpha', run);
   provider.email = fixtureEmail;
+  // The bundled mail parser expects the Worker global when imported into the Node fixture.
+  globalThis.self ??= globalThis;
   const worker = await import(pathToFileURL(join(bundle, '_worker.js')));
   assert.equal((await worker.default.fetch(new Request(origin + '/auth/health'), {})).status, 404);
   const fixture = await customerFixture(async (url, init) => {
@@ -100,6 +102,11 @@ try {
   let page = await context.newPage();
   page.setDefaultTimeout(30000);
   await page.goto(origin);
+  const helpOnly = process.argv.includes('--customer-help');
+  if (helpOnly) {
+    await page.getByText('Bantuan kode aktivasi dan akun Google', { exact: true }).click();
+    await page.getByText('Email aktivasi belum terlihat?', { exact: true }).waitFor();
+  }
   await page.getByLabel('Kode aktivasi pembelian (pembeli baru)').fill(await fixture.sign());
   await click(page, 'Lanjutkan dengan Google');
   await page.getByLabel('Estimasi gaji bulanan (Rp)').fill('2500000');
@@ -108,6 +115,24 @@ try {
   await click(page, 'Mulai Mengatur Keuangan');
   await dashboard(page, 3, 'Rp980.000');
   const onboarding = snapshot();
+  if (helpOnly) {
+    const welcome = page.getByRole('region', { name: 'Selamat datang di Gajian Terkendali' });
+    await welcome.waitFor();
+    await click(welcome, 'Ikuti tur singkat');
+    await click(page.getByRole('dialog', { name: 'Tur singkat GT2' }), 'Tutup');
+    await click(welcome, 'Lewati sambutan');
+    await click(page, 'Pengaturan');
+    await page.getByRole('region', { name: 'Bantuan menggunakan GT2' }).waitFor();
+    assert.deepEqual(snapshot(), onboarding);
+    await page.reload();
+    await dashboard(page, 3, 'Rp980.000');
+    assert.equal(await welcome.count(), 0);
+    assert.equal(fixture.calls.create, 1);
+    assert.equal(consent, 1);
+    assert.deepEqual(failures, []);
+    console.log('PASS commercial fixture · activation FAQ, new-workbook welcome, help without extra requests, saved-workbook reload · 0 real provider calls');
+    break commercialFixture;
+  }
 
   await click(page, 'Catat');
   const journal = page.locator('section[aria-labelledby="transaction"]');

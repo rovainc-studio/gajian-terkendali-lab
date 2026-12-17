@@ -24,6 +24,7 @@ import { Button, Dialog, Input, Select } from '../src/m2/ui';
 import { CurrencyInput } from '../src/native-preview/CurrencyInput';
 import { RupiahField, RupiahInput } from './rupiah-field';
 import { MvpGuide } from './MvpGuide';
+import { CustomerHelp, CustomerTour, CustomerWelcome, FirstTransactionHelp } from './customer-help';
 import { budgetGroups, canArchive, categoryColors, categoryIcons, defaultCategory, normalizeCategoryName } from '../src/native-preview/categories';
 import type { CategoryStyle } from '../src/native-preview/categories';
 import '../layout4-review/style.css';
@@ -32,6 +33,7 @@ import solarSprite from '../public/assets/solar.svg?raw';
 import './style.css';
 import './editorial.css';
 import './visual-grid.css';
+import './customer-help.css';
 import { HistoryFlow, PaymentBreakdown, PilotCash, PilotReports, ProductInsights, remainingPrincipal, useInstallmentBreakdown } from './pilot-finance';
 import type { DebtPaymentPayload, SummaryPeriod } from './pilot-finance';
 import { budgetCategoryChoices } from './planning-report';
@@ -625,7 +627,7 @@ function OpeningAndHistory({ state, version, records, write }: {
 }
 
 type ConnectedView = { client: Client; entries: Entry[]; pilotHistory?: PilotHistory;
-  readOnly?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean; rollover?: () => void };
+  readOnly?: boolean; welcome?: boolean; halt?: () => Promise<void>; hosted?: { limit: number; notice?: string; spreadsheetUrl: string; email: string; logout: () => void; reconnect?: () => void; busy: boolean; rollover?: () => void; customerHelp?: boolean };
   ownershipFailure: (error: unknown) => string | undefined };
 
 function App({ connected }: { connected?: ConnectedView } = {}) {
@@ -640,6 +642,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [entryForm, setEntryForm] = useState(0);
   const [entryKind, setEntryKind] = useState<Draft['kind']>('expense');
   const [view, setView] = useState<ProductView>('summary');
+  const [welcome, setWelcome] = useState(!!initial?.welcome);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [entryHelp, setEntryHelp] = useState(false);
   const [reportShortcut, setReportShortcut] = useState<{ mode: SummaryPeriod; revision: number }>({ mode: 'cycle', revision: 0 });
   const [ledgerKind, setLedgerKind] = useState<(typeof historyFilters)[number][0]>('');
   const [theme, setTheme] = useState<Theme>(() => {
@@ -679,6 +684,13 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   function openView(next: ProductView) {
     setView(next);
     requestAnimationFrame(() => viewHeading.current?.focus());
+  }
+
+  function openEntryHelp() {
+    setTourOpen(false);
+    setWelcome(false);
+    setEntryHelp(true);
+    openView('entry');
   }
 
   function focusNominal() {
@@ -773,7 +785,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         setClient(next);
         setConfirmed(first);
         setStatus('Saldo contoh terverifikasi.');
-        requestAnimationFrame(() => document.getElementById('report')?.focus());
+        setWelcome(true);
         return;
       }
       if (__GT2_DAILY_REST__) {
@@ -995,6 +1007,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       setEntries(rows => [{ id, draft }, ...rows.filter(row => row.id !== edit?.entry.id)]);
       setEntryForm(value => value + 1);
       setEdit(undefined);
+      if (intent.kind === 'post') setEntryHelp(false);
       if (mvpShell && view === 'entry') focusNominal();
     });
   }
@@ -1063,6 +1076,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
 
   function renderProduct(state: State, report: ReturnType<typeof projection>, client: Client, version: number, digest: string) {
     const readOnly = initial?.readOnly === true;
+    const customerHelp = hostedQc || !!initial?.hosted?.customerHelp;
     const exportBlocked = busy || pending || unavailable || needsRefresh;
     const savingBlocked = exportBlocked || readOnly;
     const currentEntry = entries.find(entry => entry.id === sheetId);
@@ -1121,6 +1135,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         <div className="product-section-head">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
         </div>
+        {view === 'entry' && entryHelp && !edit && <FirstTransactionHelp onClose={() => {
+          setEntryHelp(false);
+          viewHeading.current?.focus();
+        }} />}
         <TransactionFields key={edit?.entry.id ?? entryForm} state={state} saving={saving} edit={edit} close={() => setEdit(undefined)}
           mapping={reportRecords && budgetCategoryChoices(reportRecords)}
           submit={submitTransaction} initialKind={entryKind} openDebts={() => openView('debt')}
@@ -1136,6 +1154,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           <ProductGlyph name="entry" /> Catat transaksi
         </Button>}
       </div>
+      {customerHelp && welcome && !readOnly && <div hidden={view !== 'summary'}>
+        <CustomerWelcome onTour={() => setTourOpen(true)} onEntry={openEntryHelp}
+          onDismiss={() => { setWelcome(false); viewHeading.current?.focus(); }} />
+      </div>}
       <div className={'product-dashboard-layout' + (view === 'summary' ? ' is-summary' : '') + (readOnly ? ' is-readonly' : '')} hidden={view !== 'summary' && view !== 'entry'}>
       {viewPanel('summary', <>
         <section className="product-overview" aria-labelledby="report">
@@ -1249,6 +1271,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           <a className="button secondary" href={initial.hosted.spreadsheetUrl} target="_blank" rel="noopener noreferrer">Buka penyimpanan data</a>
         </section>}
         {initial?.hosted && <a href="/licenses/THIRD-PARTY.txt" target="_blank" rel="noopener noreferrer">Lisensi dan atribusi</a>}
+        {customerHelp && <CustomerHelp onTour={readOnly ? undefined : () => setTourOpen(true)}
+          onEntry={readOnly ? undefined : openEntryHelp} />}
         <MvpGuide mode={initial?.hosted ? 'hosted' : hostedQc ? 'practice' : 'connected'} readOnly={readOnly} />
         <section aria-labelledby="session-settings">
           <h3 id="session-settings">Sesi dan pemulihan</h3>
@@ -1343,6 +1367,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       {viewPanel('reports', control(<PilotReports key={reportShortcut.revision} initialMode={reportShortcut.mode} section="report"
         state={state} write={write} records={reportRecords} readOnly={readOnly}
         productFixture={productFixture} load={() => run(() => loadPilotHistory(client, digest, verifiedHistory?.hasOlder ? verifiedHistory : undefined, true))} />))}
+      {tourOpen && <CustomerTour onClose={() => setTourOpen(false)} onEntry={openEntryHelp} />}
       {currentEntry && <Dialog key={currentEntry.id} drawer dragToClose className="product-sheet" closeText="Tutup"
         title={entryLabel(currentEntry)} busy={busy} onClose={() => setSheetId(undefined)}>
         <dl>
