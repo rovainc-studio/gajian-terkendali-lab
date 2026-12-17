@@ -49,7 +49,8 @@ export const historyEntryLabel = (state: State, entry: Entry) => entry.payment
   kinds[entry.draft.kind];
 
 function csvText(value: string) {
-  const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(value) ? "'" + value : value;
+  // Classify compatibility characters without rewriting the customer's text.
+  const safe = /^[\s\uFEFF]*[=+@-]|^[\p{Zs}\uFEFF]*[\t\r\n]/u.test(value.normalize('NFKC')) ? "'" + value : value;
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 

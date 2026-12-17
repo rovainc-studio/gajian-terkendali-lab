@@ -55,6 +55,22 @@ it('preserves an expense classification per entry without changing cash or futur
     .toMatchObject({ expense: '600', savings: '100', needs: '200', wants: '200', unmapped: '200' });
 });
 
+it('keeps formula-like CSV text inert and preserves signed numeric columns', async () => {
+  const client = await start();
+  const saved = await client.commit(post(client, 'csv-safe', { ...expense('12'), fee: '0' }));
+  const records = [saved.record];
+  const state = decode<State>(decode<Archive>(await client.exportArchive()).checkpoint);
+  const [entry] = activeEntries(records);
+  const cases = ['=1+2', '+1', '-1', '@ABC', '　＝1+2', '＋1', '－1', '＠ABC', ' \t123',
+    '\r123', '\n123', '=1+2";,=1+2'];
+  for (const note of cases) {
+    const csv = historyCsv([{ ...entry, draft: { ...entry.draft, note } }], state, records);
+    expect(csv).toContain(',"\'' + note.replaceAll('"', '""') + '","Kebutuhan",-12,12,0\r\n');
+  }
+  const escaped = historyCsv([{ ...entry, draft: { ...entry.draft, note: 'Kopi",=1+2' } }], state, records);
+  expect(escaped).toContain(',"Kopi"",=1+2","Kebutuhan",-12,12,0\r\n');
+});
+
 it('preserves historical classification after changing defaults for built-in and custom categories', async () => {
   const client = await start();
   const read = async () => decode<Archive>(await client.exportArchive()).records.map(raw => decode<RecordEntry>(raw));
