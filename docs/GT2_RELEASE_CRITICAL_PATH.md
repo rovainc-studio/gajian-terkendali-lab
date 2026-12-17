@@ -1,6 +1,12 @@
 # GT2 · Checkpoint kesiapan rilis
 
-Customer Alpha saat ini mengikuti [baseline produksi Sprint 02 dan rollback kompatibel](GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#rilis-produksi--16-desember-2026). Bagian Early Access di bawah menyimpan bukti PR #136.
+## GT2 Sprint 03 · Customer Onboarding & Help
+
+Customer Alpha aktif pada deployment `0f50b8d6-aaf7-4329-81f7-750918fda18b` dari aplikasi `a62aa3a`, 17 Desember 2026 pukul 20.06 WIB. PR #141 head `a931f7a` masuk `main` pada `37e8d3a` dengan `[CF-Pages-Skip]`. Owner meluluskan QC Safari iPhone. Cloudflare menerima semua 10 file pada satu Direct Upload Production dengan biaya tambahan Rp0. [PR #141](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/141)
+
+- SHA-256 ZIP `64a2fa3a0db2108999bc99f4f8846bb850200214bae2743de3965e089b34b084`. Manifest `a87157d6f728e05a8811128b5a9371c0d5189ea066120dd6c4dd3f73bea1383b`. Paket mempertahankan path publik, Worker, headers, dan routes produksi.
+- HTML dan empat aset produksi cocok dengan ZIP dan memakai `no-store`. State anonim HTTP 200 dengan `authenticated:false`. Issuer anonim HTTP 401. Alias baru, alias predecessor, dan Connected Alpha privat dialihkan ke Access. Pemeriksaan selesai tanpa checkout, login, atau perubahan data.
+- Rollback utama `ec857ad8-3297-4fce-a381-5c42bcae576d` pada `02440a3`. Paket recovery kompatibel `159b235` tetap tersedia. [Checksum dan guardrail jurnal](GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#rilis-produksi--16-desember-2026)
 
 ## GT2 Early Access · Baseline operasional
 

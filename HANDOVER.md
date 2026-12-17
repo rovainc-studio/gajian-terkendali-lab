@@ -1,5 +1,9 @@
 # Handover — 2 Desember 2026
 
+## Sprint 03 GT2 · Rilis terkontrol 17 Desember 2026
+
+Customer Alpha Aktif pada `0f50b8d6-aaf7-4329-81f7-750918fda18b` dengan aplikasi `a62aa3a`. QC Safari iPhone owner PASS dan satu Direct Upload lulus postflight. Rollback utama adalah `ec857ad8` (`02440a3`); paket recovery `159b235` tetap tersedia. Sprint 04 berjalan pada branch terpisah dan memerlukan otorisasi deployment sendiri. [Bukti rilis](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-03--customer-onboarding--help)
+
 ## Sprint 02 GT2 · Rilis terkontrol 16 Desember 2026
 
 Customer Alpha aktif pada deployment `ec857ad8-3297-4fce-a381-5c42bcae576d` dari head `02440a3`. Owner meluluskan alur kategori dan desain Catat final pada Safari iPhone fisik. PR #139 masuk `main` pada `e741ff0`. Direct Upload satu kali lulus postflight tanpa checkout ulang dan dengan biaya infrastruktur tambahan Rp0. Untuk pemulihan jurnal yang sudah memakai `Draft.budgetGroup`, gunakan paket kompatibel `159b235`. [Bukti rilis dan checksum](docs/GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#rilis-produksi--16-desember-2026)

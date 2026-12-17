@@ -1,5 +1,9 @@
 # Changelog
 
+## GT2 · Sprint 03 Customer Onboarding & Help
+
+Jurnal baru menampilkan sambutan opsional, tur tiga langkah dan panduan Catat. FAQ tersedia sebelum masuk dan di Pengaturan, bersama panduan pintasan iPhone dan Android. Buyer guide menjelaskan rollover otomatis dan batas hingga 1.024 perubahan per buku. Customer Alpha menjalankan `a62aa3a` pada deployment `0f50b8d6` sejak 17 Desember 2026. [Bukti rilis](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-03--customer-onboarding--help)
+
 ## GT2 · Sprint 02 UX dan kategori
 
 Pemetaan kategori pengeluaran dapat disesuaikan dan dipakai saat mencatat. Belanja mendukung pemetaan per transaksi. Pilihan pemasukan dan pengeluaran terpisah, kategori custom tetap tersedia, dan Catat tampil sebagai tombol bulat di tengah navbar mobile. Owner meluluskan Safari iPhone fisik. Customer Alpha menjalankan `02440a3` pada deployment `ec857ad8` dengan biaya tambahan Rp0. Paket `159b235` menjadi target rollback yang memahami metadata baru. [Postflight dan checksum](docs/GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#rilis-produksi--16-desember-2026)
