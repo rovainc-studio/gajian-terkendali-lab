@@ -20,8 +20,8 @@ Rollback adalah pengembalian **versi aplikasi**. Database hak akses dan workbook
 
 ## Rollback Pages
 
-1. Operator memastikan proyek **gt2-customer-alpha**, deployment bermasalah dan waktu kejadian, serta binding Production dan kompatibilitas data. Sprint 02 aktif pada deployment `ec857ad8-3297-4fce-a381-5c42bcae576d` dari `02440a3`.
-2. Setelah jurnal menerima `Draft.budgetGroup`, pakai artefak rollback kompatibel `159b235` dengan checksum yang tercatat. Jika owner mengotorisasi pemulihan, lakukan satu Direct Upload Production dari artefak itu. Jangan pilih rollback Dashboard ke `a20884a`, `dd4159b8`, atau build lain yang belum mendukung metadata jurnal baru. [Artefak dan uji kompatibilitas](../GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#artefak-rollback)
+1. Operator memastikan proyek **gt2-customer-alpha**, deployment bermasalah dan waktu kejadian, serta binding Production dan kompatibilitas data. Sprint 03 aktif pada `0f50b8d6` dari `a62aa3a`. Jika owner mengotorisasi rollback Sprint 03, target utama ialah deployment `ec857ad8-3297-4fce-a381-5c42bcae576d` dari `02440a3`. [Bukti rilis](../GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-03--customer-onboarding--help)
+2. Paket recovery `159b235` tetap tersedia dengan checksum yang tercatat. Dengan otorisasi untuk memakai paket tersebut, lakukan satu Direct Upload Production. Setelah jurnal menerima `Draft.budgetGroup`, hindari `a20884a`, `dd4159b8`, dan build lain yang tidak mendukung metadata tersebut. [Artefak dan uji kompatibilitas](../GT2_SPRINT_02_JOURNAL_COMPATIBILITY.md#artefak-rollback)
 3. Baca ulang deployment kanonis, status Production, binding, dan alur yang terdampak. Pertahankan endpoint webhook, proteksi Access dan Apps Script. Jika insiden menyangkut fulfillment, ikuti prosedur jeda dan fallback manual di atas untuk order yang terverifikasi.
 4. Jika pilihan proyek, binding, kompatibilitas workbook, atau hasil rollback meragukan, hentikan tindakan lanjutan dan eskalasi ke operator rilis. Pertahankan D1, tombstone refund/revokasi, penanda workbook, dan file Drive. Customer Alpha tetap menjadi tujuan pelanggan.
 
