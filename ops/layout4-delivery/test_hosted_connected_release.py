@@ -20,6 +20,11 @@ class HostedConnectedReleaseTests(unittest.TestCase):
             for name, data in files.items():
                 (root / name).write_bytes(data)
             self.assertEqual(set(gate.manifest(root)), set(files))
+            (root / "favicon.ico").write_bytes(b"icon fixture")
+            with self.assertRaisesRegex(gate.GateError, "Berkas ikon GT2 belum lengkap"):
+                gate.manifest(root)
+            (root / "apple-touch-icon.png").write_bytes(b"touch icon fixture")
+            self.assertEqual(set(gate.manifest(root)), {*files, "favicon.ico", "apple-touch-icon.png"})
             (root / "assets/index-a-b.js").write_bytes(b"localhost:5173")
             with self.assertRaisesRegex(gate.GateError, "profil Hosted Connected"):
                 gate.manifest(root)

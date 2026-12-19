@@ -76,6 +76,17 @@ body:has(.gt-auth) { background: light-dark(#f6f5ee, #181c19); color-scheme: lig
   background: #284e3b;
   letter-spacing: .025em;
 }
+.gt-auth-brand .gt-brand-symbol,
+.product-shell .product-mark.gt-brand-symbol,
+.product-shell .product-rail .product-mark.gt-brand-symbol {
+  background: #f2ebdf;
+}
+.gt-brand-symbol::before {
+  content: "";
+  inline-size: 74%;
+  block-size: 74%;
+  background: url("./a2-symbol.png?inline") center / contain no-repeat;
+}
 .gt-auth h1 { margin: 0; font-size: clamp(1.75rem, 8vw, 2.5rem); line-height: 1.06; letter-spacing: -.055em; font-weight: 760; }
 .gt-auth .gt-auth-intro { max-width: 33ch; margin: 0; color: var(--muted); font-size: .9rem; }
 .gt-auth .gt-auth-status { margin: 0; color: var(--muted); }

@@ -135,7 +135,9 @@ function NavigationGlyph({ name, active }: { name: ProductView; active: boolean 
 }
 
 function ProductMark() {
-  return <span className="product-mark" aria-hidden="true">GT</span>;
+  return <span className={__GT2_HOSTED_CONNECTED__ ? 'product-mark gt-brand-symbol' : 'product-mark'} aria-hidden="true">
+    {!__GT2_HOSTED_CONNECTED__ && 'GT'}
+  </span>;
 }
 
 function snapshot(client: Client) {

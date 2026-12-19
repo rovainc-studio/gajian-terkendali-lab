@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'vite';
 
 const require = createRequire(resolve(process.env.GT_BROWSER_TOOLS ?? '.', 'package.json'));
@@ -12,6 +13,34 @@ const browser = mobileWebKit ? await webkit.launch() : await chromium.launch({ e
 const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
 const loadingText = 'Menyiapkan dashboard Anda...';
 const loginName = /Lanjutkan dengan Google|Hubungkan ulang Google|Pilih akun Google/;
+
+const brandQc = mobileWebKit ? undefined : process.env.GT2_BRAND_QC_DIR;
+if (brandQc) await mkdir(brandQc, { recursive: true });
+
+async function assertBrand(page, selector) {
+  const badge = page.locator(selector).filter({ visible: true });
+  await badge.waitFor();
+  const image = await badge.evaluate(node => getComputedStyle(node, '::before').backgroundImage);
+  assert.match(image, /^url\("data:image\/png;base64,/);
+}
+
+async function captureBrand(page, state, restoreTheme) {
+  if (!brandQc) return;
+  const original = page.viewportSize();
+  for (const [device, viewport] of [['desktop', { width: 1440, height: 940 }], ['mobile', { width: 390, height: 844 }]]) {
+    await page.setViewportSize(viewport);
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      const selector = state === 'login' ? '.gt-auth-brand .gt-brand-symbol'
+        : device === 'mobile' ? '.product-header .gt-brand-symbol' : '.product-rail-brand .gt-brand-symbol';
+      await assertBrand(page, selector);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({ path: resolve(brandQc, state + '-' + device + '-' + colorScheme + '.png'), animations: 'disabled' });
+    }
+  }
+  await page.setViewportSize(original);
+  await page.emulateMedia({ colorScheme: restoreTheme });
+}
 
 function gate() {
   const { promise, resolve: release } = Promise.withResolvers();
@@ -45,6 +74,7 @@ async function assertLoading(page, reducedMotion, message = loadingText) {
   await status.waitFor();
   assert.equal(await page.getByRole('button', { name: loginName }).count(), 0);
   assert.equal(await page.getByRole('img', { name: 'Gajian Terkendali' }).count(), 1);
+  await assertBrand(page, '.gt-auth-brand .gt-brand-symbol');
   const layout = await page.locator('.gt-hosted-loading-content').evaluate(node => {
     const bounds = node.getBoundingClientRect();
     return {
@@ -83,6 +113,19 @@ try {
     anonymous.release();
   }
   await mobile.getByRole('button', { name: loginName }).waitFor();
+  await assertBrand(mobile, '.gt-auth-brand .gt-brand-symbol');
+  assert.equal(await mobile.title(), 'Gajian Terkendali 2.0');
+  const icons = await mobile.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll(items =>
+    items.map(icon => ({ path: new URL(icon.href).pathname, sizes: icon.sizes.value })));
+  assert.deepEqual(icons, [{ path: '/favicon.ico', sizes: '16x16 32x32' },
+    { path: '/apple-touch-icon.png', sizes: '180x180' }]);
+  const [favicon, apple] = await Promise.all(icons.map(({ path }) => readFile(resolve(bundle, path.slice(1)))));
+  assert.deepEqual(Array.from(favicon.subarray(0, 10)), [0, 0, 1, 0, 2, 0, 16, 16, 0, 0]);
+  assert.deepEqual(Array.from(favicon.subarray(22, 24)), [32, 32]);
+  assert.deepEqual(Array.from(apple.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(apple.readUInt32BE(16), 180);
+  assert.equal(apple.readUInt32BE(20), 180);
+  await captureBrand(mobile, 'login', 'light');
   assert.equal(await mobile.getByText(loadingText).count(), 0);
   assert.deepEqual(mobileErrors, []);
   await mobileContext.close();
@@ -163,6 +206,7 @@ try {
     discovery.release();
   }
   await desktop.locator('.gt-hosted-dashboard').waitFor();
+  await captureBrand(desktop, 'dashboard', 'dark');
   assert.equal(await desktop.getByRole('button', { name: loginName }).count(), 0);
   assert.equal(await desktop.getByText(loadingText).count(), 0);
   if (!mobileWebKit) await desktop.setViewportSize({ width: 390, height: 844 });
