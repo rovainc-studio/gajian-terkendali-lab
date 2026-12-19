@@ -8,12 +8,12 @@ export function GoogleMark() {
   return <img className="gt-auth-google-mark" src={googleMark} alt="" width="20" height="20" />;
 }
 
-export function HostedLoading() {
+export function HostedLoading({ message }: { message: string }) {
   return <main className="gt-auth gt-hosted-loading">
     <div className="gt-hosted-loading-content">
       <div className="gt-auth-brand" role="img" aria-label="Gajian Terkendali"><span aria-hidden="true">GT</span></div>
       <span className="gt-hosted-spinner" aria-hidden="true" />
-      <p role="status">Menyiapkan dashboard Anda...</p>
+      <p role="status">{message}</p>
     </div>
   </main>;
 }

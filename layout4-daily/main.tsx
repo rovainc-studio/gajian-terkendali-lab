@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { timeline } from '../layout4-connected/timing';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -177,9 +178,9 @@ async function newDurableClient(enabled: boolean) {
   return new Layout4(sessionWorkbook, await openIndexedDevice(binding, enabled), clock);
 }
 
-function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, initialKind = 'expense', historical = false, saving = false, mapping }: {
+function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, initialKind = 'expense', historical = false, saving = false, saveLabel, mapping }: {
   state: State; edit?: Edit; submit: (draft: Draft, reason: string) => void; close?: () => void; historical?: boolean;
-  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void; initialKind?: Draft['kind']; saving?: boolean;
+  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void; initialKind?: Draft['kind']; saving?: boolean; saveLabel?: string;
   mapping?: ReadonlyMap<string, BudgetGroup>;
 }) {
   const previous = historical ? addCalendarDays(state.baseline.date, -1) : undefined;
@@ -388,7 +389,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
     {mvpShell && expenseDebit?.ok && <dl className="product-entry-total">
       <div><dt>Total debit <small>Termasuk biaya {money(fee)}</small></dt><dd>{money(expenseDebit.value)}</dd></div>
     </dl>}
-    <Button type="submit" variant="primary" disabled={saving || !canSave}>{saving ? 'Memverifikasi simpan…' : historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : installment ? 'Simpan pembayaran' : 'Simpan transaksi'}</Button>
+    <Button type="submit" variant="primary" disabled={saving || !canSave}>{saving ? saveLabel ?? 'Memverifikasi simpan…' : historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : installment ? 'Simpan pembayaran' : 'Simpan transaksi'}</Button>
     {edit && <Button onClick={close}>Kembali ke transaksi baru</Button>}
   </form>;
 }
@@ -671,6 +672,22 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [busy, setBusy] = useState(false);
   const [statusError, setStatusError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const saveTrace = useRef<ReturnType<typeof timeline> | undefined>(undefined);
+  const saveLabel = initial?.hosted ? verifying ? 'Memverifikasi transaksi…' : 'Menyimpan…' : undefined;
+  useLayoutEffect(() => {
+    if (saving) saveTrace.current?.feedback();
+    else {
+      saveTrace.current?.finish(true);
+      saveTrace.current = undefined;
+    }
+  }, [saving]);
+  useEffect(() => {
+    if (!saving || !initial?.hosted) return;
+    const timer = window.setTimeout(() => setSlow(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [saving, initial?.hosted]);
   const [pending, setPending] = useState(!!initial?.client.device.read().state?.pending);
   const [durable, setDurable] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -705,6 +722,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     setStatusError(false);
     setBusy(true);
     void action().catch(async error => {
+      saveTrace.current?.finish(false);
       setStatusError(true);
       const ownershipFailure = __GT2_DAILY_CONNECTED__ ? initial?.ownershipFailure(error) : undefined;
       if (ownershipFailure) {
@@ -883,6 +901,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     if (!client || !confirmed || pending || needsRefresh || unavailable || initial?.readOnly ||
         initial?.hosted && confirmed.version >= initial.hosted.limit) return;
     run(async () => {
+      const trace = initial?.hosted ? timeline('save', 'intent') : undefined;
+      saveTrace.current = trace;
+      setSlow(false);
+      setVerifying(false);
       setSaving(true);
       const stamp = initial?.hosted ? client.stamp('entri-' + crypto.randomUUID(), 'pemilik')
         : client.stamp('latihan-' + (hostedQc ? confirmed.version + 1 : crypto.randomUUID()));
@@ -892,7 +914,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       const fault = !initial?.hosted && (__GT2_DAILY_HOSTED__ || __GT2_DAILY_REST__ || __GT2_DAILY_CONNECTED__) &&
         simulateTimeout.current ? 'after' : undefined;
       simulateTimeout.current = false;
-      const receipt = await client.commit(intent, fault);
+      const receipt = await client.commit(intent, fault, trace && (stage => {
+        trace.next(stage);
+        if (stage === 'readback') setVerifying(true);
+      }));
+      trace?.next('render');
       const next = snapshot(client);
       afterPending.current?.();
       afterPending.current = undefined;
@@ -1143,7 +1169,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           setEntryHelp(false);
           viewHeading.current?.focus();
         }} />}
-        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} saving={saving} edit={edit} close={() => setEdit(undefined)}
+        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} saving={saving} saveLabel={saveLabel} edit={edit} close={() => setEdit(undefined)}
           mapping={reportRecords && budgetCategoryChoices(reportRecords)}
           submit={submitTransaction} initialKind={entryKind} openDebts={() => openView('debt')}
           submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
@@ -1429,7 +1455,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       <Button onClick={() => backup('arsip')} disabled={busy || pending || unavailable || needsRefresh}>Unduh arsip jurnal</Button>
     </div>}
     {(!initial?.hosted || !!status || busy || pending) && <div className={mvpShell ? 'product-status' : undefined}
-      data-tone={pending || needsRefresh ? 'warning' : unavailable || statusError ? 'danger' : status === 'Perubahan terverifikasi.' ? 'success' : undefined}
+      data-tone={pending || needsRefresh ? 'warning' : busy ? undefined : unavailable || statusError ? 'danger' : status === 'Perubahan terverifikasi.' ? 'success' : undefined}
       data-attention={pending || unavailable || needsRefresh ? 'true' : undefined}>
       <p role={mvpShell && statusError && !pending ? 'alert' : 'status'}>
         {mvpShell && busy && <span aria-hidden="true" className="product-status-spinner" />}
@@ -1437,8 +1463,9 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="m4.5 10 3.5 3.5 7.5-7.5" />
         </svg>}
-        {mvpShell && busy ? pending ? 'Memeriksa simpan tertunda…' : saving ? 'Menyimpan dan memverifikasi…' : initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
+        {mvpShell && busy ? pending ? 'Memeriksa simpan tertunda…' : saving ? saveLabel ?? 'Menyimpan dan memverifikasi…' : initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
           initial?.hosted && status === 'Perubahan terverifikasi.' ? 'Tersimpan' : status}
+        {saving && saveLabel && slow && ' Masih memproses. Tidak perlu menekan Simpan lagi.'}
       </p>
       {mvpShell && pending && !busy && <p>Tunggu hasil pemeriksaan sebelum mencatat transaksi yang sama.</p>}
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
