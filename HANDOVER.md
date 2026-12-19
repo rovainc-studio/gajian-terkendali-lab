@@ -2,7 +2,7 @@
 
 ## Sprint 04 GT2 · Feature Freeze 17 Desember 2026
 
-Customer Alpha aktif pada `3eb98a39` dengan aplikasi `66bbaa3`. PR #143 masuk `main` pada `ec4e7ee`. Postflight lulus dan Feature Freeze berlaku. Rollback utama adalah `0f50b8d6`, dengan paket recovery `159b235` tetap tersedia. Penjualan publik masih menunggu penutupan blocker dan otorisasi owner. [Bukti rilis](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-04--feature-freeze) · [Commercial Release Readiness Report](docs/GT2_COMMERCIAL_RELEASE_READINESS.md)
+Customer Alpha aktif pada `3eb98a39` dengan aplikasi `66bbaa3`. PR #143 masuk `main` pada `ec4e7ee`. Postflight lulus dan Feature Freeze berlaku. Rollback utama adalah `0f50b8d6`, dengan paket recovery `159b235` tetap tersedia. Checkout publik tetap tertutup. Handoff komersial menargetkan maksimal lima pembeli melalui undangan, dengan satu acceptance dan keputusan owner sebelum melanjutkan gelombang. [Checklist keputusan](docs/GT2_FINAL_LAUNCH_CHECKLIST.md) [Bukti rilis](docs/GT2_RELEASE_CRITICAL_PATH.md#gt2-sprint-04--feature-freeze) · [Commercial Release Readiness Report](docs/GT2_COMMERCIAL_RELEASE_READINESS.md)
 
 ## Sprint 03 GT2 · Rilis terkontrol 17 Desember 2026
 
