@@ -178,9 +178,9 @@ async function newDurableClient(enabled: boolean) {
   return new Layout4(sessionWorkbook, await openIndexedDevice(binding, enabled), clock);
 }
 
-function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, initialKind = 'expense', historical = false, saving = false, saveLabel, mapping }: {
+function TransactionFields({ state, edit, submit, close, submitPayment, openDebts, initialKind = 'expense', historical = false, saving = false, submitBlocked = false, saveLabel, mapping }: {
   state: State; edit?: Edit; submit: (draft: Draft, reason: string) => void; close?: () => void; historical?: boolean;
-  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void; initialKind?: Draft['kind']; saving?: boolean; saveLabel?: string;
+  submitPayment?: (payment: DebtPaymentPayload) => void; openDebts?: () => void; initialKind?: Draft['kind']; saving?: boolean; submitBlocked?: boolean; saveLabel?: string;
   mapping?: ReadonlyMap<string, BudgetGroup>;
 }) {
   const previous = historical ? addCalendarDays(state.baseline.date, -1) : undefined;
@@ -241,7 +241,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
       eligible.some(row => row.id === account));
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSave) return;
+    if (!canSave || saving || submitBlocked) return;
     if (installment) {
       submitPayment({ debtId, date, account, observedDebit: amount, ...(breakdown.allocation && { split: breakdown.allocation }) });
       return;
@@ -389,7 +389,7 @@ function TransactionFields({ state, edit, submit, close, submitPayment, openDebt
     {mvpShell && expenseDebit?.ok && <dl className="product-entry-total">
       <div><dt>Total debit <small>Termasuk biaya {money(fee)}</small></dt><dd>{money(expenseDebit.value)}</dd></div>
     </dl>}
-    <Button type="submit" variant="primary" disabled={saving || !canSave}>{saving ? saveLabel ?? 'Memverifikasi simpan…' : historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : installment ? 'Simpan pembayaran' : 'Simpan transaksi'}</Button>
+    <Button type="submit" variant="primary" disabled={saving || submitBlocked || !canSave}>{saving ? saveLabel ?? 'Memverifikasi simpan…' : historical ? 'Simpan histori saja' : edit ? 'Simpan koreksi' : installment ? 'Simpan pembayaran' : 'Simpan transaksi'}</Button>
     {edit && <Button onClick={close}>Kembali ke transaksi baru</Button>}
   </form>;
 }
@@ -641,6 +641,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const [verifiedHistory, setVerifiedHistory] = useState(initial?.pilotHistory);
   const [edit, setEdit] = useState<Edit>();
   const [entryForm, setEntryForm] = useState(0);
+  const [draftAhead, setDraftAhead] = useState(false);
   const [entryKind, setEntryKind] = useState<Draft['kind']>('expense');
   const [view, setView] = useState<ProductView>('summary');
   const [welcome, setWelcome] = useState(!!initial?.welcome);
@@ -762,7 +763,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       if (opened) await loadPilotHistory(next, opened.digest);
       else setEntries(await history(next));
       setEdit(undefined);
-      setEntryForm(value => value + 1);
+      if (!draftAhead) setEntryForm(value => value + 1);
       setRefreshEpoch(value => value + 1);
     }
     setConfirmed(opened ?? snapshot(next));
@@ -897,10 +898,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     });
   }
 
-  function write(make: (stamp: Stamp) => Intent | Promise<Intent>, accepted?: (intent: Intent) => void) {
+  function write(make: (stamp: Stamp) => Intent | Promise<Intent>, accepted?: (intent: Intent) => void, onDurable?: () => void) {
     if (!client || !confirmed || pending || needsRefresh || unavailable || initial?.readOnly ||
         initial?.hosted && confirmed.version >= initial.hosted.limit) return;
     run(async () => {
+      setDraftAhead(false);
       const trace = initial?.hosted ? timeline('save', 'intent') : undefined;
       saveTrace.current = trace;
       setSlow(false);
@@ -916,6 +918,8 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       simulateTimeout.current = false;
       const receipt = await client.commit(intent, fault, trace && (stage => {
         trace.next(stage);
+        // The client emits atomic after the pending checkpoint is durable.
+        if (stage === 'atomic') onDurable?.();
         if (stage === 'readback') setVerifying(true);
       }));
       trace?.next('render');
@@ -1030,16 +1034,27 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
   const control = (children: ReactNode) => <fieldset disabled={busy || pending || unavailable || needsRefresh}>{children}</fieldset>;
   const editable = (children: ReactNode) => control(limitReached ? <fieldset disabled>{children}</fieldset> : children);
   function submitTransaction(draft: Draft, reason: string) {
+    const canDraftAhead = mvpShell && initial?.hosted && view === 'entry' && !edit && confirmed &&
+      confirmed.version + 1 < initial.hosted.limit;
+    let advanced = false;
     write(stamp => edit
       ? { ...stamp, kind: 'correct', payload: { target: edit.review, replacement: draft, reason } }
       : { ...stamp, kind: 'post', payload: draft }, intent => {
       const id = intent.kind === 'correct' ? transactionEventId(intent.id) : intent.id;
       setEntries(rows => [{ id, draft }, ...rows.filter(row => row.id !== edit?.entry.id)]);
-      setEntryForm(value => value + 1);
+      if (!advanced) {
+        setEntryForm(value => value + 1);
+        if (mvpShell && view === 'entry') focusNominal();
+      }
       setEdit(undefined);
       if (intent.kind === 'post') setEntryHelp(false);
-      if (mvpShell && view === 'entry') focusNominal();
-    });
+    }, canDraftAhead ? () => {
+      advanced = true;
+      setDraftAhead(true);
+      setEntryHelp(false);
+      setEntryForm(value => value + 1);
+      focusNominal();
+    } : undefined);
   }
 
   function entryActions(entry: Entry, state: State, client: Client) {
@@ -1161,7 +1176,10 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
       saveFile('gt2-transaksi-' + state.today + '.csv', historyCsv(filteredEntries, state, reportRecords), 'text/csv;charset=utf-8');
     }
 
-    const transactionPanel = !readOnly && editable(<section className="product-compose" aria-labelledby="transaction">
+    const nextDraft = draftAhead && !edit;
+    const entryLocked = savingBlocked || limitReached;
+    const transactionPanel = !readOnly && <fieldset disabled={!nextDraft && entryLocked}>
+      <section className="product-compose" aria-labelledby="transaction">
         <div className="product-section-head">
           <h2 id="transaction" tabIndex={-1}>{edit ? 'Koreksi transaksi' : 'Catat transaksi'}</h2>
         </div>
@@ -1169,14 +1187,15 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           setEntryHelp(false);
           viewHeading.current?.focus();
         }} />}
-        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} saving={saving} saveLabel={saveLabel} edit={edit} close={() => setEdit(undefined)}
+        <TransactionFields key={edit?.entry.id ?? entryForm} state={state} saving={saving && !nextDraft} submitBlocked={nextDraft && entryLocked} saveLabel={saveLabel} edit={edit} close={() => setEdit(undefined)}
           mapping={reportRecords && budgetCategoryChoices(reportRecords)}
-          submit={submitTransaction} initialKind={entryKind} openDebts={() => openView('debt')}
+          submit={submitTransaction} initialKind={entryKind} openDebts={() => { if (!entryLocked) openView('debt'); }}
           submitPayment={payment => write(stamp => ({ ...stamp, kind: 'debt-pay', payload: payment }), () => {
             setEntryForm(value => value + 1);
             focusNominal();
           })} />
-      </section>);
+      </section>
+    </fieldset>;
     return <>
       <div className="product-page-head" data-view={view}>
         <h2 ref={viewHeading} className="product-view-title" tabIndex={-1}>{productViews[view]}</h2>
@@ -1463,11 +1482,11 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
           viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="m4.5 10 3.5 3.5 7.5-7.5" />
         </svg>}
-        {mvpShell && busy ? pending ? 'Memeriksa simpan tertunda…' : saving ? saveLabel ?? 'Menyimpan dan memverifikasi…' : initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
+        {mvpShell && busy ? pending ? 'Memeriksa simpan tertunda…' : saving ? draftAhead ? 'Memverifikasi transaksi sebelumnya…' : saveLabel ?? 'Menyimpan dan memverifikasi…' : initial?.hosted ? 'Menyinkronkan…' : 'Sedang memverifikasi…' :
           initial?.hosted && status === 'Perubahan terverifikasi.' ? 'Tersimpan' : status}
-        {saving && saveLabel && slow && ' Masih memproses. Tidak perlu menekan Simpan lagi.'}
+        {saving && !draftAhead && saveLabel && slow && ' Masih memproses. Tidak perlu menekan Simpan lagi.'}
       </p>
-      {mvpShell && pending && !busy && <p>Tunggu hasil pemeriksaan sebelum mencatat transaksi yang sama.</p>}
+      {mvpShell && pending && !busy && <p>{draftAhead ? 'Draf berikutnya dapat diisi. Simpan aktif setelah pemeriksaan selesai.' : 'Tunggu hasil pemeriksaan sebelum mencatat transaksi yang sama.'}</p>}
       {pending && !initial?.readOnly && <Button onClick={retry} disabled={busy || unavailable}>Periksa ulang simpan</Button>}
     </div>}
     {__GT2_DAILY_CONNECTED__ && (!mvpShell || !state || needsRefresh) ? <Button onClick={() => run(refreshConnected)} disabled={busy || pending || unavailable}>

@@ -109,13 +109,20 @@ try {
   const run = [owner.slice(0, 8), owner.slice(8, 12), owner.slice(12, 16), owner.slice(16, 20), owner.slice(20, 32)].join('-');
   const provider = new SheetsProvider('hosted-alpha', run);
   await RestProofWorkbook.create(run, opening, provider.send, OWNER, undefined, undefined, 'hosted-alpha');
-  const discovery = gate(), batch = gate(), readback = gate();
+  const discovery = gate(), initialRead = gate(), batch = gate(), readback = gate();
   let writes = 0;
+  let abortNextRead = false;
+  let holdInitialRead = false;
+  let wrongAccount = false;
+  const wrongAccountPaths = [];
+  let expiresAt = Date.now() + 900_000;
+  let batchHold = batch;
+  let loseAck = false;
   const { page: desktop, context: desktopContext, pageErrors: desktopErrors } = await fixture(
-    { viewport: { width: 1280, height: 900 }, colorScheme: 'dark', reducedMotion: 'reduce' },
+    { ...(!mobileWebKit ? { viewport: { width: 1280, height: 900 } } : {}), colorScheme: 'dark', reducedMotion: 'reduce' },
     async (route, url) => {
       if (url.pathname === '/auth/state') {
-        return route.fulfill({ json: { authenticated: true, csrf: 'a'.repeat(43), owner, expiresAt: Date.now() + 900_000 } });
+        return route.fulfill({ json: { authenticated: true, csrf: 'a'.repeat(43), owner, expiresAt } });
       }
       const request = route.request();
       assert.equal(url.pathname, GOOGLE_PROXY);
@@ -125,16 +132,26 @@ try {
       const target = decodeURIComponent(header);
       assert.match(target, /^\/(?:drive\/v3|v4\/spreadsheets)\//);
       const path = target.split('?')[0];
+      if (wrongAccount) {
+        wrongAccountPaths.push(path);
+        assert.equal(path, '/drive/v3/about');
+        return route.fulfill({ json: { user: { permissionId: 'fixture-other-owner', emailAddress: 'other@example.invalid' } } });
+      }
       if (path === '/drive/v3/files') await discovery.wait();
       const channel = path.startsWith('/drive/') ? 'drive' : path.endsWith(':batchUpdate') ? 'writes' : 'reads';
-      if (channel === 'writes') { writes++; await batch.wait(); }
+      if (channel === 'writes') { writes++; await batchHold.wait(); }
+      if (channel === 'reads' && abortNextRead) { abortNextRead = false; return route.abort(); }
+      if (channel === 'reads' && holdInitialRead) {
+        holdInitialRead = false;
+        await initialRead.wait();
+      }
       if (channel === 'reads' && writes) await readback.wait();
       const host = channel === 'drive' ? 'www.googleapis.com' : 'sheets.googleapis.com';
       assert.equal(request.method(), channel === 'writes' || path.endsWith(':getByDataFilter') ? 'POST' : 'GET');
       const json = await provider.send({ channel, url: 'https://' + host + target,
         body: request.postData() ?? undefined });
       // Commit the second batch in the fixture but lose the acknowledgement.
-      if (channel === 'writes' && writes === 2) return route.abort();
+      if (channel === 'writes' && loseAck) { loseAck = false; return route.abort(); }
       return route.fulfill({ json });
     },
   );
@@ -148,33 +165,74 @@ try {
   await desktop.locator('.gt-hosted-dashboard').waitFor();
   assert.equal(await desktop.getByRole('button', { name: loginName }).count(), 0);
   assert.equal(await desktop.getByText(loadingText).count(), 0);
-  await desktop.setViewportSize({ width: 390, height: 844 });
+  if (!mobileWebKit) await desktop.setViewportSize({ width: 390, height: 844 });
   desktop.setDefaultTimeout(12000);
-  await desktop.locator('.product-quick-action[data-kind="expense"]').click();
+  await desktop.locator('.product-nav [data-view="entry"]').click();
   const form = desktop.locator('form.product-entry:visible');
   const amount = form.locator('input[name="amount"]');
   await amount.fill('50000');
   const save = form.locator('button[type="submit"]');
   const status = desktop.locator('.product-status [role="status"]');
+  abortNextRead = true;
   await save.click();
+  await desktop.locator('.product-status').getByText(/Simpan gagal/).waitFor().catch(async error => {
+    console.log('Save before durability:', await desktop.locator('.product-status').innerText(),
+      await amount.inputValue(), { writes, abortNextRead, desktopErrors });
+    throw error;
+  });
+  assert.equal(await amount.inputValue(), '50.000');
+  assert.equal(writes, 0);
+  holdInitialRead = true;
+  await form.evaluate(element => { element.requestSubmit(); element.requestSubmit(); });
   try {
-    await batch.reached();
-    assert.equal(await save.textContent(), 'Menyimpan…');
-    assert(await save.isDisabled());
+    await initialRead.reached();
+    assert.equal(await amount.inputValue(), '50.000');
+    assert(await amount.isDisabled());
+    assert.equal(writes, 0);
     await status.filter({ hasText: 'Tidak perlu menekan Simpan lagi' }).waitFor();
+    initialRead.release();
+    await batch.reached();
+    await status.getByText('Memverifikasi transaksi sebelumnya…').waitFor();
+    assert.equal(await amount.inputValue(), '');
+    assert.equal(writes, 1);
+    const category = form.locator('input[value="expense-shopping"]');
+    const account = form.getByLabel('Rekening asal');
+    const date = form.getByLabel('Tanggal transaksi');
+    const note = form.getByLabel('Catatan (opsional)');
+    await amount.fill('10000');
+    await category.check();
+    const accountId = await account.locator('option').last().getAttribute('value');
+    await account.selectOption(accountId);
+    const dateValue = await date.getAttribute('min');
+    await date.fill(dateValue);
+    await note.fill('Draf sintetis kedua');
+    const assertDraft = async () => {
+      assert.equal(await amount.inputValue(), '10.000');
+      assert(await category.isChecked());
+      assert.equal(await account.inputValue(), accountId);
+      assert.equal(await date.inputValue(), dateValue);
+      assert.equal(await note.inputValue(), 'Draf sintetis kedua');
+    };
+    await form.evaluate(element => element.requestSubmit());
+    await assertDraft();
     batch.release();
     await readback.reached();
-    await save.filter({ hasText: 'Memverifikasi transaksi…' }).waitFor();
-    assert.equal(await amount.inputValue(), '50.000');
     assert.doesNotMatch(await status.innerText(), /Tersimpan/);
     assert(await save.isDisabled());
+    const viewport = await desktop.evaluate(() => ({ width: innerWidth, content: document.documentElement.scrollWidth }));
+    assert(viewport.content <= viewport.width, JSON.stringify(viewport));
+    readback.release();
+    await status.filter({ hasText: /^Tersimpan$/ }).waitFor();
+    await assertDraft();
+    assert(await save.isEnabled());
   } finally {
+    initialRead.release();
     batch.release();
     readback.release();
   }
   await status.filter({ hasText: /^Tersimpan$/ }).waitFor();
   assert.equal(writes, 1);
-  assert.equal(await amount.inputValue(), '');
+  assert.equal(await amount.inputValue(), '10.000');
   assert.equal(await desktop.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   const timings = await desktop.evaluate(() => performance.getEntriesByType('measure')
     .filter(entry => entry.name.startsWith('gt2.')).map(({ name, duration }) => [name, duration]));
@@ -182,16 +240,69 @@ try {
     'request.list', 'request.writes', 'save.feedback', 'save.initial-read', 'save.atomic', 'save.readback',
     'save.accept', 'save.total']) assert(timings.some(([key]) => key === 'gt2.' + name), name);
   console.log('Fixture submit to DOM (ms)', timings.find(([key]) => key === 'gt2.save.feedback')[1]);
-  await amount.fill('10000');
+  batchHold = gate();
+  loseAck = true;
   await save.click();
+  await batchHold.reached();
+  await amount.fill('7000');
+  const thirdNote = form.getByLabel('Catatan (opsional)');
+  await thirdNote.fill('Draf ketiga tetap ada');
+  batchHold.release();
   await status.filter({ hasText: 'Simpan tertunda' }).waitFor();
   assert(await save.isDisabled());
-  assert.equal(await amount.inputValue(), '10.000');
+  assert.equal(await amount.inputValue(), '7.000');
   assert.equal(await desktop.evaluate(() => performance.getEntriesByName('gt2.save.total').length), 1);
-  assert.equal(await desktop.evaluate(() => performance.getEntriesByName('gt2.save.interrupted').length), 1);
+  assert.equal(await desktop.evaluate(() => performance.getEntriesByName('gt2.save.interrupted').length), 2);
   await desktop.getByRole('button', { name: 'Periksa ulang simpan' }).click();
   await status.filter({ hasText: /^Tersimpan$/ }).waitFor({ timeout: 25000 });
   assert.equal(writes, 2);
+  assert.equal(await amount.inputValue(), '7.000');
+  assert.equal(await thirdNote.inputValue(), 'Draf ketiga tetap ada');
+  assert(await save.isEnabled());
+
+  // Lose the third response after commit, then refresh with a durable pending record.
+  batchHold = gate();
+  loseAck = true;
+  await save.click();
+  await batchHold.reached();
+  await amount.fill('9000');
+  batchHold.release();
+  await status.filter({ hasText: 'Simpan tertunda' }).waitFor();
+  await desktop.reload();
+  await desktop.locator('.gt-hosted-dashboard').waitFor();
+  assert.equal(writes, 3);
+  await desktop.locator('.product-nav [data-view="entry"]').click();
+  assert.equal(await amount.inputValue(), '');
+  assert(await amount.isEnabled());
+
+  // Expiry can tear down the form without duplicating the durable transaction.
+  expiresAt = Date.now() + 9000;
+  await desktop.reload();
+  await desktop.locator('.gt-hosted-dashboard').waitFor();
+  await desktop.locator('.product-nav [data-view="entry"]').click();
+  batchHold = gate();
+  await amount.fill('6000');
+  await save.click();
+  await batchHold.reached();
+  await amount.fill('8000');
+  assert(await save.isDisabled());
+  await desktop.getByText('Sesi GT2 berakhir. Hubungkan ulang Google.').waitFor();
+  batchHold.release();
+  assert.equal(await form.count(), 0);
+  assert.equal(writes, 4);
+  await desktop.waitForFunction(() => !document.querySelector('.gt-hosted-dashboard'));
+  expiresAt = Date.now() + 900_000;
+  // Re-open with a different provider identity while the original pending is still durable.
+  wrongAccount = true;
+  await desktop.reload();
+  await desktop.getByText('Pilih akun Google yang sebelumnya terhubung di tab ini.').waitFor();
+  assert.equal(writes, 4);
+  assert.deepEqual(wrongAccountPaths, ['/drive/v3/about']);
+  assert.equal(await form.count(), 0);
+  wrongAccount = false;
+  await desktop.reload();
+  await desktop.locator('.gt-hosted-dashboard').waitFor();
+  assert.equal(writes, 4);
   assert.deepEqual(desktopErrors, []);
   await desktopContext.close();
   console.log('Commercial loading browser smoke passed');
