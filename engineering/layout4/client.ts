@@ -51,6 +51,8 @@ export class MemoryDevice {
   }
 }
 
+export type CommitStage = 'refresh' | 'initial-read' | 'prepare' | 'pending' | 'atomic' | 'readback' | 'accept';
+
 export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends CheckpointDevice = MemoryDevice> {
   constructor(readonly workbook: W, readonly device: D, private readonly clock = () => new Date()) {}
 
@@ -193,14 +195,20 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
     return true;
   }
 
-  async commit(intent: Intent, fault?: Fault) {
+  async commit(intent: Intent, fault?: Fault, observe?: (stage: CommitStage) => void) {
+    function stage(value: CommitStage) {
+      try { observe?.(value); } catch { /* A failed observer must not interrupt settlement. */ }
+    }
+    stage('refresh');
     if (this.device.refresh) await this.device.refresh();
     const candidate = decode<Intent>(encode(intent));
     const { revision, state } = this.local();
     check(!state.pending, 'Hanya kandidat pending yang dapat diulang.');
     check(candidate.recordedAt <= this.clock().toISOString(), 'Waktu operasi melebihi jam perangkat.');
     const request = readPlan(state.proof, decode<State>(state.checkpoint), candidate);
+    stage('initial-read');
     const raw = await this.workbook.read(request);
+    stage('prepare');
     const verified = verifyView(this.workbook.binding, state.proof, request, raw);
     const removalChecked = candidate.kind === 'debt-remove' && await this.verifyDebtRemoval(candidate.payload.debtId, state.proof, revision);
     const batch = prepare(state.proof, verified.state, verified.active, verified.cells, verified.view.row, candidate, removalChecked);
@@ -209,13 +217,17 @@ export class Layout4<W extends WorkbookTransport = MockWorkbook, D extends Check
       'Anggaran byte simpan rutin terlampaui. Perubahan belum dikirim.');
     const physicalPreflight = this.workbook.preflight?.(request, payload);
     if (physicalPreflight) await physicalPreflight;
+    stage('pending');
     const pending = await this.device.compareAndSet(revision, { ...state, pending: payload });
+    stage('atomic');
     await this.workbook.atomic(payload, fault);
-    return this.confirm(pending, batch);
+    stage('readback');
+    return this.confirm(pending, batch, stage);
   }
 
-  private async confirm(revision: number, batch: Batch) {
+  private async confirm(revision: number, batch: Batch, stage?: (value: CommitStage) => void) {
     const result = verifyReadback(this.workbook.binding, batch, await this.workbook.read(readbackPlan(batch)));
+    stage?.('accept');
     return this.accept(revision, batch, result);
   }
 

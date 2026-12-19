@@ -14,7 +14,7 @@ export default defineConfig(({ command, mode }) => {
     base: '/',
     envDir: false,
     envPrefix: [],
-    publicDir: false,
+    publicDir: at('./layout4-connected/brand-public'),
     define: {
       __GT2_DAILY_HOSTED__: false, __GT2_DAILY_REST__: false, __GT2_DAILY_CONNECTED__: true, __GT2_HOSTED_QC__: false,
       __GT2_HOSTED_CONNECTED__: true, __GT2_CONNECTED_PILOT__: true, __GT2_CONNECTED_MVP__: true, __GT2_PRODUCT_COMPLETION__: false,

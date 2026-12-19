@@ -18,7 +18,7 @@ def manifest(directory):
                    "Direktori artefak sesi tidak sah.")
     files = {item.relative_to(directory).as_posix(): item for item in paths if item.is_file()}
     fixed = {"404.html", "_headers", "index.html", "_routes.json", "_worker.js", "licenses/THIRD-PARTY.txt"}
-    assets = files.keys() - fixed
+    assets = files.keys() - fixed - hosted.branded_icons(files)
     common.require(fixed <= files.keys() and len(assets) == 4 and all(common.matches(hosted.ASSET, name) for name in assets) and
                    all(sum(name.startswith(f"assets/{prefix}-") and name.endswith(f".{ext}") for name in assets) == 1
                        for prefix in ("index", "hosted-app") for ext in ("css", "js")), "Isi artefak sesi tidak sah.")

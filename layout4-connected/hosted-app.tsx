@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { timeline } from './timing';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, FormEvent } from 'react';
 import type { CheckpointDevice, Layout4, WorkbookTransport } from '../engineering/layout4/client';
 import { initialState } from '../engineering/layout4/finance';
@@ -89,6 +90,14 @@ export function hostedApp<Entry, History>(
     const controller = useRef<AbortController>(new AbortController());
     const opened = useRef<Active | undefined>(undefined);
     const locked = useRef(false);
+    const [loading, setLoading] = useState('Memeriksa sesi…');
+    const opening = useRef<ReturnType<typeof timeline> | undefined>(undefined);
+    useLayoutEffect(() => {
+      if (!preparing && opening.current) {
+        opening.current.finish(!!active);
+        opening.current = undefined;
+      }
+    }, [preparing, active]);
 
     useEffect(() => {
       if (!supported) return;
@@ -171,6 +180,8 @@ export function hostedApp<Entry, History>(
 
     async function open(next: Connection, setup?: { opening: Setup; payday: number; salary: string; preset: BudgetPreset }) {
       const signal = controller.current.signal;
+      opening.current?.next('journal');
+      setLoading('Memverifikasi catatan…');
       const session = await next.open(setup?.opening);
       try {
         rememberAccount(next.identity, next.email);
@@ -192,6 +203,8 @@ export function hostedApp<Entry, History>(
           }
         }
         const revision = session.client.device.read().revision;
+        opening.current?.next('history');
+        setLoading('Menyiapkan dashboard…');
         const list = session.outcome === 'pending' ? { entries: [] } : await history(session.client, session.provisioned ? undefined : session.replayed);
         check(await session.client.device.isCurrent(revision), 'Checkpoint berubah. Hubungkan ulang sebelum mencatat.');
         signal.throwIfAborted();
@@ -207,6 +220,8 @@ export function hostedApp<Entry, History>(
     async function connectToken(token: GoogleSession, signal: AbortSignal, serverIdentity?: string, transport?: typeof fetch) {
       signal.throwIfAborted();
       if (persistent) setSessionOpen(true);
+      opening.current?.next('discovery');
+      setLoading('Menghubungkan penyimpanan…');
       const next = await hostedConnection(token, signal, account, serverIdentity, undefined, readOnly, transport);
       signal.throwIfAborted();
       if (next.found) await open(next);
@@ -222,6 +237,8 @@ export function hostedApp<Entry, History>(
 
     async function prepareSession(startLogin: boolean, authResult?: string | null) {
       const signal = controller.current.signal;
+      opening.current = timeline('open', 'session');
+      setLoading('Memeriksa sesi…');
       setPreparing(true);
       setSessionCheckFailed(false);
       try {
@@ -233,7 +250,10 @@ export function hostedApp<Entry, History>(
         if (token) await connectToken(token, signal, token.owner, token.transport);
         else {
           setSessionOpen(false);
-          if (startLogin) await beginPersistentAuth(signal, receipt.trim());
+          if (startLogin) {
+            setLoading('Membuka login Google…');
+            await beginPersistentAuth(signal, receipt.trim());
+          }
           else if (authResult) setMessage(authResult === 'license'
             ? 'Aktivasi belum berhasil. Periksa kode dan gunakan akun Google yang sesuai.'
             : 'Sesi Google belum tersedia. Coba hubungkan kembali.');
@@ -312,7 +332,7 @@ export function hostedApp<Entry, History>(
       });
     }
 
-    if (supported && preparing) return <HostedLoading />;
+    if (supported && preparing) return <HostedLoading message={loading} />;
 
     if (active) {
       const dashboard = <Daily key={active.session.spreadsheetUrl} connected={{ client: active.session.client, entries: active.entries, pilotHistory: active.pilotHistory, readOnly: active.session.readOnly, welcome: active.welcome,

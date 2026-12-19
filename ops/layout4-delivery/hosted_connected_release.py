@@ -50,6 +50,13 @@ HEADERS_PATH = common.ROOT / "../../alpha/_headers"
 ASSET = r"assets/(?:index|hosted-app)-[A-Za-z0-9_-]+\.(?:css|js)"
 
 
+def branded_icons(files):
+    allowed = {"favicon.ico", "apple-touch-icon.png"}
+    icons = files.keys() & allowed
+    require(not icons or icons == allowed, "Berkas ikon GT2 belum lengkap.")
+    return icons
+
+
 def manifest(directory):
     require(directory.is_dir() and not directory.is_symlink(), "Direktori artefak tidak sah.")
     paths = list(directory.rglob("*"))
@@ -58,7 +65,7 @@ def manifest(directory):
             "Direktori Hosted Connected tidak cocok.")
     files = {path.relative_to(directory).as_posix(): path for path in paths if path.is_file()}
     fixed = {"_headers", "404.html", "index.html", daily.LICENSE}
-    assets = files.keys() - fixed
+    assets = files.keys() - fixed - branded_icons(files)
     require(fixed <= files.keys() and len(assets) == 4 and all(common.matches(ASSET, name) for name in assets) and
             all(sum(name.startswith(f"assets/{prefix}-") and name.endswith(f".{extension}") for name in assets) == 1
                 for prefix in ("index", "hosted-app") for extension in ("css", "js")),
