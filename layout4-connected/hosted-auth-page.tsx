@@ -8,12 +8,12 @@ export function GoogleMark() {
   return <img className="gt-auth-google-mark" src={googleMark} alt="" width="20" height="20" />;
 }
 
-export function HostedLoading() {
+export function HostedLoading({ message }: { message: string }) {
   return <main className="gt-auth gt-hosted-loading">
     <div className="gt-hosted-loading-content">
-      <div className="gt-auth-brand" role="img" aria-label="Gajian Terkendali"><span aria-hidden="true">GT</span></div>
+      <div className="gt-auth-brand" role="img" aria-label="Gajian Terkendali"><span className="gt-brand-symbol" aria-hidden="true" /></div>
       <span className="gt-hosted-spinner" aria-hidden="true" />
-      <p role="status">Menyiapkan dashboard Anda...</p>
+      <p role="status">{message}</p>
     </div>
   </main>;
 }
@@ -49,7 +49,7 @@ export function WorkbookHelp({ issue }: { issue: SheetsWorkbookError }) {
 export function HostedAuthPage({ children, onboarding }: { children: ReactNode; onboarding: boolean }) {
   return <main className="gt-auth connected-mvp-setup">
     <div className="gt-auth-copy">
-      <p className="gt-auth-brand"><span aria-hidden="true">GT</span> Gajian Terkendali</p>
+      <p className="gt-auth-brand"><span className="gt-brand-symbol" aria-hidden="true" /> Gajian Terkendali</p>
       {!onboarding && <>
         <h1>Gaji lebih terarah.<br />Hidup lebih tenang.</h1>
         <p className="gt-auth-intro">Jurnal keuangan tersimpan di spreadsheet pribadi di Google Drive Anda.</p>

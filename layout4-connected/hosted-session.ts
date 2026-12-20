@@ -1,3 +1,4 @@
+import { measure, nowMs } from './timing';
 import { readArchive } from '../engineering/layout4/client';
 import { sealVolume } from '../engineering/journal-continuity/archive';
 import { prepareHostedSuccessor, verifyHostedHandoffs } from '../engineering/journal-continuity/hosted-successor';
@@ -44,6 +45,7 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
   const request: Send = async call => {
     check(!readOnly || call.channel !== 'writes' && !(call.channel === 'drive' && call.body),
       'Pemulihan baca-saja menolak permintaan yang dapat mengubah workbook.');
+    const start = nowMs();
     try {
       return await http.send(call);
     } catch (error) {
@@ -51,6 +53,10 @@ export async function hostedConnection(token: GoogleSession, signal: AbortSignal
         throw new HostedAuthorizationExpired();
       }
       throw error;
+    } finally {
+      const kind = call.channel !== 'drive' ? call.channel : call.url.includes('/about?') ? 'about'
+        : call.url.includes('/permissions?') ? 'permissions' : call.url.includes('/files?') ? 'list' : 'file';
+      measure(`request.${kind}`, start);
     }
   };
   const authenticated = await googleOwner(request);
