@@ -203,7 +203,7 @@ try {
       const { readFile } = await import('node:fs/promises');
       const csv = await readFile(await download.path(), 'utf8');
       const [columns, ...lines] = csv.trimEnd().split('\r\n');
-      assert.equal(columns, '\uFEFFTanggal,Jenis transaksi,Kategori,Rekening transaksi,Rekening tujuan transfer,Nominal transaksi (Rp),Nominal diterima (Rp),Biaya tambahan (Rp),Debit teramati (Rp),Catatan');
+      assert.equal(columns, '\uFEFFTanggal,Jenis transaksi,Kategori,Rekening transaksi,Rekening tujuan transfer,Nominal transaksi (Rp),Nominal diterima (Rp),Biaya tambahan (Rp),Debit teramati (Rp),Pokok cicilan (Rp),Biaya pembiayaan (Rp),Belum terklasifikasi (Rp),Catatan,Anggaran pengeluaran,Perubahan total kas (Rp),Pengeluaran transaksi (Rp),Biaya transaksi (Rp)');
       assert.equal(lines.length, 6);
       assert(lines.some(row => row.includes(',25000,"",0,"",')));
       await click(page.getByRole('navigation'), 'Ringkasan');

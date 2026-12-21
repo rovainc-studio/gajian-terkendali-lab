@@ -1,3 +1,4 @@
+import { ReportDownload } from './report-download';
 import { timeline } from '../layout4-connected/timing';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
@@ -40,7 +41,7 @@ import type { DebtPaymentPayload, SummaryPeriod } from './pilot-finance';
 import { budgetCategoryChoices } from './planning-report';
 import { BudgetChoices, budgetLabel, EntryCategories } from './category-choices';
 import type { BudgetGroup } from './category-choices';
-import { activeEntries, expenseCorrectionEntry, historyAccountName, historyCsv, historyEntryLabel, installmentId, kinds } from './history-export';
+import { activeEntries, expenseCorrectionEntry, historyAccountName, historyEntryLabel, installmentId, kinds } from './history-export';
 import type { Entry } from './history-export';
 
 declare const __GT2_DAILY_HOSTED__: boolean;
@@ -1173,10 +1174,6 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
     }
     const historyRows = [...groups].sort(([left], [right]) => right.localeCompare(left));
     const filteredEntries = historyRows.flatMap(([, rows]) => rows);
-    function exportHistory() {
-      if (!reportRecords || exportBlocked || !filteredEntries.length) return;
-      saveFile('gt2-transaksi-' + state.today + '.csv', historyCsv(filteredEntries, state, reportRecords), 'text/csv;charset=utf-8');
-    }
 
     const nextDraft = draftAhead && !edit;
     const entryLocked = savingBlocked || limitReached;
@@ -1366,7 +1363,7 @@ function App({ connected }: { connected?: ConnectedView } = {}) {
         {verifiedHistory?.hasOlder && <p>Histori mencakup segmen yang sudah diverifikasi.</p>}
         {view === 'history' && reportRecords && filteredEntries.length > 0 && <div className="product-history-summary">
           <HistoryFlow records={reportRecords} ids={filteredEntries.map(entry => entry.id)} />
-          <Button onClick={exportHistory} disabled={exportBlocked}><ProductGlyph name="download" />Unduh rekap transaksi</Button>
+          <ReportDownload key={ledgerKind} entries={filteredEntries} records={reportRecords} state={state} blocked={exportBlocked} kind={historyFilters.find(row => row[0] === ledgerKind)![1]}><ProductGlyph name="download" /></ReportDownload>
         </div>}
         {groups.size > 0 ? <div className="product-ledger-groups">
           {historyRows.map(([date, rows]) => <div key={date}>

@@ -130,7 +130,7 @@ it.runIf(process.env.GT2_MAX_DEPTH_READBACK === '1')(
     expect(csv).toBe(historyCsv(activeEntries(exportedRecords), state, exportedRecords));
     expect(csv.trimEnd().split('\r\n')).toHaveLength(29_995);
     expect(csv).toContain('"Cicilan · Utang uji","Kas operasional","",100,"",0,100');
-    expect(csv).toContain('"Kas operasional","",50,"",23,"","Belanja sintetis"');
+    expect(csv).toContain('"Kas operasional","",50,"",23,"",0,0,0,"Belanja sintetis"');
     expect(reads).toBeLessThan(600);
     console.info('Max-depth synthetic Hosted read', { reads, pageReads, maxBytes, versions: proof.head.version,
       volumes: stores.length + 1, csvRows: 29_994, difference: '0' });
