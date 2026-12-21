@@ -1,5 +1,7 @@
 # GT2 · Checklist keputusan peluncuran
 
+Gunakan [checkpoint Sprint 05](GT2_RELEASE_CRITICAL_PATH.md) dan cek [alamat etalase, checkout dan dokumen legal](owner/LINKS.md) pada sesi tanpa login. Jangan menyimpulkan status komersial dari merge aplikasi.
+
 **HOLD. Checkout publik tetap tertutup.**
 
 | Blocker aktual | Tindakan owner | Kriteria lulus |

@@ -1,4 +1,6 @@
-# Handover — 2 Desember 2026
+# Handover GT2 · Sprint 05 Paket A+B
+
+Mulai dari [Owner Hub](GT2-OWNER-HUB.html) dan [checkpoint Sprint 05](docs/GT2_RELEASE_CRITICAL_PATH.md). Aplikasi `598246d` masuk lewat PR #146 pada `c12bb0c`. Konfirmasi deployment yang dilaporkan owner di Pages sebelum tindakan. [Serah terima tanpa AI](docs/owner/MAINTENANCE_HANDOVER.md). Bagian lama berikut adalah arsip per tanggal, termasuk target rollback saat itu.
 
 ## Sprint 04 GT2 · Feature Freeze 17 Desember 2026
 

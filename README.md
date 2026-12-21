@@ -1,5 +1,11 @@
 # Gajian Terkendali 2.0 Lab
-Rovainc Studio | Lab v0.2.2 · Review perbaikan Catat
+Rovainc Studio · Sprint 05 Paket A+B · aplikasi `598246d` · integrasi `c12bb0c` (PR #146)
+
+**Untuk owner** — Unduh [Owner Hub](GT2-OWNER-HUB.html) lewat Download raw file, simpan privat dan buka di browser. Panduan inti tersedia luring. Baca [bukti dan batas baseline](docs/GT2_RELEASE_CRITICAL_PATH.md), [inventaris tautan](docs/owner/LINKS.md) dan [runbook](docs/owner/README.md).
+
+**Untuk pembeli** — Gunakan hanya [Panduan cepat](GT2-CUSTOMER-QUICK-START.html). Tautan legal masih menunggu verifikasi. Jangan membagikan akses repo atau Owner Hub kepada pembeli.
+
+## Riwayat pengembangan lab
 
 Produk 1.x tetap live; 2.0 adalah jalur eksperimen terpisah. Target: sekali bayar, biaya langganan infrastruktur Rp0, data finansial milik pengguna, update terpusat. Issue #41 membekukan penambahan wishlist selama persiapan Private Beta.
 

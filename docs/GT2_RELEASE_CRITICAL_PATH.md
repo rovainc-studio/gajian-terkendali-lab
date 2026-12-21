@@ -1,5 +1,12 @@
 # GT2 · Checkpoint kesiapan rilis
 
+## Sprint 05 Paket A+B · 20 Desember 2026
+
+- **Bukti GitHub.** [PR #146](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/146) mengintegrasikan aplikasi `598246df172a60e085ca207d2f8036246865aee4` pada `c12bb0c` tanggal 20 Desember WIB. Git diff kedua tree kosong. [Paket A](GT2_SPRINT_05_PERFORMANCE_UX.md) dan [identitas A2](GT2_SPRINT_05_BRAND_IDENTITY.md) merekam tahap pra-merge.
+- **Laporan owner.** Rilis 20 Desember 2026, deployment `454fe4e7-752c-4e2e-bf11-b5658fd49c1a`. ID deployment dan postflight ini belum ditemukan dalam bukti rilis yang diperiksa. Tanggal merge tidak membuktikan upload. Periksa Pages → gt2-customer-alpha → Deployments → Production, waktu, hash aset dan hasil postflight. Catat perbedaan dan hentikan proses bila target tidak cocok.
+- **Kandidat sebelumnya.** Sprint 04 `3eb98a39-0936-48dc-b57e-c2c9144687b8` dari `66bbaa3` memiliki bukti di bawah. Konfirmasi ketersediaan dan kompatibilitas sebelum meminta otorisasi rollback. [Prosedur](owner/RECOVERY_AND_ROLLBACK.md).
+- Semua bagian berikut adalah arsip pada tanggal masing-masing. Status aktif dan target lama hanya berlaku dalam konteks catatan itu.
+
 ## GT2 Sprint 04 · Feature Freeze
 
 Customer Alpha aktif pada deployment `3eb98a39-0936-48dc-b57e-c2c9144687b8` dari `66bbaa3dc8cf52fb615aac6cef9d6b3caf90db55`, 17 Desember 2026 pukul 20.51 WIB. PR #143 masuk `main` pada `ec4e7ee` dengan `[CF-Pages-Skip]`. Satu Direct Upload Production memakai ZIP terverifikasi tanpa rebuild atau perubahan konfigurasi. Biaya tambahan Rp0. [PR #143](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/143)

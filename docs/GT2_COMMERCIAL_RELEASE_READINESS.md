@@ -1,5 +1,9 @@
 # GT2 · Commercial Release Readiness Report
 
+**Pembaruan Sprint 05.** [Checkpoint aplikasi dan deployment](GT2_RELEASE_CRITICAL_PATH.md) menggantikan baseline Sprint 04 untuk pemeriksaan berikutnya. Status penjualan memerlukan [keputusan tersendiri](GT2_FINAL_LAUNCH_CHECKLIST.md). Selesaikan [tautan tertunda](owner/LINKS.md) sebelum publikasi.
+
+## Arsip penilaian Sprint 04
+
 **Feature Freeze aktif.** Customer Alpha berjalan pada deployment `3eb98a39-0936-48dc-b57e-c2c9144687b8` dengan build `66bbaa3`. Checkout publik tetap tertutup. Target handoff adalah gelombang undangan maksimal lima pembeli. [Checklist keputusan owner](GT2_FINAL_LAUNCH_CHECKLIST.md) · [Acceptance pembeli baru](GT2_NEW_BUYER_ACCEPTANCE.md)
 
 ## Bukti yang tersedia
