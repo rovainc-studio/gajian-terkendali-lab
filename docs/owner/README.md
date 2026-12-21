@@ -1,5 +1,7 @@
 # Panduan operasional GT2 untuk owner
 
+Unduh [Owner Hub privat](../../GT2-OWNER-HUB.html) serta [panduan pelanggan terpisah](../../GT2-CUSTOMER-QUICK-START.html). Buka file HTML langsung dari perangkat. Lihat [daftar tautan dan celah verifikasi](LINKS.md) serta [checkpoint Sprint 05](../GT2_RELEASE_CRITICAL_PATH.md).
+
 Mulai dari [pemeriksaan harian](DAILY_OPERATIONS.md). Jika pelanggan sedang menunggu bantuan, buka [playbook gangguan](INCIDENT_PLAYBOOK.md) dan pilih gejalanya.
 
 | Panduan | Gunakan saat |
@@ -19,4 +21,4 @@ Mulai dari [pemeriksaan harian](DAILY_OPERATIONS.md). Jika pelanggan sedang menu
 - **Tersedia, belum teruji pada skenario ini** berarti fungsi atau jalur operator ada, tetapi bukti untuk kejadian produksi tersebut masih terbatas.
 - **Belum tersedia** berarti owner harus memakai jalur eskalasi yang tertulis.
 
-Baseline penerimaan Early Access adalah [PR #136](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/136). Baseline aplikasi, bukti pengujian, dan batas rilis tercatat di [checkpoint rilis](../GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional). Sprint dokumentasi dan pekerjaan berikutnya dicatat di [Issue #137](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/137).
+Baseline penerimaan Early Access adalah [PR #136](https://github.com/rovainc-studio/gajian-terkendali-lab/pull/136). Bukti historis Early Access tercatat di [checkpoint rilis](../GT2_RELEASE_CRITICAL_PATH.md#gt2-early-access--baseline-operasional). Sprint dokumentasi dan pekerjaan berikutnya dicatat di [Issue #137](https://github.com/rovainc-studio/gajian-terkendali-lab/issues/137).

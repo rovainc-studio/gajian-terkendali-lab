@@ -1,5 +1,7 @@
 # Mulai memakai GT2 Early Access
 
+[Unduh panduan cepat untuk disimpan di perangkat](../GT2-CUSTOMER-QUICK-START.html). Untuk kebijakan privasi dan ketentuan GT2 terbaru, gunakan kanal pembelian.
+
 1. Saat checkout Lynk, pakai alamat Gmail atau akun Google Workspace terverifikasi yang akan Anda gunakan untuk GT2. Setelah Lynk menyatakan pembayaran berhasil, cari email aktivasi dari **Gajian Terkendali** pada alamat email pembelian. Pengiriman diperiksa setiap 10 menit. Jika email belum terlihat, cek folder Spam. Kode pembelian baru berlaku 24 jam sejak diterbitkan. Waktu kedaluwarsa tercantum di email.
 2. Buka [GT2 Early Access](https://gt2-customer-alpha.pages.dev/) dari tautan di email atau receipt Lynk. Tempel kode aktivasi, klik **Lanjutkan dengan Google**, lalu pilih akun Google dengan alamat email yang sama dengan pesanan. Akun ini menjadi pemilik jurnal.
 3. Jika baru pertama kali, isi hari gajian, estimasi gaji, pembagian anggaran, tanggal dan saldo awal. Klik tombol untuk memulai sekali. GT2 menyiapkan spreadsheet pribadi di Google Drive Anda.
