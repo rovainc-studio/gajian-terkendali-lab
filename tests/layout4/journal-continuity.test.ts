@@ -224,7 +224,7 @@ it('menyamakan saldo, utang, anggaran, histori dan arsip tiga volume dengan repl
   expect(rows).toHaveLength(3);
   expect(rows[0]).toMatch(/^\uFEFFTanggal,Jenis transaksi,Kategori,/);
   expect(rows.slice(1).join('\n')).toContain('"Cicilan · Cicilan uji","Kas operasional","",100,"",0,100');
-  expect(rows.slice(1).join('\n')).toContain('"Kas operasional","",50,"",23,"","Belanja sintetis"');
+  expect(rows.slice(1).join('\n')).toContain('"Kas operasional","",50,"",23,"",0,0,0,"Belanja sintetis"');
   expect(rows.slice(1).join('\n')).not.toContain('",100,"",23');
   expect(verifyArchive(fixtureBinding, root.raw, root.head).proof.head.version).toBe(4);
   expect(() => verifyContinuity(fixtureBinding, root, [third], finalHead, active)).toThrow('Rantai');

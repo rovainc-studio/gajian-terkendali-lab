@@ -267,7 +267,7 @@ try {
     const [download] = await Promise.all([a.waitForEvent('download'), click(history, 'Unduh rekap transaksi')]);
     const csv = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n');
     assert.equal(csv.length, 2);
-    assert.match(csv[1], /,"Pengeluaran","Kategori sebelum ubah",.*?,550,"",20,"",""$/);
+    assert.match(csv[1], /,"Pengeluaran","Kategori sebelum ubah",.*?,550,"",20,"",0,0,0,"","[^"]*",-570,550,20$/);
     const writes = byRole.A.writes;
     await a.reload();
     await click(a, 'Hubungkan ulang Google');

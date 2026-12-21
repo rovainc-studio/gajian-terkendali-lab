@@ -54,28 +54,69 @@ function csvText(value: string) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
-export function historyCsv(entries: readonly Entry[], state: State, records: readonly RecordEntry[]) {
+const columns = ['Tanggal', 'Jenis transaksi', 'Kategori', 'Rekening transaksi', 'Rekening tujuan transfer',
+  'Nominal transaksi (Rp)', 'Nominal diterima (Rp)', 'Biaya tambahan (Rp)', 'Debit teramati (Rp)',
+  'Pokok cicilan (Rp)', 'Biaya pembiayaan (Rp)', 'Belum terklasifikasi (Rp)', 'Catatan',
+  'Anggaran pengeluaran', 'Perubahan total kas (Rp)', 'Pengeluaran transaksi (Rp)', 'Biaya transaksi (Rp)'];
+
+export function selectEntries(entries: readonly Entry[], from: string, to: string, category: string) {
+  return entries.filter(({ draft }) => (!from || draft.date >= from) && (!to || draft.date <= to)
+    && (!category || draft.categoryId === category));
+}
+
+export function historyReport(entries: readonly Entry[], state: State, records: readonly RecordEntry[], scope: string) {
   const { metadata } = reportEvents(records);
-  const columns = ['Tanggal', 'Jenis transaksi', 'Kategori', 'Rekening transaksi', 'Rekening tujuan transfer',
-    'Nominal transaksi (Rp)', 'Nominal diterima (Rp)', 'Biaya tambahan (Rp)', 'Debit teramati (Rp)', 'Catatan',
-    'Anggaran pengeluaran', 'Perubahan total kas (Rp)', 'Pengeluaran transaksi (Rp)', 'Biaya transaksi (Rp)'].join(',');
-  const csv = entries.map(entry => {
+  const categories = new Map<string, bigint>(), budgets = new Map<string, bigint>();
+  function add(map: Map<string, bigint>, key: string, amount: bigint) {
+    if (amount) map.set(key, (map.get(key) ?? 0n) + amount);
+  }
+  let income = 0n, expense = 0n, net = 0n, principal = 0n, unknown = 0n, paid = 0n;
+  const rows = entries.map(entry => {
     const { draft, payment } = entry;
     const event = entry.event ?? payment;
-    if (!event) throw new Error('Transaksi belum terverifikasi untuk ekspor CSV.');
+    if (!event) throw new Error('Transaksi belum terverifikasi.');
     const group = metadata.get(entry.id)?.expenseGroup ?? draft.budgetGroup;
+    const budget = event.kind === 'expense' && group !== undefined ? budgetLabel(group) : '';
     const flows = classifyFlows(event);
-    return [
-      draft.date, payment ? 'Cicilan' : kinds[draft.kind],
-      historyEntryLabel(state, entry),
-      historyAccountName(state, draft.account), draft.destination ? historyAccountName(state, draft.destination) : '',
-      BigInt(draft.amount), draft.received === undefined ? '' : BigInt(draft.received),
-      BigInt(draft.fee ?? '0'), draft.observedDebit !== undefined ? BigInt(draft.observedDebit) : payment ? BigInt(payment.observedDebit) : '',
-      draft.note ?? '',
-      entry.event?.kind === 'expense' && group !== undefined ? budgetLabel(group) : '',
-      accountPostings(event).reduce((total, row) => total + row.delta, 0n),
-      flows.ordinaryExpenses ?? 0n, flows.transactionFees ?? 0n,
-    ].map(value => typeof value === 'bigint' ? String(value) : csvText(value)).join(',');
-  }).join('\r\n');
-  return '\uFEFF' + columns + '\r\n' + csv + '\r\n';
+    const cash = accountPostings(event).reduce((total, row) => total + row.delta, 0n);
+    const ordinary = flows.ordinaryExpenses ?? 0n, fee = flows.transactionFees ?? 0n;
+    const loanFee = flows.financingFees ?? 0n, capital = flows.principalRepayment ?? 0n;
+    const unresolved = flows.unclassifiedOutflow ?? 0n;
+    const label = historyEntryLabel(state, entry);
+    income += flows.externalIncome ?? 0n;
+    expense += ordinary + fee + loanFee;
+    principal += capital;
+    unknown += unresolved;
+    net += cash;
+    if (payment) paid += BigInt(payment.observedDebit);
+    add(categories, label, ordinary);
+    add(categories, 'Biaya transaksi', fee);
+    add(categories, 'Biaya pembiayaan', loanFee);
+    add(budgets, budget || 'Tanpa pemetaan', ordinary);
+    const type = payment ? 'Cicilan' : kinds[draft.kind];
+    const account = historyAccountName(state, draft.account);
+    const destination = draft.destination ? historyAccountName(state, draft.destination) : '';
+    const amount = BigInt(draft.amount);
+    const cells = [draft.date, type, label, account, destination, amount,
+      draft.received === undefined ? '' : BigInt(draft.received), BigInt(draft.fee ?? '0'),
+      draft.observedDebit !== undefined ? BigInt(draft.observedDebit) : payment ? BigInt(payment.observedDebit) : '',
+      capital, loanFee, unresolved, draft.note ?? '', budget, cash, ordinary, fee];
+    return { cells, type, label, account, destination, amount, cash, draft, payment, capital, loanFee, unresolved };
+  });
+  if (income - expense - principal - unknown !== net) throw new Error('Arus kas tidak cocok.');
+  const summary: [string, bigint][] = [['Pemasukan', income], ['Pengeluaran dan biaya', expense],
+    ['Pokok terbayar', principal], ['Belum terklasifikasi', unknown], ['Arus kas bersih', net]];
+  return { scope, columns, rows, summary, categories: [...categories].sort((a,b) => Number(b[1]-a[1])), budgets: [...budgets], paid };
+}
+
+export type HistoryReport = ReturnType<typeof historyReport>;
+
+export function reportCsv(report: HistoryReport) {
+  const lines = report.rows.map(({ cells }) => cells.map(value =>
+    typeof value === 'bigint' ? String(value) : csvText(value)).join(','));
+  return '\uFEFF' + [columns.join(','), ...lines].join('\r\n') + '\r\n';
+}
+
+export function historyCsv(entries: readonly Entry[], state: State, records: readonly RecordEntry[]) {
+  return reportCsv(historyReport(entries, state, records, ''));
 }

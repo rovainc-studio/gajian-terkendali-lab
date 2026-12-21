@@ -22,7 +22,7 @@ export default defineConfig(({ command, mode }) => {
       __GT2_PERSISTENT_HOSTED_SESSION__: persistent, __GT2_COMMERCIAL_HOSTED_SESSION__: commercial, 'import.meta.env.GT2_HOSTED_FIXTURE': false,
     },
     resolve: { alias: { 'node:crypto': at('./layout4-review/browser-crypto.ts') } },
-    build: { outDir: output, emptyOutDir: true, sourcemap: false, modulePreload: false },
+    build: { outDir: output, emptyOutDir: true, sourcemap: false, license: true, modulePreload: false },
     plugins: [{
       name: 'hosted-connected-boundaries',
       async generateBundle(_options, bundle) {
@@ -31,8 +31,8 @@ export default defineConfig(({ command, mode }) => {
             this.error('Bundle Hosted Connected memuat jalur pilot lokal.');
           }
         }
-        const source = await Promise.all(['react', 'react-dom', 'scheduler', '@noble/hashes'].map(async name =>
-          name + '\n' + await readFile(at('./node_modules/' + name + '/LICENSE'), 'utf8')));
+        const source = await Promise.all(['react', 'react-dom', 'scheduler', '@noble/hashes', 'exceljs', 'jspdf', 'jspdf-autotable', 'dejavu-fonts-ttf'].map(async name =>
+          name + '\n' + await readFile(at('./node_modules/' + name + (name === 'jspdf-autotable' ? '/LICENSE.txt' : '/LICENSE')), 'utf8')));
         const notices = await readFile(at('./public/licenses/THIRD_PARTY_NOTICES.txt'), 'utf8');
         const solar = notices.slice(notices.indexOf('SOLAR ICONS'), notices.indexOf('REACT, REACT DOM')).trim();
         const solarLicense = await readFile(at('./public/licenses/CC-BY-4.0.txt'), 'utf8');

@@ -68,7 +68,7 @@ await from(candidate, async kit => {
   const archive = kit.readArchive(corrected.raw);
   const records = archive.records.map(kit.decode);
   assert.equal(kit.reportEvents(records).metadata.get(corrected.correctedId).expenseGroup, '');
-  assert.match(kit.historyCsv(kit.activeEntries(records), kit.decode(archive.checkpoint)), /"Belanja uji",[^\r\n]+,120,/);
+  assert.match(kit.historyCsv(kit.activeEntries(records), kit.decode(archive.checkpoint), records), /"Belanja uji",[^\r\n]+,120,/);
   assert.deepEqual((({ tracked, expenses, difference }) => ({ tracked, expenses, difference }))(await client.open()),
     { tracked: '979680', expenses: '320', difference: '0' });
 });

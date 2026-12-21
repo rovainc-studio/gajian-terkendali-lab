@@ -31,6 +31,10 @@
     "build:gt2-hosted-commercial": "vite build --config vite.layout4-hosted-connected.config.ts --mode hosted-commercial && vite build --config vite.hosted-auth-worker.config.ts --mode hosted-commercial"
   },
   "dependencies": {
+    "dejavu-fonts-ttf": "^2.37.3",
+    "exceljs": "^4.4.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "mailauth": "8.2.1",
     "parse5": "8.1.1",
     "postal-mime": "4.2.1",
