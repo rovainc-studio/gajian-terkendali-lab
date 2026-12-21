@@ -1,15 +1,25 @@
 import ExcelJS from 'exceljs';
 import { reportXlsx } from '../../layout4-daily/report-xlsx';
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { Layout4, MemoryDevice } from '../../engineering/layout4/client';
 import { RestProofWorkbook } from '../../engineering/layout4/sheets-proof/workbook';
 import { OWNER, RUN, SheetsProvider } from '../../layout4-daily-rest/provider-fixture';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { activeEntries, historyReport, reportCsv, selectEntries } from '../../layout4-daily/history-export';
 import { decode } from '../../engineering/layout4/wire';
 import type { State, RecordEntry } from '../../engineering/layout4/finance';
 import type { Archive } from '../../engineering/layout4/mock';
 import { clock, opening, expense, income, transfer } from './fixtures';
+
+import { reportPdf } from '../../layout4-daily/report-pdf';
+
+// Vitest's Node runner uses asset paths. Match Vite's production inline imports.
+vi.mock('dejavu-fonts-ttf/ttf/DejaVuSans.ttf?inline', async () => ({
+  default: 'data:font/ttf;base64,' + (await import('node:fs')).readFileSync('node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf', 'base64'),
+}));
+vi.mock('../../layout4-connected/a2-symbol.png?inline', async () => ({
+  default: 'data:image/png;base64,' + (await import('node:fs')).readFileSync('layout4-connected/a2-symbol.png', 'base64'),
+}));
 
 it('reconciles filtered history with postings, including fees, correction and principal', async () => {
   const provider = new SheetsProvider('pilot-fixture');
@@ -34,7 +44,7 @@ it('reconciles filtered history with postings, including fees, correction and pr
   const state = decode<State>(archive.checkpoint);
   const records = archive.records.map(r => decode<RecordEntry>(r));
   const entries = activeEntries(records).sort((a,b) => b.draft.date.localeCompare(a.draft.date));
-  const report = historyReport(entries,state,records,'Uji');
+  const report = historyReport(entries,state,records,'2026-11-01 s.d. 2026-12-01 · Jenis Semua · Semua kategori · 31 transaksi');
   expect(report.rows).toHaveLength(31);
   expect(report.summary.map(row=>row[1])).toEqual([12500000000n,961657n,180000n,0n,12498858343n]);
   expect(BigInt((await client.open()).tracked)-980000n).toBe(report.summary[4][1]);
@@ -42,12 +52,22 @@ it('reconciles filtered history with postings, including fees, correction and pr
   expect(selectEntries(entries,'2026-11-15','2026-11-15','income-salary')).toHaveLength(1);
   expect(historyReport([],state,[],'').summary.every(row=>row[1]===0n)).toBe(true);
   const book = new ExcelJS.Workbook();
-  await book.xlsx.load(await reportXlsx(report));
+  const xlsx = await reportXlsx(report);
+  await book.xlsx.load(xlsx);
   expect(book.worksheets.map(s => s.name)).toEqual(["Ringkasan","Transaksi","Anggaran","Cicilan","Kategori"]);
   expect(book.worksheets[0].getCell("B7").value).toBe(12498858343);
   expect(book.worksheets[1].getCell("A2").value).toBeInstanceOf(Date);
   expect(book.worksheets[1].getColumn(13).values).toContain('=SUM(1,2) "Kopi" & roti · café');
   const single = selectEntries(entries,"2026-11-15","2026-11-15","income-salary");
   expect(historyReport(single,state,records,"").summary[4][1]).toBe(12500000000n);
-  if (process.env.GT2_SAMPLE) writeFileSync(process.env.GT2_SAMPLE, JSON.stringify({entries,state,records}));
+  const pdf = Buffer.from(reportPdf(report));
+  expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(3);
+  const output = process.env.GT2_SAMPLE_DIR;
+  if (output) {
+    mkdirSync(output, { recursive: true });
+    writeFileSync(output + '/GT2.csv', reportCsv(report));
+    writeFileSync(output + '/GT2.xlsx', new Uint8Array(xlsx));
+    writeFileSync(output + '/GT2.pdf', pdf);
+  }
 }, 60000);
